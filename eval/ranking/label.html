@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Label Intro Paths</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0c0c10);--ink:light-dark(#111216,#f1f1f4);--mute:light-dark(#62656e,#9a9ca6);--line:light-dark(#e4e5ea,#26272e);--blue:#0a84ff;--ask:#1f9d55;--maybe:#d99a00;--no:#d64545}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:760px;margin:0 auto;padding:24px 16px 80px}
+h1{font-size:28px;margin:0 0 6px}
+p{color:var(--mute);margin:6px 0}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:16px 0;position:sticky;top:0;background:var(--bg);padding:10px 0;border-bottom:1px solid var(--line)}
+button,label.file{font:inherit;min-height:40px;padding:0 14px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center}
+button.primary{background:var(--blue);border-color:var(--blue);color:#fff}
+input[type=file]{display:none}
+.t{border:1px solid var(--line);border-radius:14px;padding:14px;margin:14px 0}
+.t h2{font-size:18px;margin:0 0 2px}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.who b{display:block}
+.who span{color:var(--mute);font-size:14px}
+.seg{display:flex;gap:4px}
+.seg button{min-width:64px;padding:0 10px}
+.seg button.on[data-l=ask]{background:var(--ask);border-color:var(--ask);color:#fff}
+.seg button.on[data-l=maybe]{background:var(--maybe);border-color:var(--maybe);color:#111}
+.seg button.on[data-l=no]{background:var(--no);border-color:var(--no);color:#fff}
+.prog{color:var(--mute);font-size:14px}
+@media(max-width:520px){.row{grid-template-columns:minmax(0,1fr)}.seg button{flex:1}}
+</style>
+</head>
+<body>
+<main>
+  <h1>Who would you ask?</h1>
+  <p>For each target, mark every friend: would you <b>ask</b> them to introduce you, <b>maybe</b>, or <b>no</b>? Go on what you know about these people, not on follower counts. Scores are hidden on purpose.</p>
+  <div class="bar">
+    <input id="who" type="text" placeholder="Your name" aria-label="Your name" autocomplete="off" style="font:inherit;font-size:16px;min-height:40px;border:1px solid var(--line);border-radius:10px;padding:0 10px;background:var(--bg);color:var(--ink);width:10em">
+    <label class="file">Load candidates.json<input type="file" id="file" accept=".json,application/json"></label>
+    <button class="primary" id="save" disabled>Download labels.json</button>
+    <span class="prog" id="prog"></span>
+  </div>
+  <div id="resume" hidden style="border:1px solid var(--line);border-radius:12px;padding:12px;margin:8px 0">
+    <p id="resume-text" style="margin:0 0 8px"></p>
+    <button id="resume-yes">Resume</button> <button id="resume-no">Start fresh</button>
+  </div>
+  <div id="list"><p>Enter your name, then load the output of <code>build-candidates.ts</code>. Progress is saved in this browser per file and per name. Download unlocks when every friend is labelled.</p></div>
+</main>
+<script src="label-logic.js"></script>
+<script>
+{
+  const L = globalThis.LabelLogic;
+  let data = null;
+  let labels = {};
+  let storeKey = null;
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const key = L.key;
+  // Stable shuffle per target so the order never hints at the score.
+  const shuffle = (arr, seedStr) => {
+    let s = [...seedStr].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 2147483647, 7) || 7;
+    const a = [...arr];
+    for (let i = a.length - 1; i > 0; i--) { s = (s * 16807) % 2147483647; const j = s % (i + 1); [a[i], a[j]] = [a[j], a[i]]; }
+    return a;
+  };
+  const load = (k) => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch { return null; } };
+  const persist = () => { try { localStorage.setItem(storeKey, JSON.stringify(labels)); } catch {} };
+
+  function render() {
+    if (!data) return;
+    $('list').innerHTML = data.targets.map((t) => `
+      <section class="t"><h2>${esc(t.target_name)}</h2><p>${esc(t.target_id)} · ${t.candidates.length} friends</p>
+      ${shuffle(t.candidates, t.target_id).map((c) => `
+        <div class="row"><div class="who"><b>${esc(c.friend_name)}</b><span>${esc(c.friend_id)}</span></div>
+        <div class="seg" data-k="${esc(key(t.target_id, c.friend_id))}">
+          ${L.LABELS.map((l) => `<button data-l="${l}" class="${labels[key(t.target_id, c.friend_id)] === l ? 'on' : ''}">${l}</button>`).join('')}
+        </div></div>`).join('')}
+      </section>`).join('');
+    progress();
+  }
+
+  function progress() {
+    const c = L.counts(data, labels);
+    $('prog').textContent = `${c.done} of ${c.total} labelled` + (c.done < c.total ? ' (download unlocks at all)' : '');
+    $('save').disabled = !L.isComplete(data, labels);
+  }
+
+  // Load a file only with a name, and ask before reusing earlier progress for it.
+  async function start(file) {
+    const name = $('who').value.trim();
+    if (!name) { $('list').innerHTML = '<p>Enter your name first, then load the file.</p>'; return; }
+    try { data = JSON.parse(await file.text()); } catch (err) { $('list').innerHTML = `<p>Couldn't read that file: ${esc(err.message)}</p>`; return; }
+    if (!data || !Array.isArray(data.targets)) { $('list').innerHTML = '<p>That is not a candidates file.</p>'; data = null; return; }
+    storeKey = L.storageKey(L.datasetKey(data), name);
+    const saved = load(storeKey);
+    const n = saved ? L.counts(data, saved).done : 0;
+    labels = {};
+    if (n > 0) {
+      $('resume-text').textContent = `You (${name}) already labelled ${n} friends in this file on this browser.`;
+      $('resume').hidden = false;
+      $('resume-yes').onclick = () => { labels = saved; $('resume').hidden = true; render(); };
+      $('resume-no').onclick = () => { labels = {}; persist(); $('resume').hidden = true; render(); };
+      $('list').innerHTML = '';
+      return;
+    }
+    render();
+  }
+
+  $('file').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) start(f); e.target.value = ''; });
+
+  $('list').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-l]');
+    if (!b || !data) return;
+    labels[b.parentElement.dataset.k] = b.dataset.l;
+    persist();
+    for (const x of b.parentElement.children) x.classList.toggle('on', x === b);
+    progress();
+  });
+
+  $('save').addEventListener('click', () => {
+    let out;
+    try { out = L.buildOutput(data, labels, $('who').value); } catch (err) { $('prog').textContent = err.message; return; }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' }));
+    a.download = 'labels.json';
+    a.click();
+  });
+}
+</script>
+</body>
+</html>
