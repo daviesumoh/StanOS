@@ -42,6 +42,11 @@ describe("parseImport", () => {
     assert.equal(parsed.connections.find((c) => c.phone)?.phone, "+14165550191")
   })
 
+  it("drops a leading @ from handles, so @rae_demo matches rae_demo", () => {
+    const parsed = parseImport(mutate((raw) => { for (const h of raw.handles) h.handle = `@${h.handle}` }))
+    assert.deepEqual(parsed.handles.map((h) => h.handle).sort(), ["new_user_demo", "rae_demo"])
+  })
+
   it("accepts a user with no connections yet", () => {
     const parsed = parseImport(toNetwork([], { id: USER, phone: "+14165550190" }))
     assert.equal(parsed.connections.length, 0)
@@ -58,6 +63,15 @@ describe("parseImport", () => {
     ["a person id that isn't a uuid", (raw) => { raw.people[1].id = "rae" }, /people\[1\]\.id must be a uuid/],
     ["an unknown platform", (raw) => { raw.handles[0].platform = "myspace" }, /handles\[0\]\.platform is not a known platform/],
     ["a blank handle", (raw) => { raw.handles[1].handle = "  " }, /handles\[1\]\.handle must be non-empty text/],
+    ["a handle that is only an @", (raw) => { raw.handles[1].handle = "@" }, /handles\[1\]\.handle must be non-empty text/],
+    ["no users", (raw) => { raw.users = [] }, /users must hold exactly the one user/],
+    ["one person listed twice", (raw) => { raw.people.push({ ...raw.people[1] }) }, /people\[3\]\.id is listed twice/],
+    ["one handle given to two people", (raw) => {
+      const other = raw.people.find((p: { id: string }) => p.id !== raw.handles[0].person_id).id
+      raw.handles.push({ ...raw.handles[0], person_id: other })
+    }, /handles\[2\] gives instagram:\S+ to a second person/],
+    ["a connection's phone not in E.164", (raw) => { raw.connections[0].phone = "555-0191" }, /connections\[0\]\.phone must be an E\.164 number/],
+    ["a connection to someone not in the file", (raw) => { raw.connections[0].person_id = "b0000000-0000-4000-8000-000000000009" }, /connections\[0\]\.person_id must be one of people/],
     ["a handle for someone not in the file", (raw) => { raw.handles[1].person_id = "b0000000-0000-4000-8000-000000000009" }, /handles\[1\]\.person_id must be one of people/],
     ["a connection of another user", (raw) => { raw.connections[0].user_id = "b0000000-0000-4000-8000-000000000001" }, /connections\[0\]\.user_id must be users\[0\]\.id/],
     ["an unknown source", (raw) => { raw.connections[0].sources = ["myspace"] }, /connections\[0\]\.sources has an unknown source: myspace/],
