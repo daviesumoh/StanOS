@@ -103,7 +103,8 @@ create table requests (
   text       text not null,
   goal       jsonb not null default '{}',
   status     text not null default 'open' check (status in ('open', 'done', 'cancelled')),
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  unique (id, user_id)
 );
 
 create index requests_user_id_idx on requests (user_id, created_at desc);
@@ -114,14 +115,15 @@ create table chats (
   kind         text not null check (kind in ('dm', 'group')),
   -- The user in a private thread; for a group, the user whose request it was.
   user_id      uuid not null references users (id) on delete cascade,
-  created_at   timestamptz not null default now()
+  created_at   timestamptz not null default now(),
+  unique (id, user_id)
 );
 
 create unique index chats_one_dm_per_user on chats (user_id) where kind = 'dm';
 
 create table intros (
   id              uuid primary key default gen_random_uuid(),
-  request_id      uuid not null references requests (id) on delete cascade,
+  request_id      uuid not null,
   user_id         uuid not null references users (id) on delete cascade,
   friend_id       uuid references people (id),
   target_id       uuid not null references people (id),
@@ -137,7 +139,7 @@ create table intros (
   friend_answer   text check (friend_answer in ('yes', 'no')),
   target_asked_at timestamptz,
   target_answer   text check (target_answer in ('yes', 'no')),
-  chat_id         uuid references chats (id) on delete set null,
+  chat_id         uuid,
   link_code       text unique,
   link_clicks     int not null default 0 check (link_clicks >= 0),
   -- The person this intro is waiting on, if any. Unique below, so a person has
@@ -150,7 +152,12 @@ create table intros (
   ) stored,
   created_at      timestamptz not null default now(),
   check (friend_id is null or friend_id <> target_id),
-  check (friend_id is not null or friend_asked_at is null)
+  check (friend_id is not null or friend_asked_at is null),
+  unique (id, user_id),
+  -- Composite keys keep an intro's request and group chat owned by the same
+  -- user, so deleting one user can't cascade into another's rows.
+  foreign key (request_id, user_id) references requests (id, user_id) on delete cascade,
+  foreign key (chat_id, user_id) references chats (id, user_id) on delete set null (chat_id)
 );
 
 create unique index intros_one_open_ask_per_person on intros (awaiting_id) where awaiting_id is not null;
@@ -205,12 +212,13 @@ create index offerings_user_id_idx on offerings (user_id);
 create table sales (
   id           uuid primary key default gen_random_uuid(),
   user_id      uuid not null references users (id) on delete cascade,
-  intro_id     uuid references intros (id) on delete set null,
+  intro_id     uuid,
   order_id     text not null,
   amount_cents int not null check (amount_cents >= 0),
   currency     text not null check (currency ~ '^[A-Z]{3}$'),
   sold_at      timestamptz not null,
-  unique (user_id, order_id)
+  unique (user_id, order_id),
+  foreign key (intro_id, user_id) references intros (id, user_id) on delete set null (intro_id)
 );
 
 create index sales_intro_id_idx on sales (intro_id) where intro_id is not null;
@@ -218,11 +226,12 @@ create index sales_intro_id_idx on sales (intro_id) where intro_id is not null;
 create table tool_calls (
   id         uuid primary key default gen_random_uuid(),
   user_id    uuid not null references users (id) on delete cascade,
-  request_id uuid references requests (id) on delete set null,
+  request_id uuid,
   tool       text not null,
   input      jsonb not null default '{}',
   site       text,
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  foreign key (request_id, user_id) references requests (id, user_id) on delete set null (request_id)
 );
 
 create index tool_calls_user_created_idx on tool_calls (user_id, created_at desc);

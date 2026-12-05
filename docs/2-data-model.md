@@ -5,7 +5,7 @@ Supabase Postgres. Related docs: [Product and architecture](1-product-and-archit
 ## Organization
 
 - **Shared public cache:** `people`, `handles`, `follows`, and `following_scrapes` hold only public facts, such as profiles and who follows whom. They have no owner and are reused across all users.
-- **Private data:** everything else belongs to one user. A row carries `user_id` directly or belongs to a user through its chat or intro.
+- **Private data:** everything else belongs to one user. A row carries `user_id` directly or belongs to a user through its chat. Where one user's row points at another (an intro's request and group chat, a tool call's request, a sale's intro), a composite foreign key on `(id, user_id)` makes both rows belong to the same user.
 - **Users are people.** Every StanOS user has a row in `people`, so the same queries work whether a friend or target is a user or not.
 - **Server-only access.** Only the server reads and writes the database. RLS is enabled with no client policies. The tool layer adds the sender's `user_id` to every query, and the model never supplies it.
 

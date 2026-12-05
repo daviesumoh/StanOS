@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path to public, extensions;
 
-select plan(20);
+select plan(25);
 
 insert into people (id, name) values
   ('bbbbbbbb-0000-4000-8000-000000000001', 'User'),
@@ -106,6 +106,33 @@ select throws_ok(
       and target_id = 'bbbbbbbb-0000-4000-8000-000000000002'$$,
   '23505', null, 'moving an intro to asking_target fails if its target already has an open ask');
 
+-- Ownership: a user's rows can only point at that user's request, chat or intro.
+
+select throws_ok(
+  $$insert into intros (request_id, user_id, target_id, score, reason)
+    values ('dddddddd-0000-4000-8000-000000000004', 'cccccccc-0000-4000-8000-000000000001',
+            'bbbbbbbb-0000-4000-8000-000000000003', 1, 'x')$$,
+  '23503', null, 'an intro cannot hang off another user''s request');
+
+select throws_ok(
+  $$insert into tool_calls (user_id, request_id, tool)
+    values ('cccccccc-0000-4000-8000-000000000001', 'dddddddd-0000-4000-8000-000000000004', 'search_people')$$,
+  '23503', null, 'a tool call cannot be logged against another user''s request');
+
+select throws_ok(
+  $$insert into sales (user_id, intro_id, order_id, amount_cents, currency, sold_at)
+    select 'cccccccc-0000-4000-8000-000000000001', id, 'order-x', 100, 'USD', now()
+      from intros where user_id = 'cccccccc-0000-4000-8000-000000000004' limit 1$$,
+  '23503', null, 'a sale cannot be credited to another seller''s intro');
+
+insert into chats (id, linq_chat_id, kind, user_id)
+  values ('eeeeeeee-0000-4000-8000-000000000004', 'test-dm-other', 'dm', 'cccccccc-0000-4000-8000-000000000004');
+
+select throws_ok(
+  $$update intros set chat_id = 'eeeeeeee-0000-4000-8000-000000000004'
+    where user_id = 'cccccccc-0000-4000-8000-000000000001'$$,
+  '23503', null, 'an intro cannot point at another user''s chat');
+
 -- Messages, chats and sales
 
 insert into chats (id, linq_chat_id, kind, user_id)
@@ -145,6 +172,12 @@ select ok(
   and not exists (select 1 from messages where chat_id = 'eeeeeeee-0000-4000-8000-000000000001')
   and exists (select 1 from people where id = 'bbbbbbbb-0000-4000-8000-000000000001'),
   'deleting a user removes their requests, intros and messages and keeps their person row'
+);
+
+select ok(
+  exists (select 1 from intros where user_id = 'cccccccc-0000-4000-8000-000000000004')
+  and exists (select 1 from requests where id = 'dddddddd-0000-4000-8000-000000000004'),
+  'deleting a user leaves other users'' requests and intros alone'
 );
 
 select ok(
