@@ -15,4 +15,5 @@
 **Consequences:**
 
 - On Vercel, `DATABASE_URL` must be the Supabase pooler's transaction-mode URL, which doesn't support prepared statements, so the client sets `prepare: false`.
-- Every query sets a statement timeout (5 seconds), and connections time out after 10 seconds.
+- Queries run through `withTimeout`, which sets a 5 second statement timeout with `SET LOCAL` inside the query's own transaction. Supabase's transaction-mode pooler doesn't apply settings sent when a connection opens, so a timeout set on the client would only hold locally. Each query costs a `BEGIN` and a `COMMIT` more.
+- Connecting times out after 10 seconds.
