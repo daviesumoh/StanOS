@@ -174,6 +174,20 @@ export async function openIntro(input: {
   const requester = input.store.findUserById(intro.user_id)
   const friend = person(intro.friend_id)
   const target = person(intro.target_id)
+  // Someone who signed up on the web (a StanOS card's page) has no number StanOS may text. They
+  // get the target's number on that page (the target's YES agreed to it); the others are told.
+  if (requester?.phone?.startsWith("web:")) {
+    const who = requester.name ?? "They"
+    for (const p of [friend, target]) {
+      if (!p?.phone) continue
+      const text = p === target
+        ? `${who} has your number now and will text you.`
+        : `${target?.name ?? "They"} said yes. ${who} has their number now.`
+      try { await input.messenger.send(p.phone, text) } catch { /* the page still shows the number */ }
+    }
+    input.store.updateIntro(intro.id, { status: "connected", channel: "manual" })
+    return `${target?.name ?? "They"} said yes. ${who} has their number.`
+  }
   const everyone = Boolean(requester?.phone && (!intro.friend_id || friend?.isUser) && target?.isUser && target.phone && (intro.friend_id ? friend?.phone : true))
   const names = [requester?.name, friend?.name, target?.name].filter(Boolean).join(", ")
   // No reason line here: it carries the requester's private signals ("you DMed Priya").

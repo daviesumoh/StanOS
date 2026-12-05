@@ -1,0 +1,79 @@
+// The web side of StanOS cards: scan the QR → a page asks for first name and number → StanOS
+// shows the offer on the page → YES → StanOS asks the named person over iMessage → the page
+// shows their number once they say yes.
+//
+// Works for anyone, before the iMessage line can take texts from new people. The number typed on
+// the page is unverified, so StanOS never texts it: the user is stored with a "web:" handle, and
+// the typed number is kept only for later.
+
+import { randomBytes } from "node:crypto"
+import { cacheGet, cacheSet } from "@/lib/cache"
+import type { Store } from "@/lib/db/memory"
+import type { Messenger } from "@/lib/intros/flow"
+import { e164 } from "@/lib/ingest/util.ts"
+import { safeFirstName } from "@/lib/ranking/safe-text.ts"
+import { network } from "@/lib/tools/network-data"
+import { acceptCard, cardOwner, findCard, offer } from "./cards"
+
+type Session = { token: string; code: string; userId: string; typedPhone: string | null; answered: "yes" | "no" | null; offer: string }
+const DAY = 86_400_000
+const getSession = (token: string) => cacheGet<Session>("card-web", token) ?? null
+const save = (s: Session) => cacheSet("card-web", s.token, s, 7 * DAY)
+
+export type JoinResult = { ok: true; token: string; offer: string } | { ok: false; error: string }
+
+export function joinCard(store: Store, code: string, input: { name?: string; phone?: string }, now = new Date()): JoinResult {
+  const card = findCard(code)
+  if (!card || !cardOwner(card)) return { ok: false, error: "This card isn't active." }
+  const name = safeFirstName((input.name ?? "").trim(), "")
+  if (!name || name.length > 30) return { ok: false, error: "What's your first name?" }
+  const typedPhone = input.phone ? e164(input.phone) : null
+  if (input.phone && !typedPhone) return { ok: false, error: "That number doesn't look right." }
+  const token = randomBytes(16).toString("hex")
+  const { user } = store.createUser({ phone: `web:${token}` })
+  store.renameUser(user.id, name)
+  const text = offer(store, { ...user, name }, card, now)
+  save({ token, code: card.code, userId: user.id, typedPhone, answered: null, offer: text })
+  return { ok: true, token, offer: text }
+}
+
+export async function answerCard(store: Store, token: string, yes: boolean, messenger: Messenger, now = new Date()): Promise<SessionView | { error: string }> {
+  const s = getSession(token)
+  if (!s) return { error: "This page expired. Scan the card again." }
+  const user = store.findUserById(s.userId)
+  const card = findCard(s.code)
+  if (!user || !card) return { error: "This page expired. Scan the card again." }
+  if (!s.answered) {
+    save({ ...s, answered: yes ? "yes" : "no" })
+    if (yes) await acceptCard({ store, user, card, now, messenger })
+  }
+  return view(store, token)
+}
+
+export type SessionView = {
+  name: string | null
+  offer: string
+  answered: "yes" | "no" | null
+  /** asking: waiting on the named person; connected: their number is below; declined; null before YES */
+  status: "asking" | "connected" | "declined" | null
+  contact: { name: string; phone: string } | null
+}
+
+/** What the page shows. A number appears only once its owner has agreed to share it. */
+export function view(store: Store, token: string): SessionView | { error: string } {
+  const s = getSession(token)
+  if (!s) return { error: "This page expired. Scan the card again." }
+  const user = store.findUserById(s.userId)
+  const intro = store.findIntro(`card-${s.code}-${s.userId}`)
+  let status: SessionView["status"] = null
+  let contact: SessionView["contact"] = null
+  if (intro) {
+    status = intro.status === "connected" ? "connected" : intro.status === "declined" || intro.target_answer === "no" ? "declined" : "asking"
+    if (status === "connected") {
+      const target = network.users.find((u) => u.person_id === intro.target_id)
+      const name = network.people.find((p) => p.id === intro.target_id)?.name ?? target?.name ?? "them"
+      if (target?.phone && !target.phone.startsWith("web:")) contact = { name: safeFirstName(name), phone: target.phone }
+    }
+  }
+  return { name: user?.name ?? null, offer: s.offer, answered: s.answered, status, contact }
+}

@@ -66,6 +66,8 @@ export function cardText(card: Card): string {
 /** sms: link with the text prefilled (iOS reads `&body=`). This is what the QR code holds. */
 export const smsLink = (card: Card) => `sms:${stanosNumber()}&body=${encodeURIComponent(cardText(card))}`
 export const cardUrl = (card: Card) => `${publicUrl()}/c/${card.code}`
+/** Where the QR code goes: the web sign-up, which works for anyone (lib/cards/web.ts). */
+export const joinUrl = (card: Card) => `${publicUrl()}/c/${card.code}/join`
 
 export const CARD_COMMAND = /^\s*(my\s+)?(stanos\s+)?card\b(?:\s+(?:for|to)\s+(.+))?$/i
 const CODE_IN_TEXT = /\bcard[:\s]+([A-HJ-NP-Z2-9]{6})\b/i
@@ -127,31 +129,52 @@ export async function routeCard(input: { store: Store; user: UserRow; text: stri
   setState(user.id, null)
   const after = " Want me to find more people for you? Text me your Instagram and X handles, like @name and @name."
   if (no) return { text: `No problem.${after}`, introId: null }
+  const r = await acceptCard({ store, user, card: saved, now, messenger })
+  return { text: `${r.text}${after}`, introId: null }
+}
 
-  const owner = network.users.find((u) => u.id === saved.owner)
-  if (!owner) return { text: "That card's owner isn't on StanOS anymore.", introId: null }
-  const request = store.insertRequest({ userId: user.id, text: `card ${saved.code}` })
+/** A web sign-up (QR → web page): a placeholder handle StanOS never texts. */
+export const isWebUser = (u: { phone: string | null } | null | undefined) => Boolean(u?.phone?.startsWith("web:"))
+
+/**
+ * YES to a card's offer. First degree: the chat with the owner opens (or, for a web sign-up, the
+ * page shows the owner's number and the owner is told). Second degree: StanOS asks the named
+ * person; their yes opens the group, or for a web sign-up shares their number on the page.
+ */
+export async function acceptCard(input: { store: Store; user: UserRow; card: Card; now: Date; messenger: Messenger }): Promise<{ text: string; introId: string }> {
+  const { store, user, card, now, messenger } = input
+  const owner = network.users.find((u) => u.id === card.owner)
+  if (!owner) throw new Error("card owner is gone")
+  const id = `card-${card.code}-${user.id}`
+  const existing = store.findIntro(id)
+  if (existing) return { text: existing.status === "connected" ? "You're already connected." : "I'm already on it.", introId: id }
+  const request = store.insertRequest({ userId: user.id, text: `card ${card.code}` })
   const stamp = now.toISOString()
-  if (!saved.introTo) {
-    // First degree: the owner agreed by sharing their card. Open the chat now.
+  const web = isWebUser(user)
+  if (!card.introTo) {
+    // First degree: the owner agreed by sharing their card.
     const intro = store.insertIntro({
-      ...blankIntro({ id: `card-${saved.code}-${user.id}`, userId: user.id, requestId: request.id, path: { intro_id: "", friend_id: null, target_id: owner.person_id, score: 1, reason: "You met in person." } }),
+      ...blankIntro({ id, userId: user.id, requestId: request.id, path: { intro_id: "", friend_id: null, target_id: owner.person_id, score: 1, reason: "You met in person." } }),
       status: "asking_target", user_yes_at: stamp, target_asked_at: stamp, target_answer: "yes",
     })
     const opened = await openIntro({ store, intro, messenger })
-    return { text: `${opened}${after}`, introId: null }
+    return { text: web ? `Here's ${first(owner.person_id)}'s number. Say hi!` : opened, introId: id }
   }
-  // Second degree: the owner already said yes; ask the person they named.
   const intro = store.insertIntro({
-    ...blankIntro({ id: `card-${saved.code}-${user.id}`, userId: user.id, requestId: request.id, path: { intro_id: "", friend_id: owner.person_id, target_id: saved.introTo, score: 1, reason: `${first(owner.person_id)} met you in person and suggested it.` } }),
+    ...blankIntro({ id, userId: user.id, requestId: request.id, path: { intro_id: "", friend_id: owner.person_id, target_id: card.introTo, score: 1, reason: `${first(owner.person_id)} met you in person and suggested it.` } }),
     status: "approved", user_yes_at: stamp, friend_asked_at: stamp, friend_answer: "yes",
   })
-  const result = await sendAsk({ store, intro, to: "target", draft: targetAskText(store, intro, user.name ?? "someone"), messenger, now })
-  return { text: `${result.waiting ? result.text : `Asking ${first(saved.introTo)}. I'll put you in a chat if they say yes.`}${after}`, introId: null }
+  // A web sign-up can't be added to a group, so the named person is told their number will be
+  // shared: that's what their YES agrees to.
+  const draft = web
+    ? `Hi ${first(card.introTo)}, ${first(owner.person_id)} met ${safeFirstName(user.name)} in person and wants to introduce you. If you say yes, I'll send ${safeFirstName(user.name)} your number so they can text you. YES or NO.`
+    : targetAskText(store, intro, user.name ?? "someone")
+  const result = await sendAsk({ store, intro, to: "target", draft, messenger, now })
+  return { text: result.waiting ? result.text : `Asking ${first(card.introTo)}. I'll put you in a chat if they say yes.`, introId: id }
 }
 
 /** The newcomer joins the network (met the owner in person, both ways); then the offer. */
-function offer(store: Store, user: UserRow, card: Card, now: Date): string {
+export function offer(store: Store, user: UserRow, card: Card, now: Date): string {
   const owner = network.users.find((u) => u.id === card.owner)
   addUser({ id: user.id, person_id: user.person_id, phone: user.phone, name: user.name })
   if (owner) {

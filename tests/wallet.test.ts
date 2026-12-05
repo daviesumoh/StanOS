@@ -24,7 +24,7 @@ describe("wallet passes", () => {
         APPLE_PASS_CERT: readFileSync(join(dir, "cert.pem"), "utf8"), APPLE_PASS_KEY: readFileSync(join(dir, "key.pem"), "utf8"), APPLE_WWDR: readFileSync(join(dir, "wwdr.pem"), "utf8"),
       })
       const { network } = await import("@/lib/tools/network-data")
-      const { findCard, plainCardCode, smsLink } = await import("@/lib/cards/cards")
+      const { findCard, plainCardCode, joinUrl } = await import("@/lib/cards/cards")
       const { applePass, appleWalletOn } = await import("@/lib/cards/wallet")
       assert.ok(appleWalletOn())
       const luke = network.users.find((u) => u.phone === "luke@example.com")!
@@ -37,7 +37,7 @@ describe("wallet passes", () => {
       const pass = JSON.parse(execFileSync("unzip", ["-p", zip, "pass.json"], { encoding: "utf8" }))
       assert.equal(pass.passTypeIdentifier, "pass.dev.stanos.card")
       assert.equal(pass.generic.primaryFields[0].value, "Luke")
-      assert.equal(pass.barcodes[0].message, smsLink(card))
+      assert.equal(pass.barcodes[0].message, joinUrl(card))
       assert.equal(pass.barcodes[0].format, "PKBarcodeFormatQR")
     } finally {
       rmSync(dir, { recursive: true, force: true })
@@ -49,7 +49,7 @@ describe("wallet passes", () => {
     process.env.GOOGLE_WALLET_ISSUER_ID = "3388000000012345678"
     process.env.GOOGLE_WALLET_SERVICE_ACCOUNT = JSON.stringify({ client_email: "wallet@stanos.iam.gserviceaccount.com", private_key: privateKey.export({ type: "pkcs8", format: "pem" }) })
     const { network } = await import("@/lib/tools/network-data")
-    const { findCard, plainCardCode, smsLink } = await import("@/lib/cards/cards")
+    const { findCard, plainCardCode, joinUrl } = await import("@/lib/cards/cards")
     const { googleSaveUrl, googleWalletOn } = await import("@/lib/cards/wallet")
     assert.ok(googleWalletOn())
     const card = findCard(plainCardCode(network.users.find((u) => u.phone === "+14165550003")!.id))!
@@ -62,7 +62,7 @@ describe("wallet passes", () => {
     const obj = claims.payload.genericObjects[0]
     assert.equal(claims.typ, "savetowallet")
     assert.equal(obj.header.defaultValue.value, "Davies")
-    assert.equal(obj.barcode.value, smsLink(card))
+    assert.equal(obj.barcode.value, joinUrl(card))
     assert.equal(obj.classId, "3388000000012345678.stanos_card")
   })
 })

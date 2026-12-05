@@ -11,7 +11,7 @@
 import { createSign } from "node:crypto"
 import { deflateSync } from "node:zlib"
 import { PKPass } from "passkit-generator"
-import { cardOwner, publicUrl, smsLink, type Card } from "./cards"
+import { cardOwner, joinUrl, publicUrl, type Card } from "./cards"
 
 const env = (k: string) => (process.env[k] ?? "").replace(/\\n/g, "\n").trim()
 
@@ -73,7 +73,7 @@ export async function applePass(card: Card): Promise<Buffer> {
     },
     { wwdr: env("APPLE_WWDR"), signerCert: env("APPLE_PASS_CERT"), signerKey: env("APPLE_PASS_KEY"), signerKeyPassphrase: env("APPLE_PASS_KEY_PASSPHRASE") || undefined },
   )
-  pass.setBarcodes({ format: "PKBarcodeFormatQR", message: smsLink(card), messageEncoding: "iso-8859-1", altText: card.code })
+  pass.setBarcodes({ format: "PKBarcodeFormatQR", message: joinUrl(card), messageEncoding: "iso-8859-1", altText: card.code })
   return pass.getAsBuffer()
 }
 
@@ -102,7 +102,7 @@ export function googleSaveUrl(card: Card): string {
         cardTitle: t("StanOS card"),
         header: t(name),
         ...(owner?.bio ? { subheader: t(owner.bio) } : {}),
-        barcode: { type: "QR_CODE", value: smsLink(card), alternateText: card.code },
+        barcode: { type: "QR_CODE", value: joinUrl(card), alternateText: card.code },
         hexBackgroundColor: "#111111",
         textModulesData: [{ id: "how", header: "How it works", body: "Scan with your camera to text StanOS, and it sets up the chat." }],
         linksModuleData: { uris: [{ uri: `${publicUrl()}/c/${card.code}`, description: "Open the card" }] },
