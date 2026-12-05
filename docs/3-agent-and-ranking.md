@@ -55,12 +55,12 @@ Ranking answers one question: which path is most likely to end with an intro the
 
 | Signal | Points |
 | --- | --- |
-| DMed in the last 90 days | 3 |
-| Mutual follow | 2 |
+| DMed in the last 90 days, met in the last 180 days (calendar), or emailed both ways in the last 90 days | 3 |
+| Mutual follow, or saved in the user's contacts | 2 |
 | One-way follow | 1 |
 | Friend is a StanOS user | +1 |
 
-The StanOS user bonus applies because StanOS can ask that friend directly.
+The StanOS user bonus applies because StanOS can ask that friend directly. Meetings, emails and contacts come from the user's imports (`npm run ingest`, docs/4-ingestion.md). A meeting counts only if it had 8 people or fewer, and an email contact only if the user has written to them.
 
 **friend → target:** take the strongest signal.
 
