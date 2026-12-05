@@ -22,3 +22,6 @@ coverage/
 
 # Uploaded exports and the local in-memory store file
 data
+
+# Eval data (private networks and labels)
+eval/**/data/
