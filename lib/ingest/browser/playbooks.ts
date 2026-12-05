@@ -65,7 +65,7 @@ export function extractInstagram(json: unknown): Contact[] {
   return dedupe(out)
 }
 
-/** LinkedIn members: `publicIdentifier` with first/last name. */
+/** LinkedIn members: each one's public profile id (the slug in /in/<id>) with first and last name. */
 export function extractLinkedIn(json: unknown): Contact[] {
   const out: Contact[] = []
   for (const o of objects(json)) {
