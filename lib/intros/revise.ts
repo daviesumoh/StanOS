@@ -54,16 +54,19 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
 /** Rule-based edits for the common kinds of feedback. */
 export function reviseByRules({ draft, feedback, requester, recipient }: ReviseInput): string | null {
-  const f = feedback.trim()
+  // Polite wrappers don't change the edit: "can you add…", "please make it shorter".
+  const raw = feedback.trim()
+  const f = raw.replace(/^(?:(?:can|could|would) you\s+|(?:please|pls|plz)\s+)+/i, "").replace(/[?]+$/, "").trim()
   const lower = f.toLowerCase()
   const parts = sentences(draft)
   const question = parts.at(-1) ?? ""
 
   // A whole replacement: quoted, or reads like a message to the recipient.
-  const quoted = f.match(/^["“]([\s\S]+)["”]$/)
+  // Whole replacements use the text exactly as written.
+  const quoted = raw.match(/^["“]([\s\S]+)["”]$/)
   if (quoted) return finish(quoted[1])
-  if (/^(send|use|make it|change it to|say)\s*:/i.test(f)) return finish(f.replace(/^[^:]+:\s*/, ""))
-  if (new RegExp(`^(hey|hi|hello|yo)\\b[^.!?]{0,20}\\b${recipient}\\b`, "i").test(f) && f.length > 30) return finish(f)
+  if (/^(send|use|make it|change it to|say)\s*:/i.test(raw)) return finish(raw.replace(/^[^:]+:\s*/, ""))
+  if (new RegExp(`^(hey|hi|hello|yo)\\b[^.!?]{0,20}\\b${recipient}\\b`, "i").test(raw) && raw.length > 30) return finish(raw)
 
   // Shorter: keep the opening ask and the question.
   if (/\b(shorter|too long|shorten|trim|cut it down|less wordy|more concise)\b/.test(lower)) {

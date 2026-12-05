@@ -42,7 +42,7 @@ export async function routeShortReply(input: {
         now,
       })
       if (result.waiting) {
-        store.updateIntro(ask.id, { status: "waiting_target", friend_answer: "yes", draft })
+        store.updateIntro(ask.id, { status: "waiting_target", friend_answer: "yes", draft, waiting_since: now.toISOString() })
       }
       // One hop: the requester hears that the friend said yes, nothing about the target's side.
       if (requester) await tellUser(store, requester.id, `${user.name ?? "Your friend"}'s on it. I'll let you know if it comes together.`, null, messenger)
@@ -122,7 +122,7 @@ export async function routeReview(input: {
   // This person may also have been asked for an intro. A bare yes/no answers that ask;
   // only an explicit SEND sends their own draft.
   const askedOf = openAskFor(store, user.person_id)
-  if (askedOf && !/^\s*send\b/i.test(text) && (isSend(text) || isCancel(text))) return null
+  if (askedOf && !/^\s*send\b/i.test(text) && shortReply(text)) return null
 
   // A new request ends the review; the gateway handles it as a new ask.
   if (isNewAsk(parseRules(text)) && !looksLikeFeedback(text)) {
@@ -179,7 +179,7 @@ function requesterFirstName(store: Store, intro: IntroRow): string {
 
 export function relayReminder(store: Store, intro: IntroRow): string {
   const a = requesterFirstName(store, intro)
-  return `Reply TELL to let ${a} know the intro won't happen, or NO and I won't say anything.`
+  return `Reply TELL to let ${a} know the intro won't happen, or DON'T TELL and I won't say anything.`
 }
 
 // Explicit forms only, aimed at the requester: never "let me know" or "tell me".
@@ -203,15 +203,13 @@ export async function routeRelay(input: {
   const tell = text.match(TELL)
   const who = (tell?.[1] ?? tell?.[2])?.toLowerCase()
   const isTell = Boolean(tell)
-  const answer = shortReply(text)
-  // With an open ask too, a bare yes/no answers that ask; only an explicit TELL is for the relay.
-  const askOpen = Boolean(openAskFor(store, user.person_id))
-
-  if (KEEP.test(text) || (!askOpen && answer === "no")) {
+  // Only explicit forms count: a bare yes/no may be an answer to something else entirely
+  // (an ask, their own proposal), and the relay prompt never offers YES/NO.
+  if (KEEP.test(text)) {
     for (const intro of pending) store.updateIntro(intro.id, { relay: "kept" })
     return { reply: "Okay, I won't say anything.", introId: null }
   }
-  if (!isTell && !(answer === "yes" && !askOpen)) return null
+  if (!isTell) return null
 
   // Which intro? A named requester picks it; otherwise there must be exactly one.
   const byName = who && !["him", "her", "them"].includes(who) ? pending.filter((i) => requesterFirstName(store, i).toLowerCase() === who) : pending
@@ -233,5 +231,6 @@ function reviewingIntro(store: Store, user: UserRow): IntroRow | null {
 
 /** Edit instructions that happen to name a person or niche are still feedback. */
 function looksLikeFeedback(text: string): boolean {
-  return /^(also\s+)?(mention|add|include|say|tell|don'?t|do not|remove|take out|drop|without|make it|shorter|change)\b|^["“]/i.test(text.trim())
+  const t = text.trim().replace(/^(can|could|would) you\s+|^(please|pls|plz)\s+|^also\s+/i, "")
+  return /^(mention|add|include|say|tell|don'?t|do not|remove|take out|drop|without|make it|shorter|change|put|note|let (him|her|them) know)\b|^["“]|\b(his|her|their) handle is\b/i.test(t)
 }

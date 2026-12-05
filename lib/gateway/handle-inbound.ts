@@ -84,11 +84,12 @@ async function decideReply(input: {
   messenger: { send: (to: string, text: string) => Promise<SentMessage>; group: (phones: string[], text: string) => Promise<SentMessage> }
   now: Date
 }): Promise<{ text: string; introId: string | null }> {
-  const reviewed = await routeReview({ store: input.store, user: input.user, text: input.text, messenger: input.messenger, now: input.now })
-  if (reviewed) return { text: reviewed.reply, introId: reviewed.introId }
-
+  // Explicit TELL / DON'T TELL first: they're never draft feedback or a yes to something else.
   const relayed = await routeRelay({ store: input.store, user: input.user, text: input.text, messenger: input.messenger })
   if (relayed) return { text: relayed.reply, introId: relayed.introId }
+
+  const reviewed = await routeReview({ store: input.store, user: input.user, text: input.text, messenger: input.messenger, now: input.now })
+  if (reviewed) return { text: reviewed.reply, introId: reviewed.introId }
 
   const answer = shortReply(input.text)
   if (answer) {
@@ -109,7 +110,7 @@ async function decideReply(input: {
     // Someone answering an ask, or deciding on a relay, is never sent into sign-up.
     if (openAskFor(input.store, input.user.person_id)) return { text: "Just reply YES or NO.", introId: null }
     const relay = pendingRelays(input.store, input.user.person_id)[0]
-    if (relay) return { text: relayReminder(input.store, relay), introId: null }
+    if (relay && !parseHandles(input.text)) return { text: relayReminder(input.store, relay), introId: null }
     const parsed = parseHandles(input.text)
     if (!parsed) {
       return { text: "Text me your Instagram and X handles, like @name and @name.", introId: null }

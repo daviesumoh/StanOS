@@ -113,7 +113,7 @@ describe("Qodo fixes on #16", () => {
     const { h } = await setup()
     intro(h.store, { id: "a", relay: "pending" })
     assert.match(await h.text(PRIYA, "hmm"), /^Reply TELL to let Alex know/)
-    assert.equal(await h.text(PRIYA, "no"), "Okay, I won't say anything.")
+    assert.equal(await h.text(PRIYA, "don't tell"), "Okay, I won't say anything.")
     assert.equal(h.store.findIntro("a")?.relay, "kept")
     assert.equal(h.to(ALEX).length, 0)
   })

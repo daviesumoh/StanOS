@@ -180,7 +180,20 @@ export function offerNext(store: Store, requestId: string | null, userId: string
  */
 export type RelayReason = "declined" | "expired" | "never_sent"
 
+const inFlight = new Set<string>()
+
+/** Run fn once per key at a time in this process; a concurrent second call is skipped. */
+async function once<T>(key: string, fn: () => Promise<T>, skipped: T): Promise<T> {
+  if (inFlight.has(key)) return skipped
+  inFlight.add(key)
+  try { return await fn() } finally { inFlight.delete(key) }
+}
+
 export async function relayToFriend(store: Store, intro: IntroRow, why: RelayReason, messenger: Messenger): Promise<boolean> {
+  return once(`relay:${intro.id}`, () => relayToFriendNow(store, intro, why, messenger), false)
+}
+
+async function relayToFriendNow(store: Store, intro: IntroRow, why: RelayReason, messenger: Messenger): Promise<boolean> {
   const friend = person(intro.friend_id)
   const target = person(intro.target_id)
   const requester = store.findUserById(intro.user_id)
@@ -200,6 +213,14 @@ export async function relayToFriend(store: Store, intro: IntroRow, why: RelayRea
 
 /** B's "TELL" after C declined or went quiet: A hears it won't happen, and nothing else. */
 export async function tellRequester(store: Store, intro: IntroRow, messenger: Messenger): Promise<string> {
+  return once(`tell:${intro.id}`, async () => {
+    // Re-read: a second TELL may have finished while this one waited.
+    if (store.findIntro(intro.id)?.relay === "told") return "Already done. I told them it won't happen."
+    return tellRequesterNow(store, intro, messenger)
+  }, "On it.")
+}
+
+async function tellRequesterNow(store: Store, intro: IntroRow, messenger: Messenger): Promise<string> {
   const friend = person(intro.friend_id)
   const target = person(intro.target_id)
   const requester = store.findUserById(intro.user_id)
@@ -215,7 +236,11 @@ export async function tellRequester(store: Store, intro: IntroRow, messenger: Me
 export async function expireDue(store: Store, now: Date, messenger: Messenger): Promise<number> {
   let count = 0
   for (const intro of store.listIntros()) {
-    const askedAt = intro.status === "asking_target" ? intro.target_asked_at : intro.status === "asking_friend" || intro.status === "waiting_target" ? intro.friend_asked_at : null
+    const askedAt =
+      intro.status === "asking_target" ? intro.target_asked_at
+      : intro.status === "waiting_target" ? (intro.waiting_since ?? intro.friend_asked_at)
+      : intro.status === "asking_friend" ? intro.friend_asked_at
+      : null
     const unanswered = intro.status === "asking_friend" ? intro.friend_answer == null : intro.status === "asking_target" || intro.status === "waiting_target" ? intro.target_answer == null : false
     if (!askedAt || !unanswered) continue
     if (now.getTime() - Date.parse(askedAt) < THREE_DAYS_MS) continue

@@ -88,6 +88,8 @@ export type IntroRow = {
    */
   relay?: "queued" | "pending" | "told" | "kept" | null
   relay_reason?: "declined" | "expired" | "never_sent" | null
+  /** When the intro started waiting for a busy target (waiting_target); expiry counts from here. */
+  waiting_since?: string | null
 }
 
 export type AccountRow = {
