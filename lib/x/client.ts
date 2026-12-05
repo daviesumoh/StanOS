@@ -72,8 +72,19 @@ export async function xApi<T>(path: string, init: { method?: string; body?: unkn
     headers: { Authorization: `Bearer ${t.access_token}`, ...(init.body ? { "Content-Type": "application/json" } : {}) },
     body: init.body ? JSON.stringify(init.body) : undefined,
   })
+  if (res.status === 429) {
+    // X's per-endpoint window: remember when it resets, so the poller waits instead of hammering.
+    const reset = Number(res.headers.get("x-rate-limit-reset") ?? 0) * 1000
+    throw new XRateLimited(reset > Date.now() ? reset : Date.now() + 60_000)
+  }
   if (!res.ok) throw new Error(`X ${init.method ?? "GET"} ${path} → ${res.status}: ${(await res.text()).slice(0, 200)}`)
   return res.json() as Promise<T>
+}
+
+/** X refused for rate limits; `until` is when the window resets (ms since epoch). */
+export class XRateLimited extends Error {
+  until: number
+  constructor(until: number) { super(`X rate limit until ${new Date(until).toISOString()}`); this.until = until }
 }
 
 const idOf = (handle: string) => handle.replace(/^x:/, "")

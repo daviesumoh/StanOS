@@ -6,7 +6,7 @@ import { cacheGet, cacheSet } from "@/lib/cache"
 import type { Store } from "@/lib/db/memory"
 import { handleInbound } from "@/lib/gateway/handle-inbound"
 import { createLinqGroup, sendLinqMessage } from "@/lib/linq/send"
-import { xAccount, xApi, xConnected, xUser } from "./client"
+import { XRateLimited, xAccount, xApi, xConnected, xUser } from "./client"
 
 type DmEvent = { id: string; event_type: string; text?: string; sender_id?: string; dm_conversation_id?: string; created_at?: string }
 
@@ -53,17 +53,21 @@ export async function pollOnce(store: Store, f: typeof fetch = fetch): Promise<n
   return n
 }
 
-// Quiet: check every X_POLL_MS (60 s). For 5 minutes after a DM arrives, every X_ACTIVE_POLL_MS
-// (10 s), so a live conversation stays quick without paying for fast checks all day.
+// GET /2/dm_events allows 15 requests per 15 minutes per user, so checks are at least
+// X_POLL_MS (70 s) apart, and a 429 waits for X's reset time. For instant replies, use webhooks.
 const g = globalThis as unknown as { __stanosXPoll?: ReturnType<typeof setTimeout> | true }
 export function startXPolling(store: Store): void {
   if (g.__stanosXPoll) return
   g.__stanosXPoll = true
-  let activeUntil = 0
   const tick = async () => {
-    try { if (await pollOnce(store)) activeUntil = Date.now() + 5 * 60_000 } catch (e) { console.warn(`[x] poll failed: ${(e as Error).message}`) }
-    const every = Date.now() < activeUntil ? Number(process.env.X_ACTIVE_POLL_MS ?? 10_000) : Number(process.env.X_POLL_MS ?? 60_000)
-    const t = setTimeout(tick, every)
+    let wait = Math.max(65_000, Number(process.env.X_POLL_MS ?? 70_000))
+    try {
+      await pollOnce(store)
+    } catch (e) {
+      if (e instanceof XRateLimited) wait = Math.max(wait, e.until - Date.now() + 2_000)
+      else console.warn(`[x] poll failed: ${(e as Error).message}`)
+    }
+    const t = setTimeout(tick, wait)
     t.unref?.()
     g.__stanosXPoll = t
   }
