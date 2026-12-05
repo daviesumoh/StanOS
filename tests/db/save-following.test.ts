@@ -106,6 +106,62 @@ describe("saveFollowingList", () => {
     })
   })
 
+  test("a leading @ is dropped, blank names count as none, and an existing person's missing name is filled", async () => {
+    await inRollback(async (tx) => {
+      await tx`update people set name = null where id = ${person(OMAR)}`
+      const summary = await saveFollowingList(tx, {
+        owner_id: person(JESS), platform: "instagram", complete: true,
+        accounts: [
+          { handle: "@Priya_Shah_Demo", name: null },
+          { handle: "omar_diallo_demo", name: "  " },
+          { handle: "omar_diallo_demo", name: "Omar D." },
+          { handle: "glow_new_demo", name: "" },
+        ],
+      })
+      assert.deepEqual(summary, { people_created: 1, follows: 3, follows_removed: 0 })
+      const names = await tx<{ id: string; name: string | null }[]>`
+        select p.id, p.name from people p join handles h on h.person_id = p.id
+        where h.platform = 'instagram' and h.handle in ('omar_diallo_demo', 'glow_new_demo') order by h.handle`
+      assert.deepEqual(names.map((r) => r.name), [null, "Omar D."], "a blank name is not saved")
+    })
+  })
+
+  test("two handles of one person on the platform make one follow", async () => {
+    await inRollback(async (tx) => {
+      await tx`insert into handles (platform, handle, person_id) values ('instagram', 'priya_alt_demo', ${person(PRIYA)})`
+      const summary = await saveFollowingList(tx, {
+        owner_id: person(JESS), platform: "instagram", complete: true,
+        accounts: [{ handle: "priya_shah_demo", name: null }, { handle: "priya_alt_demo", name: null }],
+      })
+      assert.deepEqual(summary, { people_created: 0, follows: 1, follows_removed: 1 })
+    })
+  })
+
+  test("saving the same complete list again changes nothing", async () => {
+    await inRollback(async (tx) => {
+      const list = {
+        owner_id: person(JESS), platform: "instagram", complete: true,
+        accounts: [{ handle: "priya_shah_demo", name: null }, { handle: "omar_diallo_demo", name: null }],
+      }
+      assert.deepEqual(await saveFollowingList(tx, list), { people_created: 0, follows: 2, follows_removed: 0 })
+      assert.deepEqual(await saveFollowingList(tx, list), { people_created: 0, follows: 2, follows_removed: 0 })
+    })
+  })
+
+  test("a complete list after a partial one turns 'unknown' into 'doesn't follow'", async () => {
+    await inRollback(async (tx) => {
+      const noor = "10000000-0000-4000-8000-000000000005"
+      const jess = { owner_id: person(JESS), platform: "instagram", accounts: [{ handle: "priya_shah_demo", name: null }, { handle: "omar_diallo_demo", name: null }] }
+      await saveFollowingList(tx, { ...jess, complete: false })
+      const followsNoor = async () =>
+        (await postgresNetworkReader(tx).pathsTo(user(AVERY), person(JESS))).find((r) => r.friend_id === noor)?.target_follows_friend
+      assert.equal(await followsNoor(), null)
+      await saveFollowingList(tx, { ...jess, complete: true })
+      assert.deepEqual(await scrapeOf(tx, person(JESS), "instagram"), { complete: true, row_count: 2 })
+      assert.equal(await followsNoor(), false)
+    })
+  })
+
   test("refuses an unknown owner, a platform with no follows, a blank handle and an oversized list, writing nothing", async () => {
     await inRollback(async (tx) => {
       const people = (await tx<{ n: number }[]>`select count(*)::int as n from people`)[0].n
