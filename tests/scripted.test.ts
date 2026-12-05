@@ -85,6 +85,8 @@ describe("requests across texts (Qodo fixes on #13)", () => {
 
   it("a follow-up refines the open request", async () => {
     const h = harness()
+    await h.text("alex@example.com")
+    await h.text("correct-horse")
     await h.text("@alexplans @alexplans_x")
     await h.text("collab with a toronto makeup creator")
     await h.text("only 20k to 100k followers")
@@ -95,6 +97,8 @@ describe("requests across texts (Qodo fixes on #13)", () => {
 
   it("a new ask closes the old request, so later texts use the new goal", async () => {
     const h = harness()
+    await h.text("alex@example.com")
+    await h.text("correct-horse")
     await h.text("@alexplans @alexplans_x")
     await h.text("collab with a toronto makeup creator")
     await h.text("get me in front of the head of partnerships at Shopify")

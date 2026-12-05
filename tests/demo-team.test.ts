@@ -33,7 +33,11 @@ describe("live team demo", () => {
       log.push(`→ ${from}: ${reply}`)
       return reply
     }
-    for (const [who, phone] of [["luke", LUKE], ["rohan", ROHAN], ["davies", DAVIES]]) await say(phone, `@${who}.stanos @${who}_x`)
+    for (const [who, phone] of [["luke", LUKE], ["rohan", ROHAN], ["davies", DAVIES]]) {
+      await say(phone, `${who}.user@example.com`)
+      await say(phone, "correct-horse")
+      await say(phone, `@${who}.stanos @${who}_x`)
+    }
     const proposal = await say(LUKE, "I want to meet @davies.u")
     assert.match(proposal, /Rohan/)
     assert.match(proposal, /YES or NO/)

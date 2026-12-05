@@ -1,0 +1,116 @@
+import assert from "node:assert/strict"
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { after, describe, it } from "node:test"
+import { isGatedPath, safeNext } from "@/lib/auth/paths"
+import { openSession, sealSession } from "@/lib/auth/session"
+import { EmailTakenError, PhoneInvalidError, authenticate, createAccount, updateProfile } from "@/lib/auth/store"
+import { continueSignup } from "@/lib/auth/signup-turn"
+import { normalizeHandle, normalizePhone } from "@/lib/auth/validate"
+
+const dir = mkdtempSync(join(tmpdir(), "stanos-auth-"))
+after(() => rmSync(dir, { recursive: true, force: true }))
+
+describe("auth paths", () => {
+  it("gates people, graph, and connect, including nested routes", () => {
+    assert.equal(isGatedPath("/people"), true)
+    assert.equal(isGatedPath("/graph"), true)
+    assert.equal(isGatedPath("/connect/x"), true)
+    assert.equal(isGatedPath("/inbox"), true)
+    assert.equal(isGatedPath("/people-public"), false)
+  })
+
+  it("keeps next inside the app", () => {
+    assert.equal(safeNext("/graph"), "/graph")
+    assert.equal(safeNext("/connect/export"), "/connect/export")
+    assert.equal(safeNext("https://evil.test"), "/inbox")
+    assert.equal(safeNext("//evil.test"), "/inbox")
+    assert.equal(safeNext("/login"), "/inbox")
+  })
+})
+
+describe("profile normalization", () => {
+  it("accepts a country code and a 10-digit US number", () => {
+    assert.equal(normalizePhone("+1 (205) 555-0123"), "+12055550123")
+    assert.equal(normalizePhone("2055550123"), "+12055550123")
+    assert.equal(normalizePhone(""), "")
+    assert.equal(normalizePhone("123"), null)
+  })
+
+  it("keeps a handle and the last piece of a profile URL", () => {
+    assert.equal(normalizeHandle("@GlamByJess"), "GlamByJess")
+    assert.equal(normalizeHandle("https://www.linkedin.com/in/ada/"), "ada")
+    assert.equal(normalizeHandle(""), "")
+  })
+})
+
+describe("accounts", () => {
+  it("creates an account, rejects a bad password, and saves a profile", async () => {
+    const created = await createAccount({ name: "Ada Lovelace", email: "Ada@Example.com", password: "correct-horse", phone: "+1 205 555 0100" }, dir)
+    assert.equal(created.profile.phone, "+12055550100")
+    assert.equal(created.email, "ada@example.com")
+    assert.equal(created.profile.onboarded, false)
+    assert.equal(await authenticate("ada@example.com", "wrong-password", dir), null)
+    assert.equal((await authenticate("ada@example.com", "correct-horse", dir))?.id, created.id)
+    await assert.rejects(() => createAccount({ name: "Ada", email: "ada@example.com", password: "correct-horse", phone: "+12055550100" }, dir), EmailTakenError)
+
+    const updated = await updateProfile(
+      created.id,
+      {
+        phone: "2055550199",
+        city: "Toronto",
+        socials: { instagram: "@ada", x: "", linkedin: "https://www.linkedin.com/in/ada", tiktok: "" },
+        intents: ["intros", "collabs"],
+        onboarded: true,
+      },
+      dir,
+    )
+    assert.equal(updated?.profile.phone, "+12055550199")
+    assert.equal(updated?.profile.socials.instagram, "ada")
+    assert.equal(updated?.profile.socials.linkedin, "ada")
+    assert.equal(updated?.profile.onboarded, true)
+    await assert.rejects(() => updateProfile(created.id, { phone: "nope" }, dir), PhoneInvalidError)
+  })
+})
+
+describe("signup over text", () => {
+  const blank = { name: null, email: null, hasPassword: false, handles: [] }
+
+  it("asks for name, email, and a password before socials", () => {
+    const named = continueSignup(blank, "hi")
+    assert.equal(named.done, false)
+    if (named.done) return
+    assert.match(named.reply, /name/)
+    const email = continueSignup({ ...blank, name: "Alex" }, "alex@example.com")
+    assert.equal(email.done, false)
+    if (email.done) return
+    assert.equal(email.email, "alex@example.com")
+    const socials = continueSignup({ ...blank, name: "Alex", email: "alex@example.com" }, "correct-horse")
+    assert.equal(socials.done, false)
+    if (socials.done) return
+    assert.equal(socials.password, "correct-horse")
+    assert.match(socials.reply, /LinkedIn, X, Instagram/)
+  })
+
+  it("keeps someone who already connected accounts out of signup", () => {
+    const ready = continueSignup(
+      { name: "Alex", email: "alex@example.com", hasPassword: true, handles: [{ platform: "instagram", handle: "alex" }] },
+      "Find a designer",
+    )
+    assert.equal(ready.done, true)
+  })
+})
+
+describe("session cookie", () => {
+  it("round-trips a signed payload and rejects a tampered one", async () => {
+    const token = await sealSession({ sub: "user-1", onboarded: false, exp: Math.floor(Date.now() / 1000) + 60 }, "secret")
+    const opened = await openSession(token, "secret")
+    assert.equal(opened?.sub, "user-1")
+    assert.equal(opened?.onboarded, false)
+    assert.equal(await openSession(token, "other"), null)
+    assert.equal(await openSession(`${token}x`, "secret"), null)
+    const expired = await sealSession({ sub: "user-1", onboarded: true, exp: Math.floor(Date.now() / 1000) - 10 }, "secret")
+    assert.equal(await openSession(expired, "secret"), null)
+  })
+})

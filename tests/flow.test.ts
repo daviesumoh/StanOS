@@ -33,6 +33,12 @@ function harness() {
   return { store, sent, groups, send, group }
 }
 
+async function finishSignup(h: ReturnType<typeof harness>, from: string, id: string) {
+  await text(h, from, "alex@example.com", `${id}-email`)
+  await text(h, from, "correct-horse", `${id}-password`)
+  return text(h, from, "@alexplans @alexplans_x", `${id}-handles`)
+}
+
 async function text(h: ReturnType<typeof harness>, from: string, body: string, id: string) {
   return handleInbound({
     store: h.store,
@@ -56,7 +62,9 @@ describe("intro lifecycle", () => {
   it("asks for handles, then scrapes, then proposes Priya", async () => {
     const h = harness()
     const first = await text(h, "+14165550100", "hi", "m1")
-    assert.match(replyOf(first), /Instagram and X/)
+    assert.match(replyOf(first), /What's your email/)
+    assert.match(replyOf(await text(h, "+14165550100", "alex@example.com", "m1c")), /password/)
+    assert.match(replyOf(await text(h, "+14165550100", "correct-horse", "m1d")), /LinkedIn, X, Instagram/)
     const handles = await text(h, "+14165550100", "@alexplans @alexplans_x", "m2")
     assert.equal(replyOf(handles), "On it.")
     assert.ok(h.sent.some((line) => line.includes("You're set up")))
@@ -96,7 +104,7 @@ describe("intro lifecycle", () => {
 
   it("cancel in review skips the path and offers the next one", async () => {
     const h = harness()
-    await text(h, "+14165550100", "@alexplans @alexplans_x", "c0")
+    await finishSignup(h, "+14165550100", "c0")
     await text(h, "+14165550100", "Collab with a Toronto makeup creator, 20K to 100K", "c1")
     await text(h, "+14165550100", "yes", "c2")
     const cancel = await text(h, "+14165550100", "cancel", "c3")
@@ -107,7 +115,7 @@ describe("intro lifecycle", () => {
 
   it("asks again when it can't tell what to change", async () => {
     const h = harness()
-    await text(h, "+14165550100", "@alexplans @alexplans_x", "u0")
+    await finishSignup(h, "+14165550100", "u0")
     await text(h, "+14165550100", "Collab with a Toronto makeup creator, 20K to 100K", "u1")
     await text(h, "+14165550100", "yes", "u2")
     const unclear = await text(h, "+14165550100", "hmm idk", "u3")
@@ -117,7 +125,7 @@ describe("intro lifecycle", () => {
 
   it("offers the next path on no and expires a silent ask", async () => {
     const h = harness()
-    await text(h, "+14165550100", "@alexplans @alexplans_x", "p0")
+    await finishSignup(h, "+14165550100", "p0")
     await text(h, "+14165550100", "Toronto makeup creator", "p1")
     const no = await text(h, "+14165550100", "no", "p2")
     assert.match(replyOf(no), /Sam/)

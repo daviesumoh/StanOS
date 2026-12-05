@@ -112,6 +112,8 @@ describe("review fixes: replies reach the right conversation", () => {
     h.store.adoptUser({ phone: PRIYA, personId: P.priya, name: "Priya", userId: seed.users[1].id })
     intro(h.store, { id: "a", relay: "pending" })
     assert.match(await h.text(PRIYA, "hello"), /^Reply TELL/)
+    assert.match(await h.text(PRIYA, "priya@example.com"), /password/)
+    assert.match(await h.text(PRIYA, "correct-horse"), /LinkedIn, X, Instagram/)
     assert.equal(await h.text(PRIYA, "@priyashah @priya_x"), "On it.")
   })
 })

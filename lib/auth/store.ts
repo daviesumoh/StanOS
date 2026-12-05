@@ -1,0 +1,155 @@
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises"
+import path from "node:path"
+import { hashPassword, verifyPassword } from "@/lib/auth/password"
+import { emptyProfile, type Profile, type PublicUser, type Socials } from "@/lib/auth/types"
+import type { ProfileInput, SignupInput } from "@/lib/auth/validate"
+import { normalizeHandle, normalizePhone } from "@/lib/auth/validate"
+
+type StoredAccount = PublicUser & {
+  password: { salt: string; hash: string }
+  createdAt: string
+}
+
+export class EmailTakenError extends Error {
+  constructor() {
+    super("An account with that email already exists.")
+    this.name = "EmailTakenError"
+  }
+}
+
+export class PhoneInvalidError extends Error {
+  constructor() {
+    super("Use a phone number with a country code, like +1 205 555 0123.")
+    this.name = "PhoneInvalidError"
+  }
+}
+
+let chain: Promise<unknown> = Promise.resolve()
+
+function locked<T>(fn: () => Promise<T>) {
+  const run = chain.then(fn, fn)
+  chain = run.then(
+    () => undefined,
+    () => undefined,
+  )
+  return run
+}
+
+function accountsFile(dir: string) {
+  return path.join(dir, "accounts.json")
+}
+
+export function defaultDataDir() {
+  return process.env.STANOS_DATA_DIR || path.join(process.cwd(), "data")
+}
+
+async function readAccounts(dir: string): Promise<StoredAccount[]> {
+  try {
+    const raw = await readFile(accountsFile(dir), "utf8")
+    const parsed = JSON.parse(raw) as { accounts?: StoredAccount[] }
+    return Array.isArray(parsed.accounts) ? parsed.accounts : []
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return []
+    throw error
+  }
+}
+
+async function writeAccounts(dir: string, accounts: StoredAccount[]) {
+  const file = accountsFile(dir)
+  await mkdir(path.dirname(file), { recursive: true })
+  const tmp = `${file}.${process.pid}.tmp`
+  await writeFile(tmp, JSON.stringify({ accounts }, null, 2))
+  await rename(tmp, file)
+}
+
+export function toPublic(account: StoredAccount): PublicUser {
+  return { id: account.id, email: account.email, profile: account.profile }
+}
+
+export async function createAccount(input: SignupInput, dir = defaultDataDir()) {
+  const email = input.email.toLowerCase()
+  const phone = input.phone === undefined ? "" : normalizePhone(input.phone)
+  if (phone === null) throw new PhoneInvalidError()
+  const password = await hashPassword(input.password)
+  return locked(async () => {
+    const accounts = await readAccounts(dir)
+    if (accounts.some((account) => account.email === email)) throw new EmailTakenError()
+    const account: StoredAccount = {
+      id: crypto.randomUUID(),
+      email,
+      password,
+      profile: { ...emptyProfile(input.name.trim()), phone },
+      createdAt: new Date().toISOString(),
+    }
+    accounts.push(account)
+    await writeAccounts(dir, accounts)
+    return toPublic(account)
+  })
+}
+
+export async function authenticate(email: string, password: string, dir = defaultDataDir()) {
+  const accounts = await readAccounts(dir)
+  const account = accounts.find((item) => item.email === email.toLowerCase())
+  if (!account) return null
+  if (!(await verifyPassword(password, account.password.salt, account.password.hash))) return null
+  return toPublic(account)
+}
+
+export async function findAccount(id: string, dir = defaultDataDir()) {
+  const accounts = await readAccounts(dir)
+  const account = accounts.find((item) => item.id === id)
+  return account ? toPublic(account) : null
+}
+
+/** Password hash for the signed-in account, so a text thread can use the same login. */
+export async function accountCredential(id: string, dir = defaultDataDir()) {
+  const accounts = await readAccounts(dir)
+  const account = accounts.find((item) => item.id === id)
+  return account?.password ?? null
+}
+
+export async function updateProfile(id: string, patch: ProfileInput, dir = defaultDataDir()) {
+  return locked(async () => {
+    const accounts = await readAccounts(dir)
+    const account = accounts.find((item) => item.id === id)
+    if (!account) return null
+    if (patch.email !== undefined) {
+      const email = patch.email.toLowerCase()
+      if (accounts.some((item) => item.email === email && item.id !== account.id)) throw new EmailTakenError()
+      account.email = email
+    }
+    account.profile = applyProfile(account.profile, patch)
+    await writeAccounts(dir, accounts)
+    return toPublic(account)
+  })
+}
+
+function applyProfile(current: Profile, patch: ProfileInput): Profile {
+  const next: Profile = {
+    ...current,
+    socials: { ...current.socials },
+    intents: [...current.intents],
+  }
+  if (patch.name !== undefined) next.name = patch.name
+  if (patch.city !== undefined) next.city = patch.city
+  if (patch.org !== undefined) next.org = patch.org
+  if (patch.role !== undefined) next.role = patch.role
+  if (patch.bio !== undefined) next.bio = patch.bio
+  if (patch.note !== undefined) next.note = patch.note
+  if (patch.intents !== undefined) next.intents = patch.intents
+  if (patch.onboarded !== undefined) next.onboarded = patch.onboarded
+  if (patch.phone !== undefined) {
+    const phone = normalizePhone(patch.phone)
+    if (phone === null) throw new PhoneInvalidError()
+    next.phone = phone
+  }
+  if (patch.socials) {
+    const socials: Socials = { ...next.socials }
+    for (const key of ["instagram", "x", "linkedin", "tiktok"] as const) {
+      const value = patch.socials[key]
+      if (value !== undefined) socials[key] = normalizeHandle(value)
+    }
+    next.socials = socials
+  }
+  return next
+}

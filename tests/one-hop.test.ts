@@ -35,6 +35,8 @@ function harness() {
 /** Alex asks, approves and sends; Priya says yes; Jess has been asked. */
 async function toJess() {
   const h = harness()
+  await h.text(ALEX, "alex@example.com")
+  await h.text(ALEX, "correct-horse")
   await h.text(ALEX, "@alexplans @alexplans_x")
   await h.text(ALEX, "Collab with a Toronto makeup creator, 20K to 100K")
   await h.text(ALEX, "yes")
@@ -95,7 +97,9 @@ describe("one hop at a time", () => {
 
   it("TELL from someone with nothing pending is not swallowed", async () => {
     const h = harness()
-    await h.text(ALEX, "@alexplans @alexplans_x")
+    await h.text(ALEX, "alex@example.com")
+  await h.text(ALEX, "correct-horse")
+  await h.text(ALEX, "@alexplans @alexplans_x")
     const r = await h.text(ALEX, "tell him")
     assert.doesNotMatch(r, /Done\. I told/)
   })
