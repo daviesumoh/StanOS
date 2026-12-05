@@ -16,7 +16,9 @@ const sql = db()
 const reader = postgresNetworkReader(sql)
 after(() => sql.end())
 
-const minutesAgo = (iso: string | null) => (Date.now() - Date.parse(iso ?? "")) / 60_000
+// The seed's timestamps are relative to when it ran, so expected times are read
+// from the seeded rows, not from the clock.
+const iso = (d: Date | null) => d?.toISOString() ?? null
 
 describe("personOf", () => {
   test("maps a user to their person", async () => {
@@ -38,7 +40,9 @@ describe("pathsTo", () => {
     assert.equal(priya.target_follows_friend, true)
     assert.equal(priya.friend_follows_target, true)
     assert.equal(priya.dm_count, 40)
-    assert.ok(Math.abs(minutesAgo(priya.last_dm_at) - 7 * 24 * 60) < 5, "Priya was DMed a week ago")
+    const [dm] = await sql<{ last_dm_at: Date }[]>`
+      select last_dm_at from connections where user_id = ${user(AVERY)} and person_id = ${person(PRIYA)}`
+    assert.equal(priya.last_dm_at, iso(dm.last_dm_at), "the user's last DM with Priya")
 
     assert.equal(byFriend.get(person(NOOR))?.target_follows_friend, false)
     assert.equal(byFriend.get(person(NOOR))?.friend_follows_target, true)
@@ -74,7 +78,11 @@ describe("history", () => {
     assert.equal(h.open_asks, 1)
     assert.equal(h.yes_count, 1)
     assert.equal(h.answered_count, 1)
-    assert.ok(Math.abs(minutesAgo(h.last_asked_at) - 60) < 5, "last asked an hour ago")
+    // Priya's latest ask is as Jess's friend (intro 3, an hour before the seed ran),
+    // not the older ask in intro 10 or her ask as target in intro 11.
+    const [latest] = await sql<{ friend_asked_at: Date }[]>`
+      select friend_asked_at from intros where id = '40000000-0000-4000-8000-000000000003'`
+    assert.equal(h.last_asked_at, iso(latest.friend_asked_at))
   })
 
   test("Lena: an open ask as target counts", async () => {
