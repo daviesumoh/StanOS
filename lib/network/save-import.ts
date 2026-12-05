@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto"
 import type postgres from "postgres"
 import { withTimeout } from "@/lib/db/client"
 import type { Platform, Source } from "@/lib/ingest/types.ts"
@@ -147,9 +148,13 @@ export async function saveImport(sql: postgres.Sql | postgres.TransactionSql, fi
 const key = (platform: string, handle: string) => `${platform}:${handle}`
 const later = (a: string | null, b: string | null) => (a && b ? (Date.parse(a) >= Date.parse(b) ? a : b) : a ?? b)
 
+// One lock for every writer that can create people: two saves naming the same new handle would
+// otherwise each create a person for it.
+const lockPeople = (tx: postgres.TransactionSql) =>
+  withTimeout(tx, (t) => t`select pg_advisory_xact_lock(hashtext('stanos:save_import'))`)
+
 async function save(tx: postgres.TransactionSql, file: NetworkImport): Promise<ImportSummary> {
-  // Two imports naming the same new handle would otherwise each create a person for it.
-  await withTimeout(tx, (t) => t`select pg_advisory_xact_lock(hashtext('stanos:save_import'))`)
+  await lockPeople(tx)
 
   const phones = [...new Set([file.user.phone, ...file.connections.flatMap((c) => (c.phone ? [c.phone] : []))])]
   const [existingUser] = await withTimeout(tx, (t) => t<{ id: string; person_id: string }[]>`
@@ -321,4 +326,91 @@ async function save(tx: postgres.TransactionSql, file: NetworkImport): Promise<I
     connections: connections.length,
     follows: follows.length,
   }
+}
+
+/** Who one account follows on one platform, as a scraper or API returned it. */
+export type FollowingList = {
+  /** The person whose list this is. */
+  owner_id: string
+  platform: string
+  accounts: Array<{ handle: string; name: string | null }>
+  /** True when the scraper reached the end of the list, not a page or a rate limit. */
+  complete: boolean
+}
+
+export type FollowingSummary = { people_created: number; follows: number; follows_removed: number }
+
+// The platforms follows and following_scrapes allow.
+export const FOLLOW_PLATFORMS = ["instagram", "x", "linkedin", "tiktok", "bluesky", "github", "mastodon", "threads"]
+// A scraper's list is capped (STANOS_APIFY_MAX_RUNS, limit 1000 per list); this bounds one call.
+export const MAX_FOLLOWING = 10_000
+
+/**
+ * Saves a scraped following list. Accounts are matched to people by handle, or added. A complete
+ * list replaces the owner's follows on that platform, so someone they unfollowed drops out; a
+ * partial list only adds. following_scrapes records the latest scrape, which paths_to reads to
+ * tell "doesn't follow" from "unknown".
+ */
+export async function saveFollowingList(sql: postgres.Sql | postgres.TransactionSql, list: FollowingList): Promise<FollowingSummary> {
+  if (!UUID.test(list.owner_id)) throw new Error("invalid following list: owner_id must be a uuid")
+  if (!FOLLOW_PLATFORMS.includes(list.platform)) throw new Error(`invalid following list: platform ${list.platform} has no follows`)
+  if (list.accounts.length > MAX_FOLLOWING) throw new Error(`invalid following list: accounts has more than ${MAX_FOLLOWING} entries`)
+  const accounts = new Map<string, string | null>()
+  for (const [i, a] of list.accounts.entries()) {
+    const handle = typeof a.handle === "string" ? a.handle.trim().toLowerCase() : ""
+    if (!handle) throw new Error(`invalid following list: accounts[${i}].handle must be non-empty text`)
+    if (!accounts.has(handle) || accounts.get(handle) == null) accounts.set(handle, a.name ?? null)
+  }
+  const run = (tx: postgres.TransactionSql) => saveFollowing(tx, list, accounts)
+  return "savepoint" in sql ? sql.savepoint(run) : sql.begin(run)
+}
+
+async function saveFollowing(tx: postgres.TransactionSql, list: FollowingList, accounts: Map<string, string | null>): Promise<FollowingSummary> {
+  await lockPeople(tx)
+  const [owner] = await withTimeout(tx, (t) => t<{ id: string }[]>`select id from people where id = ${list.owner_id}`)
+  if (!owner) throw new Error("invalid following list: owner_id is not a known person")
+
+  const handles = [...accounts.keys()]
+  const known = await withTimeout(tx, (t) => t<{ handle: string; person_id: string }[]>`
+    select handle, person_id from handles where platform = ${list.platform} and handle = any(${handles}::text[])`)
+  const personOf = new Map(known.map((h) => [h.handle, h.person_id]))
+
+  const created = handles.filter((h) => !personOf.has(h)).map((handle) => ({ id: randomUUID(), handle, name: accounts.get(handle) }))
+  if (created.length) {
+    await withTimeout(tx, (t) => t`
+      insert into people (id, name, refreshed_at)
+      select id, name, now() from jsonb_to_recordset(${t.json(created)}) as r (id uuid, name text)`)
+    await withTimeout(tx, (t) => t`
+      insert into handles (platform, handle, person_id)
+      select ${list.platform}, handle, id from jsonb_to_recordset(${t.json(created)}) as r (id uuid, handle text)`)
+    for (const c of created) personOf.set(c.handle, c.id)
+  }
+  const named = known.flatMap((h) => (accounts.get(h.handle) ? [{ id: h.person_id, name: accounts.get(h.handle) }] : []))
+  if (named.length) {
+    await withTimeout(tx, (t) => t`
+      update people p set name = r.name
+      from jsonb_to_recordset(${t.json(named)}) as r (id uuid, name text)
+      where p.id = r.id and p.name is null`)
+  }
+
+  const followed = [...new Set(handles.map((h) => personOf.get(h)!))].filter((id) => id !== list.owner_id)
+  if (followed.length) {
+    await withTimeout(tx, (t) => t`
+      insert into follows (follower_id, followed_id, platform)
+      select ${list.owner_id}, id, ${list.platform} from unnest(${followed}::uuid[]) as id
+      on conflict (follower_id, followed_id, platform) do update set seen_at = now()`)
+  }
+  const removed = list.complete
+    ? (await withTimeout(tx, (t) => t<{ followed_id: string }[]>`
+        delete from follows
+        where follower_id = ${list.owner_id} and platform = ${list.platform} and followed_id <> all(${followed}::uuid[])
+        returning followed_id`)).length
+    : 0
+  await withTimeout(tx, (t) => t`
+    insert into following_scrapes (person_id, platform, scraped_at, complete, row_count)
+    values (${list.owner_id}, ${list.platform}, now(), ${list.complete}, ${followed.length})
+    on conflict (person_id, platform) do update
+      set scraped_at = excluded.scraped_at, complete = excluded.complete, row_count = excluded.row_count`)
+
+  return { people_created: created.length, follows: followed.length, follows_removed: removed }
 }
