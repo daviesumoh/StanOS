@@ -9,7 +9,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { test } from "node:test"
 import { capture, openBrowser } from "./capture.ts"
-import { extractInstagram, extractLinkedIn, extractLuma, playbookFor, runPlaybook } from "./playbooks.ts"
+import { extractLuma, playbookFor, runPlaybook } from "./playbooks.ts"
 
 const CHROME = process.platform === "darwin"
   ? existsSync("/Applications/Google Chrome.app")
@@ -72,24 +72,13 @@ test("capture keeps the page's own matching JSON responses and screenshots each 
   }
 })
 
-test("extractors find user-shaped objects anywhere in a response", () => {
-  assert.deepEqual(
-    extractInstagram({ data: { users: [{ username: "gus.draws", full_name: "Gus Guest", pk: "1" }, { username: "ivy", full_name: "" }, { username: "gus.draws", full_name: "Gus Guest" }] } })
-      .map((c) => [c.name, c.handles[0].handle, c.source]),
-    [["Gus Guest", "gus.draws", "browser"], [null, "ivy", "browser"]],
-  )
-  assert.deepEqual(
-    extractLinkedIn({ included: [{ publicIdentifier: "mona-m", firstName: "Mona", lastName: "Mutual", headline: "PM at Test" }, { entityUrn: "x" }] })
-      .map((c) => [c.name, c.handles[0].handle, c.role]),
-    [["Mona Mutual", "mona-m", "PM at Test"]],
-  )
+test("the Luma extractor finds user-shaped objects anywhere in a response", () => {
   assert.deepEqual(extractLuma({ a: [{ api_id: "evt-1", name: "not a user" }, { api_id: "usr-1", first_name: "Gus", last_name: "Guest" }] }).map((c) => c.name), ["Gus Guest"])
 })
 
 test("playbooks match the pages they read", () => {
   assert.equal(playbookFor("https://luma.com/abc12345")?.site, "luma_guests")
-  assert.equal(playbookFor("https://www.instagram.com/some.creator/following/")?.site, "instagram_following")
-  assert.equal(playbookFor("https://www.instagram.com/some.creator/")?.site, "instagram_followed_by")
-  assert.equal(playbookFor("https://www.linkedin.com/search/results/people/?connectionOf=%5B%22abc%22%5D&network=%5B%22F%22%5D")?.site, "linkedin_mutuals")
+  assert.equal(playbookFor("https://www.instagram.com/some.creator/following/"), null) // no automated Instagram
+  assert.equal(playbookFor("https://www.linkedin.com/search/results/people/?connectionOf=%5B%22abc%22%5D"), null) // no automated LinkedIn
   assert.equal(playbookFor("https://example.com"), null)
 })

@@ -1,6 +1,10 @@
 // Per-site playbooks for the local web agent: which page to open, which of its own network
 // responses carry the people, how to read them, and the screenshot fallback.
 //
+// Only event pages the user sends us. Instagram and LinkedIn forbid automated access in their
+// terms, so there are no playbooks for them: those come from the user's own exports, or from
+// a screenshot the user takes (lib/ingest/screenshot.ts).
+//
 // The response patterns and extractors are structural (they look for user-shaped objects
 // anywhere in the JSON) because they have not been checked against live signed-in responses.
 // The screenshot fallback works regardless. Each run is logged, so a playbook that keeps
@@ -10,8 +14,6 @@ import type { BrowserContext } from "playwright-core"
 import { lumaContact } from "../luma.ts"
 import { guestsFromOcr, ocrImage, type OcrLine } from "../screenshot.ts"
 import type { Contact, Platform } from "../types.ts"
-import { handle } from "../util.ts"
-import { contact } from "../types.ts"
 import { capture, logTrajectory, type CaptureOptions } from "./capture.ts"
 
 export interface Playbook {
@@ -54,34 +56,6 @@ export function extractLuma(json: unknown): Contact[] {
   return dedupe(out)
 }
 
-/** Instagram users: `username` with `full_name` (following lists, "followed by" social context). */
-export function extractInstagram(json: unknown): Contact[] {
-  const out: Contact[] = []
-  for (const o of objects(json)) {
-    if (typeof o.username === "string" && /^[a-z0-9._]{1,30}$/i.test(o.username) && "full_name" in o) {
-      out.push(contact("browser", { name: (o.full_name as string) || null, handles: [{ platform: "instagram", handle: handle(o.username) }] }))
-    }
-  }
-  return dedupe(out)
-}
-
-/** LinkedIn members: each one's public profile id (the slug in /in/<id>) with first and last name. */
-export function extractLinkedIn(json: unknown): Contact[] {
-  const out: Contact[] = []
-  for (const o of objects(json)) {
-    if (typeof o.publicIdentifier === "string" && (o.firstName || o.lastName)) {
-      const first = typeof o.firstName === "string" ? o.firstName : o.firstName?.text
-      const last = typeof o.lastName === "string" ? o.lastName : o.lastName?.text
-      out.push(contact("browser", {
-        name: [first, last].filter(Boolean).join(" ") || null,
-        handles: [{ platform: "linkedin", handle: handle(o.publicIdentifier) }],
-        role: typeof o.headline === "string" ? o.headline : o.headline?.text ?? null,
-      }))
-    }
-  }
-  return dedupe(out)
-}
-
 export const PLAYBOOKS: Playbook[] = [
   {
     site: "luma_guests",
@@ -90,30 +64,6 @@ export const PLAYBOOKS: Playbook[] = [
     responseMatch: [/(?:lu\.ma|luma\.com)\/.*guest/i],
     scroll: 4,
     extract: extractLuma,
-  },
-  {
-    site: "instagram_following",
-    platform: "instagram",
-    urlPattern: /^https:\/\/(?:www\.)?instagram\.com\/[A-Za-z0-9._]+\/(?:following|followers)\/?$/,
-    responseMatch: [/instagram\.com\/api\/v1\/friendships\//, /instagram\.com\/graphql\/query/],
-    scroll: 6,
-    extract: extractInstagram,
-  },
-  {
-    site: "instagram_followed_by",
-    platform: "instagram",
-    urlPattern: /^https:\/\/(?:www\.)?instagram\.com\/[A-Za-z0-9._]+\/?$/,
-    responseMatch: [/instagram\.com\/api\/v1\/(?:users|friendships)\//, /instagram\.com\/graphql\/query/],
-    scroll: 0,
-    extract: extractInstagram,
-  },
-  {
-    site: "linkedin_mutuals",
-    platform: "linkedin",
-    urlPattern: /^https:\/\/(?:www\.)?linkedin\.com\/search\/results\/people\/.*(?:connectionOf|network)=/,
-    responseMatch: [/linkedin\.com\/voyager\/api\//],
-    scroll: 3,
-    extract: extractLinkedIn,
   },
 ]
 
