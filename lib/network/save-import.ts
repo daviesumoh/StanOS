@@ -381,9 +381,10 @@ export async function saveFollowingList(sql: postgres.Sql | postgres.Transaction
   if (list.accounts.length > MAX_FOLLOWING) throw new Error(`invalid following list: accounts has more than ${MAX_FOLLOWING} entries`)
   const accounts = new Map<string, string | null>()
   for (const [i, a] of list.accounts.entries()) {
-    const handle = typeof a.handle === "string" ? a.handle.trim().toLowerCase() : ""
+    const handle = typeof a.handle === "string" ? cleanHandle(a.handle) : ""
     if (!handle) throw new Error(`invalid following list: accounts[${i}].handle must be non-empty text`)
-    if (!accounts.has(handle) || accounts.get(handle) == null) accounts.set(handle, a.name ?? null)
+    const name = typeof a.name === "string" ? a.name.trim() || null : null
+    if (accounts.get(handle) == null) accounts.set(handle, name)
   }
   const run = (tx: postgres.TransactionSql) => saveFollowing(tx, list, accounts)
   return "savepoint" in sql ? sql.savepoint(run) : sql.begin(run)
