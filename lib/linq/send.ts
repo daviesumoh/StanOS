@@ -1,3 +1,5 @@
+import { imessageHandle, parseTeam } from "@/lib/demo/team.ts"
+
 export type SentMessage = {
   messageId: string
   chatId: string
@@ -8,8 +10,13 @@ export type SentMessage = {
  * numbers. Anyone else (seed people have made-up numbers that may be real) is never contacted.
  */
 export function sendAllowed(phones: string[]): boolean {
-  // Numbers or iMessage emails; emails compare without case.
-  const only = (process.env.STANOS_SEND_ONLY_TO ?? "").split(",").map((p) => p.trim().toLowerCase()).filter(Boolean)
+  // Numbers or iMessage emails; emails compare without case. With STANOS_DEMO_TEAM and no
+  // explicit list, only the team's handles are allowed.
+  let only = (process.env.STANOS_SEND_ONLY_TO ?? "").split(",").map((p) => p.trim().toLowerCase()).filter(Boolean)
+  if (!only.length && process.env.STANOS_DEMO_TEAM) {
+    const team = parseTeam(process.env.STANOS_DEMO_TEAM)
+    only = (["luke", "rohan", "davies"] as const).map((k) => imessageHandle(team[k])).filter((h): h is string => Boolean(h))
+  }
   return only.length === 0 || phones.every((p) => only.includes(p.toLowerCase()))
 }
 

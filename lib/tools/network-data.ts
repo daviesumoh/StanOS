@@ -12,6 +12,7 @@
 
 import { readFileSync } from "node:fs"
 import seed from "@/fixtures/network.json"
+import { parseTeam, teamNetwork } from "@/lib/demo/team.ts"
 
 export type Network = typeof seed
 export type NetPerson = Network["people"][number]
@@ -134,8 +135,12 @@ export function mergeNetworks(parts: Partial[], now = new Date()): Network {
 
 function load(): Network {
   const files = (process.env.STANOS_NETWORK ?? "").split(",").map((s) => s.trim()).filter(Boolean)
-  if (!files.length) return seed
-  return mergeNetworks(files.map((f) => JSON.parse(readFileSync(f, "utf8")) as Partial))
+  const parts: Partial[] = files.map((f) => JSON.parse(readFileSync(f, "utf8")) as Partial)
+  // STANOS_DEMO_TEAM builds the live demo's team network from handles (lib/demo/team.ts),
+  // so a server needs no file. It goes first: its user is the demo user.
+  if (process.env.STANOS_DEMO_TEAM) parts.unshift(teamNetwork(parseTeam(process.env.STANOS_DEMO_TEAM)) as Partial)
+  if (!parts.length) return seed
+  return mergeNetworks(parts)
 }
 
 export const network: Network = load()
