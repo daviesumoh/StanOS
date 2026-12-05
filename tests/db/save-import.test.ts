@@ -1,0 +1,254 @@
+// Runs against a database loaded with supabase/seed.sql (DATABASE_URL). Each test rolls
+// back, except the concurrency test, which needs two real transactions and cleans up.
+import assert from "node:assert/strict"
+import { after, describe, test } from "node:test"
+import type postgres from "postgres"
+import { db } from "@/lib/db/client"
+import { postgresNetworkReader } from "@/lib/network/reader"
+import { CONNECTION_SOURCES, HANDLE_PLATFORMS, parseImport, saveImport } from "@/lib/network/save-import"
+import { findPaths } from "@/lib/ranking/find-paths.ts"
+
+const sql = db()
+after(() => sql.end())
+
+const seedPerson = (n: number) => `10000000-0000-4000-8000-${String(n).padStart(12, "0")}`
+const seedUser = (n: number) => `20000000-0000-4000-8000-${String(n).padStart(12, "0")}`
+const AVERY = 1, PRIYA = 2, LENA = 4, NOOR = 5, MIA = 7, JESS = 9
+const id = (n: number) => `a0000000-0000-4000-8000-${String(n).padStart(12, "0")}`
+
+type Contact = {
+  id: string
+  name?: string
+  handles?: Array<[platform: string, handle: string]>
+  phone?: string
+  i_follow?: boolean
+  follows_me?: boolean
+  dm_count?: number
+  met_count?: number
+  sources?: string[]
+}
+
+/** An import in `npm run ingest`'s shape, for a user identified by phone. */
+function importFile(user: { n: number; phone: string; handles?: Array<[string, string]> }, contacts: Contact[]) {
+  const userId = id(1000 + user.n)
+  const self = id(2000 + user.n)
+  return parseImport({
+    users: [{ id: userId, person_id: self, phone: user.phone, name: `User ${user.n}` }],
+    people: [{ id: self, name: `User ${user.n}` }, ...contacts.map((c) => ({ id: c.id, name: c.name ?? null }))],
+    handles: [
+      ...(user.handles ?? []).map(([platform, handle]) => ({ platform, handle, person_id: self })),
+      ...contacts.flatMap((c) => (c.handles ?? []).map(([platform, handle]) => ({ platform, handle, person_id: c.id }))),
+    ],
+    connections: contacts.map((c) => ({
+      user_id: userId, person_id: c.id, i_follow: c.i_follow ?? false, follows_me: c.follows_me ?? false,
+      dm_count: c.dm_count ?? 0, met_count: c.met_count ?? 0, phone: c.phone ?? null, sources: c.sources ?? ["ig_export"],
+    })),
+  })
+}
+
+const rollback = new Error("rollback")
+async function inRollback(body: (tx: postgres.TransactionSql) => Promise<void>) {
+  await assert.rejects(
+    sql.begin(async (tx) => {
+      await body(tx)
+      throw rollback
+    }),
+    (e) => {
+      if (e !== rollback) throw e
+      return true
+    },
+  )
+}
+
+const count = async (tx: postgres.TransactionSql, table: "people" | "users" | "handles") =>
+  (await tx<{ n: number }[]>`select count(*)::int as n from ${tx(table)}`)[0].n
+
+describe("saveImport", () => {
+  test("a new user's import creates them, matches people already known by handle, and feeds find_paths", async () => {
+    await inRollback(async (tx) => {
+      const file = importFile({ n: 1, phone: "+14165550190", handles: [["instagram", "new_user_demo"]] }, [
+        { id: id(1), name: "P", handles: [["instagram", "priya_shah_demo"]], i_follow: true, follows_me: true, dm_count: 5 },
+        { id: id(2), handles: [["instagram", "jess_moreau_demo"]], i_follow: true },
+        { id: id(3), name: "Rae", handles: [["instagram", "rae_new_demo"]], i_follow: true, follows_me: true },
+      ])
+      const peopleBefore = await count(tx, "people")
+      const summary = await saveImport(tx, file)
+      assert.deepEqual(summary, {
+        user_id: id(1001), user_created: true, people_created: 2, people_matched: 2, people_unmerged: 0,
+        handles_added: 2, connections: 3, follows: 5,
+      })
+      assert.equal(await count(tx, "people"), peopleBefore + 2, "the user and Rae are new; Priya and Jess are not")
+
+      const [priya] = await tx<{ name: string; dm_count: number }[]>`
+        select p.name, c.dm_count from connections c join people p on p.id = c.person_id
+        where c.user_id = ${id(1001)} and c.person_id = ${seedPerson(PRIYA)}`
+      assert.equal(priya.name, "Priya Shah", "a contact's own label doesn't replace a known name")
+      assert.equal(priya.dm_count, 5)
+
+      // Priya and Jess follow each other in the seed, so the new user now has a path to Jess.
+      const intros: unknown[] = []
+      const result = await findPaths(
+        { user_id: id(1001), request_id: "t", target_ids: [seedPerson(JESS)] },
+        postgresNetworkReader(tx),
+        { async insertProposed(rows) { intros.push(...rows) } },
+        { now: new Date(), perTarget: 3 },
+      )
+      assert.deepEqual(result.paths.map((p) => p.friend_id), [seedPerson(PRIYA)])
+    })
+  })
+
+  test("saving the same file twice changes nothing but timestamps", async () => {
+    await inRollback(async (tx) => {
+      const file = importFile({ n: 2, phone: "+14165550192" }, [
+        { id: id(11), handles: [["instagram", "priya_shah_demo"]], i_follow: true, dm_count: 5, sources: ["ig_export", "contacts"] },
+        { id: id(12), name: "Rae", handles: [["instagram", "rae_new_demo"]], follows_me: true },
+      ])
+      await saveImport(tx, file)
+      const people = await count(tx, "people")
+      const second = await saveImport(tx, file)
+      assert.equal(second.user_created, false)
+      assert.equal(second.people_created, 0)
+      assert.equal(second.handles_added, 0)
+      assert.equal(await count(tx, "people"), people)
+      const [priya] = await tx<{ dm_count: number; sources: string[] }[]>`
+        select dm_count, sources from connections where user_id = ${id(1002)} and person_id = ${seedPerson(PRIYA)}`
+      assert.equal(priya.dm_count, 5, "counts are snapshots, not added up")
+      assert.deepEqual(priya.sources, ["contacts", "ig_export"])
+    })
+  })
+
+  test("an existing user is found by phone, and their stronger saved tie is kept", async () => {
+    await inRollback(async (tx) => {
+      const users = await count(tx, "users")
+      const summary = await saveImport(tx, importFile({ n: 3, phone: "+14165550101" }, [
+        { id: id(21), handles: [["instagram", "priya_shah_demo"]], dm_count: 5, met_count: 2, sources: ["contacts"] },
+      ]))
+      assert.equal(summary.user_id, seedUser(AVERY))
+      assert.equal(summary.user_created, false)
+      assert.equal(await count(tx, "users"), users)
+      const [priya] = await tx<{ dm_count: number; met_count: number; i_follow: boolean; sources: string[] }[]>`
+        select dm_count, met_count, i_follow, sources from connections
+        where user_id = ${seedUser(AVERY)} and person_id = ${seedPerson(PRIYA)}`
+      assert.equal(priya.dm_count, 40, "the seed's 40 DMs beat the import's 5")
+      assert.equal(priya.met_count, 2)
+      assert.equal(priya.i_follow, true, "a follow isn't undone by an import that doesn't mention it")
+      assert.deepEqual(priya.sources, ["contacts", "ig_export"])
+    })
+  })
+
+  test("a contact with only a phone matches a StanOS user, or a person in someone else's contacts", async () => {
+    await inRollback(async (tx) => {
+      await tx`update connections set phone = '+14165550177' where user_id = ${seedUser(AVERY)} and person_id = ${seedPerson(MIA)}`
+      await saveImport(tx, importFile({ n: 4, phone: "+14165550194" }, [
+        { id: id(31), phone: "+14165550104", sources: ["contacts"] },
+        { id: id(32), phone: "+14165550177", sources: ["contacts"] },
+      ]))
+      const rows = await tx<{ person_id: string }[]>`
+        select person_id from connections where user_id = ${id(1004)} order by person_id`
+      assert.deepEqual(rows.map((r) => r.person_id), [seedPerson(LENA), seedPerson(MIA)])
+    })
+  })
+
+  test("a phone two people share in someone's contacts matches neither", async () => {
+    await inRollback(async (tx) => {
+      await tx`update connections set phone = '+14165550178' where user_id = ${seedUser(AVERY)} and person_id in (${seedPerson(MIA)}, ${seedPerson(NOOR)})`
+      const summary = await saveImport(tx, importFile({ n: 5, phone: "+14165550195" }, [
+        { id: id(41), phone: "+14165550178", sources: ["contacts"] },
+      ]))
+      assert.equal(summary.people_created, 2, "the user and a new person for the shared number")
+    })
+  })
+
+  test("a person whose handles belong to two existing people joins the first, and both stay separate", async () => {
+    await inRollback(async (tx) => {
+      const summary = await saveImport(tx, importFile({ n: 6, phone: "+14165550196" }, [
+        { id: id(51), handles: [["instagram", "noor_haddad_demo"], ["x", "lena_ortiz_demo"]], i_follow: true },
+      ]))
+      assert.equal(summary.people_unmerged, 1)
+      const [row] = await tx<{ person_id: string }[]>`select person_id from connections where user_id = ${id(1006)}`
+      assert.equal(row.person_id, seedPerson(NOOR))
+      const [lena] = await tx<{ person_id: string }[]>`select person_id from handles where platform = 'x' and handle = 'lena_ortiz_demo'`
+      assert.equal(lena.person_id, seedPerson(LENA))
+    })
+  })
+
+  test("two rows of one file that turn out to be one person become one connection", async () => {
+    await inRollback(async (tx) => {
+      const summary = await saveImport(tx, importFile({ n: 7, phone: "+14165550197" }, [
+        { id: id(61), handles: [["instagram", "priya_shah_demo"]], i_follow: true, dm_count: 3 },
+        { id: id(62), phone: "+14165550102", met_count: 2, sources: ["contacts"] },
+      ]))
+      assert.equal(summary.connections, 1)
+      const [priya] = await tx<{ dm_count: number; met_count: number; phone: string; sources: string[] }[]>`
+        select dm_count, met_count, phone, sources from connections where user_id = ${id(1007)} and person_id = ${seedPerson(PRIYA)}`
+      assert.deepEqual(priya, { dm_count: 3, met_count: 2, phone: "+14165550102", sources: ["contacts", "ig_export"] })
+    })
+  })
+
+  test("a contact who is the user themselves is not saved as a connection", async () => {
+    await inRollback(async (tx) => {
+      const summary = await saveImport(tx, importFile({ n: 8, phone: "+14165550101" }, [
+        { id: id(71), handles: [["instagram", "avery_lin_demo"]], i_follow: true },
+      ]))
+      assert.equal(summary.connections, 0)
+      assert.equal(summary.follows, 0)
+    })
+  })
+
+  test("a new phone whose handle belongs to an existing user is refused, and nothing is written", async () => {
+    await inRollback(async (tx) => {
+      const people = await count(tx, "people")
+      await assert.rejects(
+        saveImport(tx, importFile({ n: 9, phone: "+14165550199", handles: [["instagram", "avery_lin_demo"]] }, [
+          { id: id(81), name: "Rae", handles: [["instagram", "rae_new_demo"]] },
+        ])),
+        /already a StanOS user with another phone/,
+      )
+      assert.equal(await count(tx, "people"), people)
+    })
+  })
+
+  test("a failure partway through leaves no part of the import", async () => {
+    await inRollback(async (tx) => {
+      await tx`create function pg_temp.refuse() returns trigger language plpgsql as $$ begin raise exception 'follows unavailable'; end $$`
+      await tx`create trigger refuse_follows before insert on follows for each row execute function pg_temp.refuse()`
+      const [people, users, handles] = [await count(tx, "people"), await count(tx, "users"), await count(tx, "handles")]
+      await assert.rejects(
+        saveImport(tx, importFile({ n: 10, phone: "+14165550189" }, [
+          { id: id(91), name: "Rae", handles: [["instagram", "rae_new_demo"]], i_follow: true },
+        ])),
+        /follows unavailable/,
+      )
+      assert.deepEqual([await count(tx, "people"), await count(tx, "users"), await count(tx, "handles")], [people, users, handles])
+    })
+  })
+
+  test("two imports at once that name the same new person agree on one person", async () => {
+    const shared: Contact = { handles: [["instagram", "shared_new_demo"]], i_follow: true, id: "" }
+    const phones = ["+14165550181", "+14165550182"]
+    try {
+      await Promise.all([
+        saveImport(sql, importFile({ n: 11, phone: phones[0] }, [{ ...shared, id: id(101) }])),
+        saveImport(sql, importFile({ n: 12, phone: phones[1] }, [{ ...shared, id: id(102) }])),
+      ])
+      const rows = await sql<{ person_id: string }[]>`
+        select distinct c.person_id from connections c join users u on u.id = c.user_id where u.phone = any(${phones}::text[])`
+      const [owner] = await sql<{ person_id: string }[]>`select person_id from handles where platform = 'instagram' and handle = 'shared_new_demo'`
+      assert.deepEqual(rows.map((r) => r.person_id), [owner.person_id])
+    } finally {
+      await sql`delete from users where phone = any(${phones}::text[])`
+      await sql`delete from people where id = any(${[id(101), id(102), id(2011), id(2012)]}::uuid[])`
+    }
+  })
+})
+
+describe("the import's lists of platforms and sources", () => {
+  const allowed = async (constraint: string) => {
+    const [row] = await sql<{ def: string }[]>`select pg_get_constraintdef(oid) as def from pg_constraint where conname = ${constraint}`
+    return [...row.def.matchAll(/'([a-z_:]+)'::text/g)].map((m) => m[1]).sort()
+  }
+  test("match the schema's check constraints", async () => {
+    assert.deepEqual(await allowed("handles_platform_check"), [...HANDLE_PLATFORMS].sort())
+    assert.deepEqual(await allowed("connections_sources_check"), [...CONNECTION_SOURCES].sort())
+  })
+})

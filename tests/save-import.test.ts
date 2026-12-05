@@ -1,0 +1,81 @@
+import assert from "node:assert/strict"
+import { describe, it } from "node:test"
+import type { Merged } from "@/lib/ingest/merge.ts"
+import { toNetwork } from "@/lib/ingest/network.ts"
+import { parseImport } from "@/lib/network/save-import"
+
+const USER = "a0000000-0000-4000-8000-000000000001"
+
+function contact(key: string, extra: Partial<Merged> = {}): Merged {
+  return {
+    key, name: null, handles: [], emails: [], phones: [], org: null, role: null, sources: ["ig_export"],
+    i_follow: false, follows_me: false, dm_count: 0, last_dm_at: null, comment_count: 0, like_count: 0,
+    met_count: 0, last_met_at: null, email_count: 0, last_email_at: null, connected_on: null, merged_by_name: false,
+    ...extra,
+  }
+}
+
+// What `npm run ingest` writes, so the parser is checked against the real producer.
+function ingestOutput(phone: string | null = "+14165550190") {
+  return toNetwork(
+    [
+      contact("ig:rae", { name: "Rae", handles: [{ platform: "instagram", handle: "Rae_Demo" }], i_follow: true, dm_count: 4 }),
+      contact("p:+14165550191", { phones: ["+14165550191"], sources: ["contacts"] }),
+    ],
+    { id: USER, name: "New User", phone, handles: [{ platform: "instagram", handle: "new_user_demo" }] },
+  )
+}
+
+const mutate = (f: (raw: Record<string, any>) => void) => {
+  const raw = JSON.parse(JSON.stringify(ingestOutput()))
+  f(raw)
+  return raw
+}
+
+describe("parseImport", () => {
+  it("accepts what npm run ingest writes, lowercasing handles", () => {
+    const parsed = parseImport(ingestOutput())
+    assert.equal(parsed.user.phone, "+14165550190")
+    assert.equal(parsed.people.length, 3)
+    assert.deepEqual(parsed.handles.map((h) => h.handle).sort(), ["new_user_demo", "rae_demo"])
+    assert.equal(parsed.connections.length, 2)
+    assert.equal(parsed.connections.find((c) => c.phone)?.phone, "+14165550191")
+  })
+
+  it("accepts a user with no connections yet", () => {
+    const parsed = parseImport(toNetwork([], { id: USER, phone: "+14165550190" }))
+    assert.equal(parsed.connections.length, 0)
+  })
+
+  it("requires the user's phone, since users are found by phone", () => {
+    assert.throws(() => parseImport(ingestOutput(null)), /users\[0\]\.phone is required/)
+  })
+
+  const rejects: Array<[string, (raw: Record<string, any>) => void, RegExp]> = [
+    ["users that aren't a list", (raw) => { raw.users = "x" }, /users must be an array/],
+    ["two users in one file", (raw) => { raw.users.push({ ...raw.users[0] }) }, /users must hold exactly the one user/],
+    ["a phone not in E.164", (raw) => { raw.users[0].phone = "416-555-0190" }, /users\[0\]\.phone must be an E\.164 number/],
+    ["a person id that isn't a uuid", (raw) => { raw.people[1].id = "rae" }, /people\[1\]\.id must be a uuid/],
+    ["an unknown platform", (raw) => { raw.handles[0].platform = "myspace" }, /handles\[0\]\.platform is not a known platform/],
+    ["a blank handle", (raw) => { raw.handles[1].handle = "  " }, /handles\[1\]\.handle must be non-empty text/],
+    ["a handle for someone not in the file", (raw) => { raw.handles[1].person_id = "b0000000-0000-4000-8000-000000000009" }, /handles\[1\]\.person_id must be one of people/],
+    ["a connection of another user", (raw) => { raw.connections[0].user_id = "b0000000-0000-4000-8000-000000000001" }, /connections\[0\]\.user_id must be users\[0\]\.id/],
+    ["a dropped scrape source", (raw) => { raw.connections[0].sources = ["ig_scrape"] }, /connections\[0\]\.sources has an unknown source: ig_scrape/],
+    ["no sources", (raw) => { raw.connections[1].sources = [] }, /connections\[1\]\.sources must not be empty/],
+    ["a negative count", (raw) => { raw.connections[0].dm_count = -1 }, /connections\[0\]\.dm_count must be a whole number/],
+    ["a fractional count", (raw) => { raw.connections[0].dm_count = 1.5 }, /connections\[0\]\.dm_count must be a whole number/],
+    ["a date that doesn't parse", (raw) => { raw.connections[0].last_dm_at = "last week" }, /connections\[0\]\.last_dm_at must be a date/],
+    ["a follow flag that isn't a boolean", (raw) => { raw.connections[0].i_follow = "yes" }, /connections\[0\]\.i_follow must be true or false/],
+    ["a separate follows list", (raw) => { raw.follows = [{ follower_id: USER, followed_id: USER }] }, /follows must be empty/],
+  ]
+  for (const [name, change, error] of rejects) {
+    it(`rejects ${name}, naming the field`, () => {
+      assert.throws(() => parseImport(mutate(change)), error)
+    })
+  }
+
+  it("rejects input that isn't an object at all", () => {
+    assert.throws(() => parseImport(null), /file must be an object/)
+    assert.throws(() => parseImport([]), /file must be an object/)
+  })
+})
