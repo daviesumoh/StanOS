@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path to public, extensions;
 
-select plan(34);
+select plan(46);
 
 insert into people (id, name) values
   ('bbbbbbbb-0000-4000-8000-000000000001', 'User'),
@@ -135,32 +135,45 @@ select throws_ok(
 
 -- Ranking signals
 
-select lives_ok(
-  $$insert into intros (request_id, user_id, friend_id, target_id, score, reason, signals)
-    values ('dddddddd-0000-4000-8000-000000000001', 'cccccccc-0000-4000-8000-000000000001',
-            'bbbbbbbb-0000-4000-8000-000000000002', 'bbbbbbbb-0000-4000-8000-000000000003', 4.5, 'x',
-            '{"user_friend": 3, "friend_target": 3, "availability": 1, "yes_rate": 0.5}')$$,
+create function pg_temp.propose_with_signals(signals text) returns void language sql as $f$
+  insert into intros (request_id, user_id, target_id, score, reason, signals)
+  values ('dddddddd-0000-4000-8000-000000000001', 'cccccccc-0000-4000-8000-000000000001',
+          'bbbbbbbb-0000-4000-8000-000000000003', 1, 'x', signals::jsonb)
+$f$;
+
+select lives_ok($$select pg_temp.propose_with_signals('{"user_friend": 3, "friend_target": 3, "availability": 1, "yes_rate": 0.5}')$$,
   'an intro stores the four ranking factors it was proposed with');
+select lives_ok($$select pg_temp.propose_with_signals('{"user_friend": 1, "friend_target": 1, "availability": 0, "yes_rate": 0.01}')$$,
+  'the lowest values ranking stores are accepted, including availability 0 for a friend with an open ask');
+select lives_ok($$select pg_temp.propose_with_signals('{"user_friend": 4, "friend_target": 4, "availability": 1, "yes_rate": 1}')$$,
+  'the highest values ranking stores are accepted');
 
-select throws_ok(
-  $$insert into intros (request_id, user_id, target_id, score, reason, signals)
-    values ('dddddddd-0000-4000-8000-000000000001', 'cccccccc-0000-4000-8000-000000000001',
-            'bbbbbbbb-0000-4000-8000-000000000003', 1, 'x',
-            '{"user_friend": 1, "friend_target": 1, "availability": 1}')$$,
+select throws_ok($$select pg_temp.propose_with_signals('{"user_friend": 1, "friend_target": 1, "availability": 1}')$$,
   '23514', null, 'signals missing a factor are rejected');
-
-select throws_ok(
-  $$insert into intros (request_id, user_id, target_id, score, reason, signals)
-    values ('dddddddd-0000-4000-8000-000000000001', 'cccccccc-0000-4000-8000-000000000001',
-            'bbbbbbbb-0000-4000-8000-000000000003', 1, 'x',
-            '{"user_friend": "3", "friend_target": 1, "availability": 1, "yes_rate": 0.5}')$$,
+select throws_ok($$select pg_temp.propose_with_signals('{"user_friend": null, "friend_target": 1, "availability": 1, "yes_rate": 0.5}')$$,
+  '23514', null, 'a factor that is JSON null is rejected');
+select throws_ok($$select pg_temp.propose_with_signals('{"user_friend": "3", "friend_target": 1, "availability": 1, "yes_rate": 0.5}')$$,
   '23514', null, 'a factor stored as text is rejected');
-
-select throws_ok(
-  $$insert into intros (request_id, user_id, target_id, score, reason, signals)
-    values ('dddddddd-0000-4000-8000-000000000001', 'cccccccc-0000-4000-8000-000000000001',
-            'bbbbbbbb-0000-4000-8000-000000000003', 1, 'x', '[3, 3, 1, 0.5]')$$,
+select throws_ok($$select pg_temp.propose_with_signals('{"user_friend": true, "friend_target": 1, "availability": 1, "yes_rate": 0.5}')$$,
+  '23514', null, 'a factor stored as a boolean is rejected');
+select throws_ok($$select pg_temp.propose_with_signals('[3, 3, 1, 0.5]')$$,
   '23514', null, 'signals that are not an object are rejected');
+select throws_ok($$select pg_temp.propose_with_signals('{"user_friend": 1, "friend_target": 3.5, "availability": 1, "yes_rate": 0.5}')$$,
+  '23514', null, 'a fractional point is rejected');
+select throws_ok($$select pg_temp.propose_with_signals('{"user_friend": 1, "friend_target": 4.0, "availability": 1, "yes_rate": 0.5}')$$,
+  '23514', null, 'a point written as 4.0 is rejected, because the funnel casts it to int');
+select throws_ok($$select pg_temp.propose_with_signals('{"user_friend": 0, "friend_target": 1, "availability": 1, "yes_rate": 0.5}')$$,
+  '23514', null, 'a point of 0 is rejected: those paths are never stored');
+select throws_ok($$select pg_temp.propose_with_signals('{"user_friend": 5, "friend_target": 1, "availability": 1, "yes_rate": 0.5}')$$,
+  '23514', null, 'a point above 4 is rejected');
+select throws_ok($$select pg_temp.propose_with_signals('{"user_friend": 1, "friend_target": 1, "availability": -0.5, "yes_rate": 0.5}')$$,
+  '23514', null, 'a negative availability is rejected');
+select throws_ok($$select pg_temp.propose_with_signals('{"user_friend": 1, "friend_target": 1, "availability": 1e40, "yes_rate": 0.5}')$$,
+  '23514', null, 'an availability too large for real is rejected by the check, not by a cast');
+select throws_ok($$select pg_temp.propose_with_signals('{"user_friend": 1, "friend_target": 1, "availability": 1, "yes_rate": 0}')$$,
+  '23514', null, 'a yes rate of 0 is rejected: the smoothed rate is never 0');
+select throws_ok($$select pg_temp.propose_with_signals('{"user_friend": 1, "friend_target": 1, "availability": 1, "yes_rate": 1.5}')$$,
+  '23514', null, 'a yes rate above 1 is rejected');
 
 -- Queued asks and jobs
 
