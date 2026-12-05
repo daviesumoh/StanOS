@@ -1,0 +1,186 @@
+import { createHash } from "node:crypto"
+import seed from "@/fixtures/network.json"
+import type {
+  FindPathsInput,
+  LoadEventInput,
+  LookupPersonInput,
+  MyNetworkInput,
+  Offering,
+  PathIntro,
+  Person,
+  Platform,
+  SearchPeopleInput,
+  SendAskInput,
+  ToolContext,
+  ToolInput,
+  ToolOutput,
+} from "@/lib/tools/types"
+
+type SeedPerson = (typeof seed.people)[number]
+type SeedHandle = (typeof seed.handles)[number]
+
+const handlesByPerson = new Map<string, SeedHandle[]>()
+for (const handle of seed.handles) {
+  const list = handlesByPerson.get(handle.person_id) ?? []
+  list.push(handle)
+  handlesByPerson.set(handle.person_id, list)
+}
+
+const userPersonIds = new Set(seed.users.map((user) => user.person_id))
+
+function toPerson(row: SeedPerson): Person {
+  return {
+    id: row.id,
+    name: row.name,
+    bio: row.bio,
+    city: row.city,
+    followers: row.followers,
+    org: row.org,
+    role: row.role,
+    handles: (handlesByPerson.get(row.id) ?? []).map((handle) => ({
+      platform: handle.platform as Platform,
+      handle: handle.handle,
+    })),
+    is_user: userPersonIds.has(row.id),
+  }
+}
+
+function blob(row: SeedPerson): string {
+  const handles = (handlesByPerson.get(row.id) ?? []).map((handle) => handle.handle).join(" ")
+  return [row.name, row.bio, row.city, row.org, row.role, handles].filter(Boolean).join(" ").toLowerCase()
+}
+
+function introId(friendId: string | null, targetId: string): string {
+  const hex = createHash("sha256").update(`${friendId ?? "direct"}:${targetId}`).digest("hex").slice(0, 12)
+  return `00000000-0000-4000-a000-${hex}`
+}
+
+function searchPeople(ctx: ToolContext, input: SearchPeopleInput): { people: Person[] } {
+  const tokens = input.query.toLowerCase().split(/\s+/).filter(Boolean)
+  const filters = input.filters
+  const friends = new Set(connectionsFor(ctx.userId).map((connection) => connection.person_id))
+  const people = seed.people.filter((row) => {
+    if (friends.has(row.id)) return false
+    if (filters?.city && row.city?.toLowerCase() !== filters.city.toLowerCase()) return false
+    if (filters?.followers_min != null && (row.followers ?? 0) < filters.followers_min) return false
+    if (filters?.followers_max != null && (row.followers ?? 0) > filters.followers_max) return false
+    if (filters?.platform && !(handlesByPerson.get(row.id) ?? []).some((handle) => handle.platform === filters.platform)) return false
+    const text = blob(row)
+    return tokens.every((token) => text.includes(token))
+  })
+  return { people: people.map(toPerson) }
+}
+
+function lookupPerson(_ctx: ToolContext, input: LookupPersonInput): { people: Person[] } {
+  const handle = input.handle?.replace(/^@/, "").toLowerCase()
+  const people = seed.people.filter((row) => {
+    if (handle) {
+      const handles = handlesByPerson.get(row.id) ?? []
+      if (!handles.some((item) => item.handle === handle)) return false
+    }
+    if (input.name && !row.name?.toLowerCase().includes(input.name.toLowerCase())) return false
+    if (input.org && !row.org?.toLowerCase().includes(input.org.toLowerCase())) return false
+    if (input.role && !`${row.role ?? ""} ${row.bio ?? ""}`.toLowerCase().includes(input.role.toLowerCase())) return false
+    return Boolean(handle || input.name || input.org || input.role)
+  })
+  return { people: people.map(toPerson) }
+}
+
+function connectionsFor(userId: string) {
+  if (userId !== seed.demo_user_id) return []
+  return seed.connections
+}
+
+function myNetwork(ctx: ToolContext, input: MyNetworkInput): { people: Person[] } {
+  const people = connectionsFor(ctx.userId)
+    .map((connection) => seed.people.find((row) => row.id === connection.person_id))
+    .filter((row): row is SeedPerson => Boolean(row))
+    .filter((row) => {
+      if (input.filter?.city && row.city?.toLowerCase() !== input.filter.city.toLowerCase()) return false
+      if (input.filter?.platform) {
+        const handles = handlesByPerson.get(row.id) ?? []
+        if (!handles.some((handle) => handle.platform === input.filter?.platform)) return false
+      }
+      return true
+    })
+  return { people: people.map(toPerson) }
+}
+
+function findPaths(ctx: ToolContext, input: FindPathsInput): { intros: PathIntro[] } {
+  const intros: PathIntro[] = []
+  const connections = connectionsFor(ctx.userId)
+  for (const targetId of input.target_ids) {
+    const target = seed.people.find((row) => row.id === targetId)
+    if (!target) continue
+    for (const connection of connections) {
+      const friendFollows = seed.follows.some(
+        (follow) => follow.follower_id === connection.person_id && follow.followed_id === targetId,
+      )
+      const targetFollows = seed.follows.some(
+        (follow) => follow.follower_id === targetId && follow.followed_id === connection.person_id,
+      )
+      if (!friendFollows && !targetFollows) continue
+      const friend = seed.people.find((row) => row.id === connection.person_id)
+      const friendName = friend?.name ?? "A friend"
+      const targetName = target.name ?? "them"
+      const mutual = friendFollows && targetFollows
+      const dmed = connection.dm_count > 0
+      let score = mutual ? 6 : friendFollows ? 2 : 1
+      if (dmed) score += 3
+      let reason = `${friendName} follows ${targetName}.`
+      if (mutual && dmed) reason = `${friendName} and ${targetName} follow each other, and you DMed ${friendName} last week.`
+      else if (mutual) reason = `${friendName} and ${targetName} follow each other.`
+      else if (targetFollows) reason = `${targetName} follows ${friendName}.`
+      intros.push({
+        intro_id: introId(connection.person_id, targetId),
+        friend_id: connection.person_id,
+        target_id: targetId,
+        score,
+        reason,
+      })
+    }
+  }
+  intros.sort((a, b) => b.score - a.score)
+  return { intros }
+}
+
+function loadEvent(_ctx: ToolContext, _input: LoadEventInput): ToolOutput["load_event"] {
+  return {
+    event_id: "00000000-0000-4000-b000-000000000001",
+    title: "Seed event",
+    attendee_ids: seed.connections.slice(0, 4).map((connection) => connection.person_id),
+  }
+}
+
+function getOfferings(): { offerings: Offering[] } {
+  return {
+    offerings: [
+      {
+        id: "00000000-0000-4000-c000-000000000001",
+        title: "Content planner",
+        type: "product",
+        price_cents: 2900,
+        url: "https://stan.store/alexplans/content-planner",
+      },
+    ],
+  }
+}
+
+type Handlers = { [K in keyof ToolInput]: (ctx: ToolContext, input: ToolInput[K]) => ToolOutput[K] }
+
+export const toolStubs: Handlers = {
+  search_people: searchPeople,
+  lookup_person: lookupPerson,
+  my_network: myNetwork,
+  find_paths: findPaths,
+  load_event: loadEvent,
+  read_logged_in_page: () => ({ ok: false as const, reason: "not_connected" as const }),
+  get_offerings: getOfferings,
+  send_ask: (_ctx: ToolContext, _input: SendAskInput) => ({ channel: "manual" as const, sent: false }),
+  open_intro: () => ({ channel: "manual" as const, chat_id: null }),
+  record_outcome: () => ({ ok: true as const }),
+}
+
+export function callStub<K extends keyof ToolInput>(name: K, ctx: ToolContext, input: ToolInput[K]): ToolOutput[K] {
+  return toolStubs[name](ctx, input)
+}

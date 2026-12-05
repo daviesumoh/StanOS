@@ -1,0 +1,496 @@
+import { randomUUID } from "node:crypto"
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import path from "node:path"
+
+export type PersonRow = {
+  id: string
+  name: string | null
+  bio: string | null
+  city: string | null
+  followers: number | null
+  org: string | null
+  role: string | null
+  refreshed_at: string | null
+}
+
+export type UserRow = {
+  id: string
+  person_id: string
+  phone: string
+  name: string | null
+  city: string | null
+  created_at: string
+}
+
+export type ChatRow = {
+  id: string
+  linq_chat_id: string
+  kind: "dm" | "group"
+  user_id: string | null
+  intro_id: string | null
+  created_at: string
+}
+
+export type MessageRow = {
+  id: string
+  chat_id: string
+  sender_id: string | null
+  direction: "in" | "out"
+  body: string
+  attachments: unknown | null
+  intro_id: string | null
+  linq_message_id: string
+  created_at: string
+}
+
+export type RequestRow = {
+  id: string
+  user_id: string
+  text: string
+  goal: unknown | null
+  status: "open" | "done" | "cancelled"
+  created_at: string
+}
+
+export type IntroStatus =
+  | "proposed"
+  | "reviewing"
+  | "approved"
+  | "asking_friend"
+  | "waiting_target"
+  | "asking_target"
+  | "connected"
+  | "declined"
+  | "expired"
+  | "skipped"
+
+export type IntroRow = {
+  id: string
+  user_id: string
+  request_id: string | null
+  friend_id: string | null
+  target_id: string
+  score: number | null
+  reason: string | null
+  status: IntroStatus
+  channel: "imessage" | "x_dm" | "manual" | null
+  user_yes_at: string | null
+  friend_asked_at: string | null
+  friend_answer: "yes" | "no" | null
+  target_asked_at: string | null
+  target_answer: "yes" | "no" | null
+  chat_id: string | null
+  draft: string | null
+  /**
+   * After the target declines or goes quiet, the friend chooses whether the requester hears
+   * about it: "queued" = prompt not yet delivered (retried by the job runner), "pending" =
+   * friend has been asked, "told" = friend said to tell them, "kept" = friend said not to.
+   */
+  relay?: "queued" | "pending" | "told" | "kept" | null
+  relay_reason?: "declined" | "expired" | "never_sent" | null
+  /** When the intro started waiting for a busy target (waiting_target); expiry counts from here. */
+  waiting_since?: string | null
+}
+
+export type AccountRow = {
+  user_id: string
+  provider: string
+  external_id: string
+  status: "active" | "revoked"
+  connected_at: string
+}
+
+export type HandleRow = {
+  person_id: string
+  platform: string
+  handle: string
+}
+
+export type JobRow = {
+  id: string
+  kind: "scrape" | "slow_tool" | "reminder"
+  user_id: string
+  run_at: string
+  payload: unknown
+  done_at: string | null
+}
+
+export type ToolCallRow = {
+  id: string
+  user_id: string
+  request_id: string | null
+  tool: string
+  input: unknown
+  site: string | null
+  created_at: string
+}
+
+const CLOSED_INTRO = new Set(["connected", "declined", "expired", "skipped"])
+
+export type Store = {
+  claimEvent(eventId: string): boolean
+  releaseEvent(eventId: string): void
+  findUserByPhone(phone: string): UserRow | null
+  createUser(input: { phone: string }): { user: UserRow; person: PersonRow }
+  findChatByLinqId(linqChatId: string): ChatRow | null
+  findDmByUser(userId: string): ChatRow | null
+  createChat(input: { linqChatId: string; kind: "dm" | "group"; userId: string | null }): ChatRow
+  findMessageByLinqId(linqMessageId: string): MessageRow | null
+  insertMessage(input: {
+    chatId: string
+    senderId: string | null
+    direction: "in" | "out"
+    body: string
+    linqMessageId: string
+    introId?: string | null
+  }): MessageRow
+  deleteMessageByLinqId(linqMessageId: string): void
+  listMessages(chatId: string, limit: number): MessageRow[]
+  listOpenRequests(userId: string): RequestRow[]
+  findRequest(id: string): RequestRow | null
+  updateRequest(id: string, patch: Partial<Pick<RequestRow, "text" | "goal" | "status">>): RequestRow | null
+  insertRequest(input: { userId: string; text: string; goal?: unknown }): RequestRow
+  listOpenIntros(userId: string): IntroRow[]
+  insertIntro(row: IntroRow): IntroRow
+  updateIntro(id: string, patch: Partial<IntroRow>): IntroRow
+  findIntro(id: string): IntroRow | null
+  listIntros(): IntroRow[]
+  findUserById(id: string): UserRow | null
+  findUserByPersonId(personId: string): UserRow | null
+  adoptUser(input: { phone: string; personId: string; name: string | null; userId?: string }): UserRow
+  setHandles(personId: string, handles: Array<{ platform: string; handle: string }>): void
+  listHandles(personId: string): HandleRow[]
+  upsertAccount(input: { userId: string; provider: string; externalId: string }): AccountRow
+  listAccounts(userId: string): AccountRow[]
+  enqueueJob(input: { kind: JobRow["kind"]; userId: string; runAt: string; payload: unknown }): JobRow
+  listDueJobs(now: string): JobRow[]
+  completeJob(id: string, at: string): void
+  insertToolCall(input: { userId: string; requestId: string | null; tool: string; input: unknown }): ToolCallRow
+  snapshot(): {
+    people: PersonRow[]
+    users: UserRow[]
+    chats: ChatRow[]
+    messages: MessageRow[]
+    requests: RequestRow[]
+    intros: IntroRow[]
+    accounts: AccountRow[]
+    jobs: JobRow[]
+    toolCalls: ToolCallRow[]
+    handles: HandleRow[]
+    claimed: string[]
+  }
+}
+
+/**
+ * Process-local stand-in for Supabase. Row shapes match docs/2-data-model.md.
+ * Swap this for Davies's client once his migration is applied.
+ */
+export function createMemoryStore(saved?: {
+  people?: PersonRow[]
+  users?: UserRow[]
+  chats?: ChatRow[]
+  messages?: MessageRow[]
+  requests?: RequestRow[]
+  intros?: IntroRow[]
+  toolCalls?: ToolCallRow[]
+  handles?: HandleRow[]
+  accounts?: AccountRow[]
+  jobs?: JobRow[]
+  claimed?: string[]
+}): Store {
+  const people: PersonRow[] = [...(saved?.people ?? [])]
+  const users: UserRow[] = [...(saved?.users ?? [])]
+  const chats: ChatRow[] = [...(saved?.chats ?? [])]
+  const messages: MessageRow[] = [...(saved?.messages ?? [])]
+  const requests: RequestRow[] = [...(saved?.requests ?? [])]
+  const intros: IntroRow[] = [...(saved?.intros ?? [])]
+  const toolCalls: ToolCallRow[] = [...(saved?.toolCalls ?? [])]
+  const handles: HandleRow[] = [...(saved?.handles ?? [])]
+  const accounts: AccountRow[] = [...(saved?.accounts ?? [])]
+  const jobs: JobRow[] = [...(saved?.jobs ?? [])]
+  const events = new Set<string>(saved?.claimed ?? [])
+
+  return {
+    claimEvent(eventId) {
+      if (events.has(eventId)) return false
+      events.add(eventId)
+      return true
+    },
+    releaseEvent(eventId) {
+      events.delete(eventId)
+    },
+    findUserByPhone(phone) {
+      return users.find((user) => user.phone === phone) ?? null
+    },
+    createUser({ phone }) {
+      const existing = users.find((user) => user.phone === phone)
+      if (existing) {
+        const person = people.find((row) => row.id === existing.person_id)
+        if (!person) throw new Error(`user ${existing.id} is missing a person`)
+        return { user: existing, person }
+      }
+      const now = new Date().toISOString()
+      const person: PersonRow = {
+        id: randomUUID(),
+        name: null,
+        bio: null,
+        city: null,
+        followers: null,
+        org: null,
+        role: null,
+        refreshed_at: null,
+      }
+      const user: UserRow = {
+        id: randomUUID(),
+        person_id: person.id,
+        phone,
+        name: null,
+        city: null,
+        created_at: now,
+      }
+      people.push(person)
+      users.push(user)
+      return { user, person }
+    },
+    findChatByLinqId(linqChatId) {
+      return chats.find((chat) => chat.linq_chat_id === linqChatId) ?? null
+    },
+    findDmByUser(userId) {
+      return chats.find((chat) => chat.kind === "dm" && chat.user_id === userId) ?? null
+    },
+    createChat({ linqChatId, kind, userId }) {
+      const existing = chats.find((chat) => chat.linq_chat_id === linqChatId)
+      if (existing) return existing
+      const chat: ChatRow = {
+        id: randomUUID(),
+        linq_chat_id: linqChatId,
+        kind,
+        user_id: userId,
+        intro_id: null,
+        created_at: new Date().toISOString(),
+      }
+      chats.push(chat)
+      return chat
+    },
+    findMessageByLinqId(linqMessageId) {
+      return messages.find((message) => message.linq_message_id === linqMessageId) ?? null
+    },
+    insertMessage(input) {
+      const existing = messages.find((message) => message.linq_message_id === input.linqMessageId)
+      if (existing) return existing
+      const message: MessageRow = {
+        id: randomUUID(),
+        chat_id: input.chatId,
+        sender_id: input.senderId,
+        direction: input.direction,
+        body: input.body,
+        attachments: null,
+        intro_id: input.introId ?? null,
+        linq_message_id: input.linqMessageId,
+        created_at: new Date().toISOString(),
+      }
+      messages.push(message)
+      return message
+    },
+    deleteMessageByLinqId(linqMessageId) {
+      const index = messages.findIndex((message) => message.linq_message_id === linqMessageId)
+      if (index >= 0) messages.splice(index, 1)
+    },
+    listMessages(chatId, limit) {
+      return messages.filter((message) => message.chat_id === chatId).slice(-limit)
+    },
+    updateRequest(id, patch) {
+      const request = requests.find((row) => row.id === id)
+      if (!request) return null
+      Object.assign(request, patch)
+      return request
+    },
+    findRequest(id) {
+      return requests.find((request) => request.id === id) ?? null
+    },
+    listOpenRequests(userId) {
+      return requests.filter((request) => request.user_id === userId && request.status === "open")
+    },
+    insertRequest({ userId, text, goal }) {
+      const request: RequestRow = {
+        id: randomUUID(),
+        user_id: userId,
+        text,
+        goal: goal ?? null,
+        status: "open",
+        created_at: new Date().toISOString(),
+      }
+      requests.push(request)
+      return request
+    },
+    listOpenIntros(userId) {
+      return intros.filter((intro) => intro.user_id === userId && !CLOSED_INTRO.has(intro.status))
+    },
+    insertIntro(row) {
+      const existing = intros.find((intro) => intro.id === row.id)
+      if (existing) return existing
+      intros.push(row)
+      return row
+    },
+    updateIntro(id, patch) {
+      const intro = intros.find((row) => row.id === id)
+      if (!intro) throw new Error(`missing intro ${id}`)
+      Object.assign(intro, patch, { id: intro.id })
+      return intro
+    },
+    findIntro(id) {
+      return intros.find((intro) => intro.id === id) ?? null
+    },
+    listIntros() {
+      return intros
+    },
+    findUserById(id) {
+      return users.find((user) => user.id === id) ?? null
+    },
+    findUserByPersonId(personId) {
+      return users.find((user) => user.person_id === personId) ?? null
+    },
+    adoptUser(input) {
+      const existing = users.find((user) => user.phone === input.phone || user.person_id === input.personId)
+      if (existing) return existing
+      if (!people.some((person) => person.id === input.personId)) {
+        people.push({
+          id: input.personId,
+          name: input.name,
+          bio: null,
+          city: null,
+          followers: null,
+          org: null,
+          role: null,
+          refreshed_at: null,
+        })
+      }
+      const user: UserRow = {
+        id: input.userId ?? randomUUID(),
+        person_id: input.personId,
+        phone: input.phone,
+        name: input.name,
+        city: null,
+        created_at: new Date().toISOString(),
+      }
+      users.push(user)
+      return user
+    },
+    setHandles(personId, next) {
+      for (let i = handles.length - 1; i >= 0; i -= 1) {
+        if (handles[i]?.person_id === personId) handles.splice(i, 1)
+      }
+      for (const handle of next) {
+        handles.push({ person_id: personId, platform: handle.platform, handle: handle.handle.replace(/^@/, "").toLowerCase() })
+      }
+    },
+    listHandles(personId) {
+      return handles.filter((handle) => handle.person_id === personId)
+    },
+    upsertAccount(input) {
+      const existing = accounts.find((account) => account.user_id === input.userId && account.provider === input.provider)
+      if (existing) {
+        existing.external_id = input.externalId
+        existing.status = "active"
+        existing.connected_at = new Date().toISOString()
+        return existing
+      }
+      const account: AccountRow = {
+        user_id: input.userId,
+        provider: input.provider,
+        external_id: input.externalId,
+        status: "active",
+        connected_at: new Date().toISOString(),
+      }
+      accounts.push(account)
+      return account
+    },
+    listAccounts(userId) {
+      return accounts.filter((account) => account.user_id === userId && account.status === "active")
+    },
+    enqueueJob(input) {
+      const job: JobRow = {
+        id: randomUUID(),
+        kind: input.kind,
+        user_id: input.userId,
+        run_at: input.runAt,
+        payload: input.payload,
+        done_at: null,
+      }
+      jobs.push(job)
+      return job
+    },
+    listDueJobs(now) {
+      return jobs.filter((job) => job.done_at == null && job.run_at <= now)
+    },
+    completeJob(id, at) {
+      const job = jobs.find((row) => row.id === id)
+      if (job) job.done_at = at
+    },
+    insertToolCall(input) {
+      const row: ToolCallRow = {
+        id: randomUUID(),
+        user_id: input.userId,
+        request_id: input.requestId,
+        tool: input.tool,
+        input: input.input,
+        site: null,
+        created_at: new Date().toISOString(),
+      }
+      toolCalls.push(row)
+      return row
+    },
+    snapshot() {
+      return { people, users, chats, messages, requests, intros, accounts, jobs, toolCalls, handles, claimed: [...events] }
+    },
+  }
+}
+
+const globalStore = globalThis as unknown as { __stanosStore?: Store }
+const storePath = path.join(process.cwd(), "data", "store.json")
+
+function shouldPersist(): boolean {
+  return process.env.npm_lifecycle_event !== "test" && process.env.STANOS_PERSIST !== "0"
+}
+
+function persist(store: Store): Store {
+  const save = () => {
+    if (!shouldPersist()) return
+    mkdirSync(path.dirname(storePath), { recursive: true })
+    writeFileSync(storePath, JSON.stringify(store.snapshot()))
+  }
+  return new Proxy(store, {
+    get(target, prop, receiver) {
+      const value = Reflect.get(target, prop, receiver)
+      if (typeof value !== "function" || prop === "snapshot") return value
+      return (...args: unknown[]) => {
+        const result = (value as (...input: unknown[]) => unknown).apply(target, args)
+        if (result && typeof (result as Promise<unknown>).then === "function") {
+          return (result as Promise<unknown>).then((resolved) => {
+            save()
+            return resolved
+          })
+        }
+        save()
+        return result
+      }
+    },
+  })
+}
+
+export function getStore(): Store {
+  if (!globalStore.__stanosStore) {
+    let saved: Parameters<typeof createMemoryStore>[0]
+    if (shouldPersist() && existsSync(storePath)) {
+      saved = JSON.parse(readFileSync(storePath, "utf8"))
+    }
+    const created = createMemoryStore(saved)
+    globalStore.__stanosStore = shouldPersist() ? persist(created) : created
+  }
+  return globalStore.__stanosStore
+}
+
+export function resetStore(): Store {
+  globalStore.__stanosStore = createMemoryStore()
+  return globalStore.__stanosStore
+}

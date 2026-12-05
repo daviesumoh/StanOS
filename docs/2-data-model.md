@@ -4,8 +4,8 @@ Supabase Postgres. Related docs: [Product and architecture](1-product-and-archit
 
 ## Organization
 
-- **Shared public cache:** `people`, `handles`, and `follows` hold only public facts, such as profiles and who follows whom. They have no owner and are reused across all users.
-- **Private data:** everything else belongs to one user. A row carries `user_id` directly or belongs to a user through its chat or intro.
+- **Shared public cache:** `people`, `handles`, `follows`, and `following_scrapes` hold only public facts, such as profiles and who follows whom. They have no owner and are reused across all users.
+- **Private data:** everything else belongs to one user. A row carries `user_id` directly or belongs to a user through its chat. Where one user's row points at another (an intro's request and group chat, a tool call's request, a sale's intro), a composite foreign key on `(id, user_id)` makes both rows belong to the same user.
 - **Users are people.** Every StanOS user has a row in `people`, so the same queries work whether a friend or target is a user or not.
 - **Server-only access.** Only the server reads and writes the database. RLS is enabled with no client policies. The tool layer adds the sender's `user_id` to every query, and the model never supplies it.
 
@@ -17,6 +17,7 @@ The key split: every private tie runs from the user to someone they know, so it 
 erDiagram
     people ||--o{ handles : "has"
     people ||--o{ follows : "follows / followed by"
+    people ||--o{ following_scrapes : "following list scraped"
     people ||--o| users : "is"
     users ||--o{ accounts : "connects"
     users ||--o{ connections : "knows"
@@ -29,7 +30,10 @@ erDiagram
     chats ||--o{ messages : "contains"
     users ||--o{ events : "loads"
     users ||--o{ offerings : "sells"
+    users ||--o{ sales : "sold"
+    intros ||--o{ sales : "credited to"
     users ||--o{ tool_calls : "logged"
+    users ||--o{ jobs : "scheduled for"
 ```
 
 ## Tables
@@ -44,10 +48,10 @@ erDiagram
 | name | text | |
 | bio | text | |
 | city | text | |
-| followers | int | Largest audience across platforms |
 | org | text | Current company, if known |
 | role | text | |
 | refreshed_at | timestamptz | Profiles refresh every few weeks |
+| created_at | timestamptz | |
 
 **`handles`**: links each person's accounts across platforms.
 
@@ -56,9 +60,12 @@ erDiagram
 | platform | text | `instagram`, `x`, `linkedin`, `tiktok` |
 | handle | text | Lowercased |
 | person_id | uuid fk → people | |
+| platform_user_id | text, null | The platform's own id. Usernames change and this doesn't; exports give only usernames, so it can be null |
+| followers | int | Audience on this platform |
 | url | text | |
+| updated_at | timestamptz | |
 
-Primary key `(platform, handle)`. A handle always resolves to one person.
+Primary key `(platform, handle)`. A handle always resolves to one person. `(platform, platform_user_id)` is unique when set, so a renamed account updates its row instead of creating a second person.
 
 **`follows`**: scraped following lists.
 
@@ -70,6 +77,18 @@ Primary key `(platform, handle)`. A handle always resolves to one person.
 | seen_at | timestamptz | Last scrape that saw this follow |
 
 Primary key `(follower_id, followed_id, platform)`. Index on `followed_id`.
+
+**`following_scrapes`**: when each following list was last scraped, and whether completely. A missing row in `follows` means "doesn't follow" only when the follower's list was scraped completely; scrapers can stop at a page or a rate limit.
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| person_id | uuid fk → people | Whose following list |
+| platform | text | |
+| scraped_at | timestamptz | |
+| complete | bool | The scrape reached the end of the list |
+| row_count | int | Follows written by the scrape |
+
+Primary key `(person_id, platform)`.
 
 ### Per user
 
@@ -138,6 +157,7 @@ Primary key `(user_id, person_id)`. Index on `person_id`.
 | reason | text | One line shown to the user |
 | channel | text | `imessage`, `x_dm`, `manual` |
 | status | text | See lifecycle below |
+| draft | text | The message for the current ask, kept so a queued ask goes out as approved |
 | user_yes_at | timestamptz | |
 | friend_asked_at | timestamptz | |
 | friend_answer | text | `yes`, `no`, null |
@@ -145,9 +165,12 @@ Primary key `(user_id, person_id)`. Index on `person_id`.
 | target_answer | text | `yes`, `no`, null |
 | chat_id | uuid fk → chats, null | The group, once opened |
 | link_code | text, unique | Tracked link for Stan sales |
+| link_clicks | int | Clicks on the tracked link |
+| awaiting_id | uuid, generated | Who the intro is waiting on; see below |
+| signals | jsonb | Ranking factors at proposal time: `user_friend`, `friend_target`, `availability`, `yes_rate`. Used to fit the point values to outcomes |
 | created_at | timestamptz | |
 
-Index on `(friend_id, status)` and `(target_id, status)`.
+`awaiting_id` is generated from the status: the friend while `asking_friend`, the target while `asking_target`, otherwise null. A unique index on it means a person has at most one open ask across both roles, even when two senders race.
 
 **`chats`**
 
@@ -156,9 +179,10 @@ Index on `(friend_id, status)` and `(target_id, status)`.
 | id | uuid pk | |
 | linq_chat_id | text, unique | |
 | kind | text | `dm` (one user and StanOS) or `group` |
-| user_id | uuid fk → users, null | Set for `dm` |
-| intro_id | uuid fk → intros, null | Set for `group` |
+| user_id | uuid fk → users | The user in a `dm` (one per user); for a `group`, the user whose request it was, so deleting that user deletes the group record |
 | created_at | timestamptz | |
+
+A group chat is found from its intro through `intros.chat_id`.
 
 **`messages`**
 
@@ -200,6 +224,34 @@ Index on `(friend_id, status)` and `(target_id, status)`.
 | source | text | `stan` or `store_page` |
 | updated_at | timestamptz | |
 
+**`sales`**: one row per store order, so a retried sale webhook can't thank a friend twice.
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| id | uuid pk | |
+| user_id | uuid fk → users | The seller |
+| intro_id | uuid fk → intros, null | Set when the sale came through an intro's link |
+| order_id | text | Unique per user |
+| amount_cents | int | |
+| currency | text | |
+| sold_at | timestamptz | |
+
+**`jobs`**: work the job runner does later: scrapes, slow tools, reminders.
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| id | uuid pk | |
+| kind | text | `scrape`, `slow_tool`, `reminder` |
+| user_id | uuid fk → users | Who gets the result |
+| run_at | timestamptz | Not before this time |
+| payload | jsonb | Kind-specific input |
+| done_at | timestamptz, null | Null until finished |
+| created_at | timestamptz | |
+
+Partial index on `run_at` for unfinished jobs, so finding due work stays cheap.
+
+**`webhook_deliveries`**: Linq delivery ids already handled. Inserting the id claims the delivery, so a retried webhook is processed once even across server instances. Primary key `delivery_id`, plus `received_at`.
+
 **`tool_calls`**: what StanOS looked at and sent for each user.
 
 | Column | Type | Notes |
@@ -217,11 +269,17 @@ Index on `(friend_id, status)` and `(target_id, status)`.
 ```mermaid
 stateDiagram-v2
     [*] --> proposed: find_paths
-    proposed --> approved: user YES
+    proposed --> reviewing: user YES (draft shown)
+    reviewing --> reviewing: user feedback (draft revised)
+    reviewing --> approved: user SEND
+    reviewing --> skipped: user cancels
     proposed --> skipped: user picks another
     approved --> asking_friend: send_ask (friend)
     approved --> asking_target: send_ask (direct path)
     asking_friend --> asking_target: friend YES, target is a user
+    asking_friend --> waiting_target: friend YES, target has an open ask
+    waiting_target --> asking_target: target's open ask closes
+    waiting_target --> expired: 3 days
     asking_friend --> connected: friend YES, forward blurb
     asking_target --> connected: target YES, group opened
     asking_friend --> declined: NO
@@ -234,33 +292,26 @@ stateDiagram-v2
     skipped --> [*]
 ```
 
-A `declined` or `expired` intro prompts StanOS to offer the next `proposed` intro for the same request.
+A `declined` or `expired` intro prompts StanOS to offer the next `proposed` intro for the same request. In `waiting_target` nobody has been asked yet, so `awaiting_id` is null and the intro doesn't count as an open ask.
 
 ## Key queries
 
-**Paths to a target.** Which of the user's connections are linked to the target, and how strongly:
+**Paths to a target.** The database function `paths_to(user_id, target_id)` (in `supabase/migrations/`) returns each of the user's connections with a known tie to the target, with their tie signals:
 
-```sql
-select c.person_id as friend_id,
-       c.i_follow, c.follows_me, c.dm_count, c.last_dm_at,
-       exists (select 1 from follows f
-               where f.follower_id = :target and f.followed_id = c.person_id) as target_follows_friend,
-       exists (select 1 from follows f
-               where f.follower_id = c.person_id and f.followed_id = :target) as friend_follows_target
-from connections c
-where c.user_id = :user
-  and exists (select 1 from follows f
-              where (f.follower_id = :target and f.followed_id = c.person_id)
-                 or (f.follower_id = c.person_id and f.followed_id = :target));
-```
+| Column | Meaning |
+| --- | --- |
+| friend_id | A person the user knows |
+| i_follow, follows_me, dm_count, last_dm_at | The user's tie to them, from `connections` |
+| target_follows_friend | True if a follow row exists; false only if the target's following list was scraped completely; otherwise null (unknown) |
+| friend_follows_target | Same, using the friend's following list |
+
+A scrape that stopped early proves nothing about the rows it didn't reach, so ranking should treat null as unknown, not as no tie. The user's own person is never returned. Only the server can call it.
 
 **Routing a reply.** A person has at most one open ask at a time, so a reply from them matches exactly one intro:
 
 ```sql
 select * from intros
-where (status = 'asking_friend' and friend_id = :sender and friend_answer is null)
-   or (status = 'asking_target' and target_id = :sender and target_answer is null)
-limit 1;
+where awaiting_id = :sender;
 ```
 
 A user's YES to a proposal applies to the `intro_id` on the latest outbound message in their thread.
@@ -286,4 +337,6 @@ where friend_id = :person or target_id = :person;
 | Following lists (`follows`) | Refreshed when a target is ranked again |
 | Event guest lists | Deleted at `delete_after` |
 | Uploaded exports | Deleted from Storage once parsed into `connections` |
-| `messages`, `intros`, `tool_calls` | Kept while the account exists |
+| `jobs` | Kept while the account exists; deleting a user deletes them |
+| `webhook_deliveries` | Kept; nothing prunes them yet |
+| `messages`, `intros`, `sales`, `tool_calls` | Kept while the account exists; deleting a user deletes them |
