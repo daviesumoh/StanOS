@@ -5,7 +5,7 @@ import { after, describe, test } from "node:test"
 import type postgres from "postgres"
 import { db } from "@/lib/db/client"
 import { postgresNetworkReader } from "@/lib/network/reader"
-import { CONNECTION_SOURCES, HANDLE_PLATFORMS, parseImport, saveImport } from "@/lib/network/save-import"
+import { CONNECTION_SOURCES, HANDLE_PLATFORMS, parseImport, saveFollowingList, saveImport } from "@/lib/network/save-import"
 import { findPaths } from "@/lib/ranking/find-paths.ts"
 import { blockedOnLock } from "./locks.ts"
 
@@ -269,6 +269,20 @@ describe("saveImport", () => {
       ])
       const scrapes = await tx`select 1 from following_scrapes where person_id = ${me}`
       assert.equal(scrapes.length, 0, "an export's follows are not a complete following list")
+    })
+  })
+
+  test("a follow seen on two platforms survives a complete list from one of them", async () => {
+    await inRollback(async (tx) => {
+      const summary = await saveImport(tx, importFile({ n: 19, phone: "+14165550179" }, [
+        { id: id(131), handles: [["instagram", "priya_shah_demo"]], i_follow: true, sources: ["ig_export", "ig_scrape", "x_export"] },
+      ]))
+      assert.equal(summary.follows, 2, "one per platform, not one per source")
+      const me = (await tx<{ person_id: string }[]>`select person_id from users where phone = '+14165550179'`)[0].person_id
+      // The user has since unfollowed Priya on Instagram.
+      await saveFollowingList(tx, { owner_id: me, platform: "instagram", accounts: [], complete: true })
+      const rows = await tx<{ platform: string }[]>`select platform from follows where follower_id = ${me} and followed_id = ${seedPerson(PRIYA)}`
+      assert.deepEqual(rows.map((r) => r.platform), ["x"])
     })
   })
 
