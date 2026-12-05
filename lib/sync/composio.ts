@@ -42,7 +42,7 @@ export async function accountStatus(accountId: string, o: ComposioOptions = {}):
 
 /** GET a provider URL as the connected account. Returns the provider's JSON body. */
 export async function proxyGet<T>(userId: string, accountId: string, endpoint: string, query: Record<string, string | number | undefined> = {}, o: ComposioOptions = {}): Promise<T> {
-  const parameters = Object.entries(query).filter(([, v]) => v !== undefined).map(([name, value]) => ({ name, value: String(value), in: "query" }))
+  const parameters = Object.entries(query).filter(([, v]) => v !== undefined).map(([name, value]) => ({ name, value: String(value), type: "query" })) // REST v3.1 uses `type` (the SDK says `in`)
   const r = await call<{ status?: number; data?: unknown }>("/tools/execute/proxy", { user_id: userId, connected_account_id: accountId, endpoint, method: "GET", parameters }, o)
   if (r.status && r.status >= 400) throw new ComposioError(r.status, `provider ${endpoint} → ${r.status}`)
   return r.data as T

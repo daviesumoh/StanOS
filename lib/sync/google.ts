@@ -127,8 +127,9 @@ function personFor(c: Contact): string {
     const hit = network.connections.find((x) => x.phone === ph) ?? network.users.find((u) => u.phone === ph)
     if (hit) return hit.person_id
   }
+  // No matching on name alone: two different Sam Lees would share private email and meeting
+  // counts. Without an email or phone in common, it's a new person.
   const full = normName(c.name ?? "")
-  if (full.split(" ").length >= 2) { const p = network.people.find((x) => normName(x.name ?? "") === full); if (p) return p.id }
   const key = c.emails[0] ? `email:${c.emails[0]}` : c.phones[0] ? `phone:${c.phones[0]}` : `name:${full}`
   const id = personId(key)
   addPerson({ id, name: c.name, bio: null, city: null, followers: null, org: c.org ?? null, role: c.role ?? null, refreshed_at: new Date().toISOString() } as unknown as NetPerson,

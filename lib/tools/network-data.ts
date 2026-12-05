@@ -12,7 +12,7 @@
 
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import path from "node:path"
-import { dataDir, persistent } from "@/lib/cache"
+import { dataDir, onShutdown, persistent } from "@/lib/cache"
 import seed from "@/fixtures/network.json"
 import { parseTeam, teamNetwork } from "@/lib/demo/team.ts"
 
@@ -165,13 +165,17 @@ function record(op: Op): void {
   seenOps.add(key)
   ops.push(op)
   if (!persistent() || saveTimer) return
-  saveTimer = setTimeout(() => {
-    saveTimer = null
-    mkdirSync(path.dirname(overlayFile()), { recursive: true })
-    writeFileSync(`${overlayFile()}.tmp`, JSON.stringify(ops))
-    renameSync(`${overlayFile()}.tmp`, overlayFile())
-  }, 1000)
+  saveTimer = setTimeout(saveOverlay, 1000)
   saveTimer.unref?.()
+  onShutdown(saveOverlay)
+}
+
+function saveOverlay(): void {
+  if (saveTimer) { clearTimeout(saveTimer); saveTimer = null }
+  if (!persistent() || !ops.length) return
+  mkdirSync(path.dirname(overlayFile()), { recursive: true })
+  writeFileSync(`${overlayFile()}.tmp`, JSON.stringify(ops))
+  renameSync(`${overlayFile()}.tmp`, overlayFile())
 }
 
 function replay(): void {
