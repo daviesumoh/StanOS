@@ -4,7 +4,7 @@ Supabase Postgres. Related docs: [Product and architecture](1-product-and-archit
 
 ## Organization
 
-- **Shared public cache:** `people`, `handles`, and `follows` hold only public facts, such as profiles and who follows whom. They have no owner and are reused across all users.
+- **Shared public cache:** `people`, `handles`, `follows`, and `following_scrapes` hold only public facts, such as profiles and who follows whom. They have no owner and are reused across all users.
 - **Private data:** everything else belongs to one user. A row carries `user_id` directly or belongs to a user through its chat or intro.
 - **Users are people.** Every StanOS user has a row in `people`, so the same queries work whether a friend or target is a user or not.
 - **Server-only access.** Only the server reads and writes the database. RLS is enabled with no client policies. The tool layer adds the sender's `user_id` to every query, and the model never supplies it.
@@ -17,6 +17,7 @@ The key split: every private tie runs from the user to someone they know, so it 
 erDiagram
     people ||--o{ handles : "has"
     people ||--o{ follows : "follows / followed by"
+    people ||--o{ following_scrapes : "following list scraped"
     people ||--o| users : "is"
     users ||--o{ accounts : "connects"
     users ||--o{ connections : "knows"
@@ -29,6 +30,8 @@ erDiagram
     chats ||--o{ messages : "contains"
     users ||--o{ events : "loads"
     users ||--o{ offerings : "sells"
+    users ||--o{ sales : "sold"
+    intros ||--o{ sales : "credited to"
     users ||--o{ tool_calls : "logged"
 ```
 
@@ -44,10 +47,10 @@ erDiagram
 | name | text | |
 | bio | text | |
 | city | text | |
-| followers | int | Largest audience across platforms |
 | org | text | Current company, if known |
 | role | text | |
 | refreshed_at | timestamptz | Profiles refresh every few weeks |
+| created_at | timestamptz | |
 
 **`handles`**: links each person's accounts across platforms.
 
@@ -56,9 +59,12 @@ erDiagram
 | platform | text | `instagram`, `x`, `linkedin`, `tiktok` |
 | handle | text | Lowercased |
 | person_id | uuid fk → people | |
+| platform_user_id | text, null | The platform's own id. Usernames change and this doesn't; exports give only usernames, so it can be null |
+| followers | int | Audience on this platform |
 | url | text | |
+| updated_at | timestamptz | |
 
-Primary key `(platform, handle)`. A handle always resolves to one person.
+Primary key `(platform, handle)`. A handle always resolves to one person. `(platform, platform_user_id)` is unique when set, so a renamed account updates its row instead of creating a second person.
 
 **`follows`**: scraped following lists.
 
@@ -70,6 +76,18 @@ Primary key `(platform, handle)`. A handle always resolves to one person.
 | seen_at | timestamptz | Last scrape that saw this follow |
 
 Primary key `(follower_id, followed_id, platform)`. Index on `followed_id`.
+
+**`following_scrapes`**: when each following list was last scraped, and whether completely. A missing row in `follows` means "doesn't follow" only when the follower's list was scraped completely; scrapers can stop at a page or a rate limit.
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| person_id | uuid fk → people | Whose following list |
+| platform | text | |
+| scraped_at | timestamptz | |
+| complete | bool | The scrape reached the end of the list |
+| row_count | int | Follows written by the scrape |
+
+Primary key `(person_id, platform)`.
 
 ### Per user
 
@@ -145,9 +163,10 @@ Primary key `(user_id, person_id)`. Index on `person_id`.
 | target_answer | text | `yes`, `no`, null |
 | chat_id | uuid fk → chats, null | The group, once opened |
 | link_code | text, unique | Tracked link for Stan sales |
+| link_clicks | int | Clicks on the tracked link |
 | created_at | timestamptz | |
 
-Index on `(friend_id, status)` and `(target_id, status)`.
+A person can have only one intro in `asking_friend` as the friend, and only one in `asking_target` as the target, enforced by partial unique indexes. Being open as friend and as target at the same time spans two columns and is checked when sending.
 
 **`chats`**
 
@@ -156,9 +175,10 @@ Index on `(friend_id, status)` and `(target_id, status)`.
 | id | uuid pk | |
 | linq_chat_id | text, unique | |
 | kind | text | `dm` (one user and StanOS) or `group` |
-| user_id | uuid fk → users, null | Set for `dm` |
-| intro_id | uuid fk → intros, null | Set for `group` |
+| user_id | uuid fk → users, null | Set for `dm`; one per user |
 | created_at | timestamptz | |
+
+A group chat is found from its intro through `intros.chat_id`.
 
 **`messages`**
 
@@ -199,6 +219,18 @@ Index on `(friend_id, status)` and `(target_id, status)`.
 | url | text | |
 | source | text | `stan` or `store_page` |
 | updated_at | timestamptz | |
+
+**`sales`**: one row per store order, so a retried sale webhook can't thank a friend twice.
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| id | uuid pk | |
+| user_id | uuid fk → users | The seller |
+| intro_id | uuid fk → intros, null | Set when the sale came through an intro's link |
+| order_id | text | Unique per user |
+| amount_cents | int | |
+| currency | text | |
+| sold_at | timestamptz | |
 
 **`tool_calls`**: what StanOS looked at and sent for each user.
 
@@ -284,4 +316,4 @@ where friend_id = :friend;
 | Following lists (`follows`) | Refreshed when a target is ranked again |
 | Event guest lists | Deleted at `delete_after` |
 | Uploaded exports | Deleted from Storage once parsed into `connections` |
-| `messages`, `intros`, `tool_calls` | Kept while the account exists |
+| `messages`, `intros`, `sales`, `tool_calls` | Kept while the account exists; deleting a user deletes them |
