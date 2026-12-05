@@ -30,6 +30,8 @@ export function requesterView(status: string): string {
 export type AgentModel = (input: {
   system: string
   messages: ThreadMessage[]
+  /** The open request's parsed goal, merged across the user's texts. */
+  goal?: unknown
   callTool: <K extends ToolName>(name: K, input: ToolInput[K]) => Promise<ToolOutput[K]>
 }) => Promise<string>
 
@@ -59,6 +61,7 @@ export async function runAgent(input: {
   const text = await model({
     system,
     messages,
+    goal: openRequests[0]?.goal ?? undefined,
     async callTool(name, toolInput) {
       if (!TOOL_NAMES.includes(name)) throw new Error(`unknown tool ${name}`)
       input.store.insertToolCall({

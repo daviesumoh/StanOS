@@ -68,7 +68,7 @@ describe("intro lifecycle", () => {
     assert.match(replyOf(ask), /Ask Priya to introduce you to @glambyjess\? YES or NO\./)
     const yes = await text(h, "+14165550100", "YES", "m4")
     assert.match(replyOf(yes), /^Here's what I'll send Priya:/)
-    assert.match(replyOf(yes), /Reply SEND to send it, or tell me what to change\./)
+    assert.match(replyOf(yes), /Reply SEND to send it, tell me what to change, or CANCEL\./)
     assert.equal(h.sent.some((line) => line.startsWith(PRIYA)), false, "nothing reaches Priya during review")
     await runDue(h.store, { send: h.send, group: h.group }, new Date("2026-12-05T15:00:00Z"))
     assert.equal(h.sent.some((line) => line.startsWith(PRIYA)), false, "the job runner doesn't send a draft in review")

@@ -5,3 +5,4 @@ node_modules
 *.tsbuildinfo
 data
 demo-trace.json
+.claude/worktrees/

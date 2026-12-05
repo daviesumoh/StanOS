@@ -2,6 +2,8 @@ import { fixturePerson } from "@/lib/directory"
 import type { IntroRow, Store, UserRow } from "@/lib/db/memory"
 import { targetAskText } from "@/lib/intros/wording"
 import { isCancel, isSend, reviseDraft, type Reviser } from "@/lib/intros/revise"
+import { isNewAsk } from "@/lib/agent/goal"
+import { parseRules } from "@/lib/ranking/parse-request.ts"
 import { askDraft, offerNext, openAskFor, openIntro, relayToFriend, sendAsk, tellRequester, tellUser, type Messenger } from "@/lib/intros/flow"
 
 function targetDraft(store: Store, intro: IntroRow, requesterName: string): string {
@@ -95,7 +97,7 @@ function recipientName(intro: IntroRow): string {
 }
 
 function reviewPrompt(intro: IntroRow, draft: string): string {
-  return `Here's what I'll send ${recipientName(intro)}:\n\n"${draft}"\n\nReply SEND to send it, or tell me what to change.`
+  return `Here's what I'll send ${recipientName(intro)}:\n\n"${draft}"\n\nReply SEND to send it, tell me what to change, or CANCEL.`
 }
 
 /**
@@ -112,14 +114,22 @@ export async function routeReview(input: {
   reviser?: Reviser
 }): Promise<{ reply: string; introId: string | null } | null> {
   const { store, user, text, messenger, now } = input
-  const chat = store.findDmByUser(user.id)
-  const lastId = chat
-    ? [...store.listMessages(chat.id, 20)].reverse().find((message) => message.direction === "out" && message.intro_id)?.intro_id
-    : null
-  const intro = lastId ? store.findIntro(lastId) : null
-  if (!intro || intro.status !== "reviewing" || intro.user_id !== user.id || !intro.draft) return null
+  // The draft in review is found by its state, not by whichever proposal was texted last.
+  const intro = reviewingIntro(store, user)
+  if (!intro || !intro.draft) return null
 
-  if (isSend(text)) {
+  // This person may also have been asked for an intro. A bare yes/no answers that ask;
+  // only an explicit SEND sends their own draft.
+  const askedOf = openAskFor(store, user.person_id)
+  if (askedOf && !/^\s*send\b/i.test(text) && (isSend(text) || isCancel(text))) return null
+
+  // A new request ends the review; the gateway handles it as a new ask.
+  if (isNewAsk(parseRules(text)) && !looksLikeFeedback(text)) {
+    store.updateIntro(intro.id, { status: "skipped" })
+    return null
+  }
+
+  if (isSend(text) || /^\s*send\b/i.test(text)) {
     store.updateIntro(intro.id, { status: "approved", user_yes_at: now.toISOString() })
     const result = await sendAsk({
       store,
@@ -144,9 +154,14 @@ export async function routeReview(input: {
   )
   if (!revised) {
     return {
-      reply: `I couldn't work out that change. Send me the exact message in quotes, tell me what to add or cut, or reply SEND to send it as is.`,
+      reply: `I couldn't work out that change. Send me the exact message in quotes, tell me what to add or cut, reply SEND to send it as is, or CANCEL to drop it.`,
       introId: intro.id,
     }
+  }
+  // The revision may have taken a while (an LLM): only save it if nothing moved meanwhile.
+  const current = store.findIntro(intro.id)
+  if (!current || current.status !== "reviewing" || current.draft !== intro.draft) {
+    return { reply: "That message already went out, so I didn't change it.", introId: intro.id }
   }
   store.updateIntro(intro.id, { draft: revised })
   return { reply: reviewPrompt(intro, revised), introId: intro.id }
@@ -168,4 +183,20 @@ export async function routeRelay(input: {
   const intro = input.store.listIntros().find((i) => i.friend_id === input.user.person_id && i.relay === "pending")
   if (!intro) return null
   return { reply: await tellRequester(input.store, intro, input.messenger), introId: null }
+}
+
+/** The user's intro in review: the one their most recent review prompt was about. */
+function reviewingIntro(store: Store, user: UserRow): IntroRow | null {
+  const reviewing = store.listIntros().filter((i) => i.user_id === user.id && i.status === "reviewing")
+  if (!reviewing.length) return null
+  if (reviewing.length === 1) return reviewing[0]
+  const chat = store.findDmByUser(user.id)
+  const ids = new Set(reviewing.map((i) => i.id))
+  const latest = chat ? [...store.listMessages(chat.id, 50)].reverse().find((m) => m.direction === "out" && m.intro_id && ids.has(m.intro_id)) : null
+  return reviewing.find((i) => i.id === latest?.intro_id) ?? reviewing[reviewing.length - 1]
+}
+
+/** Edit instructions that happen to name a person or niche are still feedback. */
+function looksLikeFeedback(text: string): boolean {
+  return /^(also\s+)?(mention|add|include|say|tell|don'?t|do not|remove|take out|drop|without|make it|shorter|change)\b|^["“]/i.test(text.trim())
 }

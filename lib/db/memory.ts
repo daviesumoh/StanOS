@@ -144,6 +144,7 @@ export type Store = {
   listMessages(chatId: string, limit: number): MessageRow[]
   listOpenRequests(userId: string): RequestRow[]
   findRequest(id: string): RequestRow | null
+  updateRequest(id: string, patch: Partial<Pick<RequestRow, "text" | "goal" | "status">>): RequestRow | null
   insertRequest(input: { userId: string; text: string; goal?: unknown }): RequestRow
   listOpenIntros(userId: string): IntroRow[]
   insertIntro(row: IntroRow): IntroRow
@@ -293,6 +294,12 @@ export function createMemoryStore(saved?: {
     },
     listMessages(chatId, limit) {
       return messages.filter((message) => message.chat_id === chatId).slice(-limit)
+    },
+    updateRequest(id, patch) {
+      const request = requests.find((row) => row.id === id)
+      if (!request) return null
+      Object.assign(request, patch)
+      return request
     },
     findRequest(id) {
       return requests.find((request) => request.id === id) ?? null

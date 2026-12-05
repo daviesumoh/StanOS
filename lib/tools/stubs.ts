@@ -64,6 +64,7 @@ function searchPeople(ctx: ToolContext, input: SearchPeopleInput): { people: Per
     if (filters?.city && row.city?.toLowerCase() !== filters.city.toLowerCase()) return false
     if (filters?.followers_min != null && (row.followers ?? 0) < filters.followers_min) return false
     if (filters?.followers_max != null && (row.followers ?? 0) > filters.followers_max) return false
+    if (filters?.platform && !(handlesByPerson.get(row.id) ?? []).some((handle) => handle.platform === filters.platform)) return false
     const text = blob(row)
     return tokens.every((token) => text.includes(token))
   })

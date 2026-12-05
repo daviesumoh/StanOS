@@ -27,6 +27,7 @@ export type SearchPeopleInput = {
     followers_min?: number
     followers_max?: number
     posted_within_days?: number
+    platform?: Platform
   }
 }
 
