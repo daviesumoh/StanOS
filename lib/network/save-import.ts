@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto"
 import type postgres from "postgres"
 import { withTimeout } from "@/lib/db/client"
 import type { Platform, Source } from "@/lib/ingest/types.ts"
+import { handle as cleanHandle } from "@/lib/ingest/util.ts"
 
 /** One user's `npm run ingest` output (lib/ingest/network.ts), after parseImport. */
 export type NetworkImport = {
@@ -93,15 +94,25 @@ export function parseImport(value: unknown): NetworkImport {
     const f = (k: string) => text(p[k], `people[${i}].${k}`)
     return { id: uuid(p.id, `people[${i}].id`), name: f("name"), bio: f("bio"), city: f("city"), org: f("org"), role: f("role") }
   })
-  const ids = new Set(people.map((p) => p.id))
+  const ids = new Set<string>()
+  for (const [i, p] of people.entries()) {
+    if (ids.has(p.id)) fail(`people[${i}].id`, "is listed twice")
+    ids.add(p.id)
+  }
   if (!ids.has(user.person_id)) fail("users[0].person_id", "must be one of people")
   const known = (v: unknown, field: string) => (ids.has(uuid(v, field)) ? (v as string) : fail(field, "must be one of people"))
 
+  const owners = new Map<string, string>()
   const handles = list(root.handles, "handles").map((v, i) => {
     const h = obj(v, `handles[${i}]`)
     const platform = typeof h.platform === "string" && HANDLE_PLATFORMS.includes(h.platform as Platform) ? h.platform : fail(`handles[${i}].platform`, "is not a known platform")
-    const handle = typeof h.handle === "string" && h.handle.trim() ? h.handle.trim().toLowerCase() : fail(`handles[${i}].handle`, "must be non-empty text")
-    return { platform, handle, person_id: known(h.person_id, `handles[${i}].person_id`), url: text(h.url, `handles[${i}].url`) }
+    const handle = (typeof h.handle === "string" && cleanHandle(h.handle)) || fail(`handles[${i}].handle`, "must be non-empty text")
+    const person_id = known(h.person_id, `handles[${i}].person_id`)
+    // Saved as two people, the second would lose the handle and be left with nothing to match on.
+    const owner = owners.get(key(platform, handle))
+    if (owner && owner !== person_id) fail(`handles[${i}]`, `gives ${key(platform, handle)} to a second person`)
+    owners.set(key(platform, handle), person_id)
+    return { platform, handle, person_id, url: text(h.url, `handles[${i}].url`) }
   })
 
   const connections = list(root.connections, "connections").map((v, i) => {
