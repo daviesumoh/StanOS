@@ -1,6 +1,15 @@
 import { getStore } from "@/lib/db/memory"
 import { imessageHandle, parseTeam } from "@/lib/demo/team.ts"
 
+/**
+ * LINQ_FROM: the line StanOS sends from (E.164). Set it once the account has more than one line,
+ * e.g. a dedicated line next to the old sandbox one; unset, Linq picks an eligible line.
+ */
+function fromLine(): { from?: string } {
+  const from = process.env.LINQ_FROM?.trim()
+  return from ? { from } : {}
+}
+
 export type SentMessage = {
   messageId: string
   chatId: string
@@ -55,6 +64,7 @@ export async function sendLinqMessage(to: string, text: string): Promise<SentMes
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
+      ...fromLine(),
       to: [to],
       message: { parts: [{ type: "text", value: text }] },
     }),
@@ -94,6 +104,7 @@ export async function createLinqGroup(phones: string[], text: string): Promise<S
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
+      ...fromLine(),
       to: phones,
       message: { parts: [{ type: "text", value: text }] },
     }),
