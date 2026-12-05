@@ -1,3 +1,9 @@
+export type InboundImage = {
+  url: string
+  id: string | null
+  mimeType: string | null
+}
+
 export type InboundMessage = {
   eventId: string
   messageId: string
@@ -6,6 +12,8 @@ export type InboundMessage = {
   from: string
   text: string
   sentAt: string
+  /** Image parts from the webhook. Linq puts a download URL on each `media` part. */
+  images?: InboundImage[]
 }
 
 type Handle = { handle?: string; is_me?: boolean }
@@ -22,17 +30,31 @@ type Payload = {
     sender_handle?: Handle
     from?: string
     from_handle?: Handle
-    parts?: Array<{ type?: string; value?: string }>
-    message?: { parts?: Array<{ type?: string; value?: string }>; text?: string }
+    parts?: Array<{ type?: string; value?: string; url?: string; id?: string; mime_type?: string }>
+    message?: { parts?: Array<{ type?: string; value?: string; url?: string; id?: string; mime_type?: string }>; text?: string }
   }
 }
 
-function textFromParts(parts: Array<{ type?: string; value?: string }> | undefined): string {
+type Part = { type?: string; value?: string; url?: string; id?: string; mime_type?: string }
+
+function textFromParts(parts: Part[] | undefined): string {
   if (!parts) return ""
   return parts
     .filter((part) => part.type === "text" && part.value)
     .map((part) => part.value)
     .join("\n")
+}
+
+/** Image `media` parts. Both webhook versions put them next to the text parts. */
+function imagesFromParts(parts: Part[] | undefined): InboundImage[] {
+  if (!parts) return []
+  const images: InboundImage[] = []
+  for (const part of parts) {
+    if (part.type !== "media" || !part.url) continue
+    if (part.mime_type && !part.mime_type.startsWith("image/")) continue
+    images.push({ url: part.url, id: part.id ?? null, mimeType: part.mime_type ?? null })
+  }
+  return images
 }
 
 /** Reads a Linq message.received body. Supports the 2026-02-03 and 2025-01-01 shapes. */
@@ -52,6 +74,8 @@ export function parseInbound(body: unknown): { kind: "message"; message: Inbound
   }
 
   const text = textFromParts(data.parts) || textFromParts(data.message?.parts) || data.message?.text || ""
+  const images = [...imagesFromParts(data.parts), ...imagesFromParts(data.message?.parts)]
+  const seen = new Set<string>()
   return {
     kind: "message",
     message: {
@@ -61,6 +85,11 @@ export function parseInbound(body: unknown): { kind: "message"; message: Inbound
       isGroup: Boolean(data.chat?.is_group ?? data.is_group),
       from,
       text,
+      images: images.filter((image) => {
+        if (seen.has(image.url)) return false
+        seen.add(image.url)
+        return true
+      }),
       sentAt: data.sent_at ?? new Date().toISOString(),
     },
   }
