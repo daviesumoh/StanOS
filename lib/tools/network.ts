@@ -29,15 +29,24 @@ export class SeedNetwork implements NetworkReader {
   async pathsTo(user: string, target: string): Promise<PathRow[]> {
     return seed.connections
       .filter((c) => c.user_id === user && (follows(target, c.person_id) || follows(c.person_id, target)))
-      .map((c) => ({
+      .map((row) => {
+        // Imported networks (npm run ingest) carry these; the seed doesn't.
+        const c = row as typeof row & { met_count?: number; last_met_at?: string | null; email_count?: number; last_email_at?: string | null }
+        return {
         friend_id: c.person_id,
         i_follow: c.i_follow,
         follows_me: c.follows_me,
         dm_count: c.dm_count,
         last_dm_at: c.last_dm_at,
+        met_count: c.met_count,
+        last_met_at: c.last_met_at,
+        email_count: c.email_count,
+        last_email_at: c.last_email_at,
+        in_contacts: c.sources.includes("contacts"),
         target_follows_friend: follows(target, c.person_id),
         friend_follows_target: follows(c.person_id, target),
-      }))
+        }
+      })
   }
 
   async connectedBefore(friend: string, target: string) {
