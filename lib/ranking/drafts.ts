@@ -1,0 +1,54 @@
+// Message drafts (issue #3, task 4): proposal to the user, ask to the friend, ask to the
+// target, and the forward blurb. Deterministic templates, so they're short and testable;
+// the agent can rephrase, but these are the defaults and the fallback.
+//
+// Rules: one idea per text, under ~300 characters, first names, end with a clear YES/NO
+// question when an answer is needed, name the concrete offer when there is one.
+
+export interface DraftContext {
+  user: string; // first name
+  friend?: string; // first name; absent on a direct path
+  target: string; // first name or @handle
+  reason: string; // from ranking
+  purpose: string; // short phrase: "a workshop collab", "creator partnerships at Vercel"
+  offer?: { title: string; url?: string };
+  user_blurb?: string; // one line about the user: "Toronto content creator, 40K on Instagram"
+  link?: string; // tracked link for the offer
+  alternatives?: number; // other paths available after this one
+}
+
+const trim = (s: string) => s.replace(/\s+/g, ' ').trim();
+const offerPhrase = (c: DraftContext) => (c.offer ? ` around ${c.offer.title}` : '');
+
+/** StanOS → user: suggest the top path. */
+export function proposal(c: DraftContext): string {
+  const more = c.alternatives ? ` (${c.alternatives} other ${c.alternatives === 1 ? 'path' : 'paths'} if not.)` : '';
+  if (!c.friend) return trim(`${c.reason} Want me to ask ${c.target} about ${c.purpose}? YES or NO.${more}`);
+  return trim(`${c.reason} Ask ${c.friend} to introduce you to ${c.target}? YES or NO.${more}`);
+}
+
+/** StanOS → friend, in their own thread. */
+export function askFriend(c: DraftContext): string {
+  if (!c.friend) throw new Error('askFriend needs a friend');
+  return trim(
+    `Hey ${c.friend}, ${c.user} wants to connect with ${c.target} about ${c.purpose}${offerPhrase(c)}. ` +
+    `You know ${c.target}, so an intro from you would mean a lot. Up for it? YES or NO.`,
+  );
+}
+
+/** StanOS → target, after the friend's YES (or directly, on a direct path). */
+export function askTarget(c: DraftContext): string {
+  const who = c.user_blurb ? `${c.user} (${c.user_blurb})` : c.user;
+  const via = c.friend ? `${c.friend} wants to introduce you to ${who}` : `${who} would like to connect with you`;
+  return trim(`Hi ${c.target}, ${via} about ${c.purpose}${offerPhrase(c)}. Want me to put you in a group chat? YES or NO.`);
+}
+
+/** Forward blurb the friend sends wherever they already talk to the target. */
+export function forwardBlurb(c: DraftContext): string {
+  const who = c.user_blurb ? `${c.user}, ${c.user_blurb}` : c.user;
+  const offer = c.offer ? ` They're thinking ${c.offer.title}${c.link ? ` (${c.link})` : ''}.` : '';
+  return trim(
+    `Hey ${c.target}! Want to introduce you to ${who}. They'd love to talk about ${c.purpose}.${offer} ` +
+    `Happy to make a group chat if you're up for it.`,
+  );
+}

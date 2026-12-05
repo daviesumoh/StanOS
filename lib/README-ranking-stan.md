@@ -7,6 +7,9 @@ No dependencies. Node 23.6+ runs the `.ts` files directly: `node --test lib/`.
 | `ranking/rank.ts` | 1, 10: the score in docs/3-agent-and-ranking.md, reason lines, open-ask and 14-day cooldown, smoothed yes rate |
 | `ranking/find-paths.ts` | 3: reads signals through a `NetworkReader`, ranks, inserts `proposed` intros, adds the direct path for StanOS-user targets |
 | `ranking/memory-network.ts` | In-memory `NetworkReader` over rows shaped like the data model tables, mirroring the key queries; swap for `lib/network` |
+| `ranking/parse-request.ts` | 2: free text → `requests.goal`; LLM (injected, any provider) with a rules fallback; 20-request test set |
+| `ranking/drafts.ts` | 4: proposal, ask to friend, ask to target, forward blurb |
+| `ranking/agent-instructions.md` | 5: system prompt, general guidance rather than per-flow scripts |
 | `stan/stan.ts` | 9: offerings sync and `get_offerings`, `intros.link_code`, `/r/<code>` redirect, sale ingest and friend thank-you |
 
 ## Notes for the data model (Davies)
