@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path to public, extensions;
 
-select plan(46);
+select plan(47);
 
 insert into people (id, name) values
   ('bbbbbbbb-0000-4000-8000-000000000001', 'User'),
@@ -147,6 +147,10 @@ select lives_ok($$select pg_temp.propose_with_signals('{"user_friend": 1, "frien
   'the lowest values ranking stores are accepted, including availability 0 for a friend with an open ask');
 select lives_ok($$select pg_temp.propose_with_signals('{"user_friend": 4, "friend_target": 4, "availability": 1, "yes_rate": 1}')$$,
   'the highest values ranking stores are accepted');
+select lives_ok($$select pg_temp.propose_with_signals('{"user_friend": 1, "friend_target": 1, "availability": 1, "yes_rate": 0}')$$,
+  'a yes rate that rounds to 0 is accepted: 0 yes out of 1999 answers stores 0');
+select throws_ok($$select pg_temp.propose_with_signals('{"user_friend": 1, "friend_target": 1, "availability": 1, "yes_rate": -0.1}')$$,
+  '23514', null, 'a negative yes rate is rejected');
 
 select throws_ok($$select pg_temp.propose_with_signals('{"user_friend": 1, "friend_target": 1, "availability": 1}')$$,
   '23514', null, 'signals missing a factor are rejected');
@@ -170,8 +174,6 @@ select throws_ok($$select pg_temp.propose_with_signals('{"user_friend": 1, "frie
   '23514', null, 'a negative availability is rejected');
 select throws_ok($$select pg_temp.propose_with_signals('{"user_friend": 1, "friend_target": 1, "availability": 1e40, "yes_rate": 0.5}')$$,
   '23514', null, 'an availability too large for real is rejected by the check, not by a cast');
-select throws_ok($$select pg_temp.propose_with_signals('{"user_friend": 1, "friend_target": 1, "availability": 1, "yes_rate": 0}')$$,
-  '23514', null, 'a yes rate of 0 is rejected: the smoothed rate is never 0');
 select throws_ok($$select pg_temp.propose_with_signals('{"user_friend": 1, "friend_target": 1, "availability": 1, "yes_rate": 1.5}')$$,
   '23514', null, 'a yes rate above 1 is rejected');
 
