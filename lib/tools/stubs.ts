@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import seed from "@/fixtures/network.json"
+import { network as seed } from "@/lib/tools/network-data"
 import type {
   FindPathsInput,
   LoadEventInput,
@@ -19,16 +19,27 @@ import type {
 type SeedPerson = (typeof seed.people)[number]
 type SeedHandle = (typeof seed.handles)[number]
 
-const handlesByPerson = new Map<string, SeedHandle[]>()
-for (const handle of seed.handles) {
-  const list = handlesByPerson.get(handle.person_id) ?? []
-  list.push(handle)
-  handlesByPerson.set(handle.person_id, list)
+// Rebuilt when load_event adds people at runtime.
+let indexed = -1
+let byPerson = new Map<string, SeedHandle[]>()
+const handlesByPerson = {
+  get(personId: string): SeedHandle[] | undefined {
+    if (indexed !== seed.handles.length) {
+      byPerson = new Map()
+      for (const handle of seed.handles) {
+        const list = byPerson.get(handle.person_id) ?? []
+        list.push(handle)
+        byPerson.set(handle.person_id, list)
+      }
+      indexed = seed.handles.length
+    }
+    return byPerson.get(personId)
+  },
 }
 
 const userPersonIds = new Set(seed.users.map((user) => user.person_id))
 
-function toPerson(row: SeedPerson): Person {
+export function toPerson(row: SeedPerson): Person {
   return {
     id: row.id,
     name: row.name,
@@ -86,9 +97,8 @@ function lookupPerson(_ctx: ToolContext, input: LookupPersonInput): { people: Pe
   return { people: people.map(toPerson) }
 }
 
-function connectionsFor(userId: string) {
-  if (userId !== seed.demo_user_id) return []
-  return seed.connections
+export function connectionsFor(userId: string) {
+  return seed.connections.filter((connection) => connection.user_id === userId)
 }
 
 function myNetwork(ctx: ToolContext, input: MyNetworkInput): { people: Person[] } {

@@ -1,11 +1,11 @@
 // Bridges Rohan's seed network + store to Luke's ranking (lib/ranking).
 //
-// Public facts (people, follows, connections) come from fixtures/network.json until Davies's
-// lib/network lands; intro history (open asks, answers, past connections) comes from the live
+// Public facts (people, follows, connections) come from lib/tools/network-data.ts (the seed, or
+// real exports via STANOS_NETWORK) until Davies's lib/network lands; intro history (open asks, answers, past connections) comes from the live
 // store, so availability and yes rates change as the demo runs.
 
 import { createHash } from "node:crypto"
-import seed from "@/fixtures/network.json"
+import { network as seed } from "@/lib/tools/network-data"
 import type { Store } from "@/lib/db/memory"
 import type { IntroWriter, NetworkReader, PathRow, ProposedIntro } from "@/lib/ranking/find-paths.ts"
 import { findPaths } from "@/lib/ranking/find-paths.ts"
@@ -13,7 +13,16 @@ import type { History } from "@/lib/ranking/rank.ts"
 import type { Tie } from "@/lib/ranking/drafts.ts"
 import type { PathIntro, ToolContext } from "@/lib/tools/types"
 
-const follows = (a: string, b: string) => seed.follows.some((f) => f.follower_id === a && f.followed_id === b)
+// A set, since a real export has thousands of follows; rebuilt if the list grows.
+let followSet = new Set<string>()
+let followCount = -1
+const follows = (a: string, b: string) => {
+  if (followCount !== seed.follows.length) {
+    followSet = new Set(seed.follows.map((f) => `${f.follower_id}>${f.followed_id}`))
+    followCount = seed.follows.length
+  }
+  return followSet.has(`${a}>${b}`)
+}
 
 export class SeedNetwork implements NetworkReader {
   constructor(private store: Store) {}

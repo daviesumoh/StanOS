@@ -23,7 +23,11 @@ const URL: Record<string, (h: string) => string> = {
   bluesky: (h) => `https://bsky.app/profile/${h}`, threads: (h) => `https://threads.net/@${h}`,
 }
 
-export function toNetwork(merged: Merged[], user: { id: string; name?: string; phone?: string | null }, now = new Date()): NetworkJson {
+export function toNetwork(
+  merged: Merged[],
+  user: { id: string; name?: string; phone?: string | null; handles?: { platform: string; handle: string }[] },
+  now = new Date(),
+): NetworkJson {
   const at = now.toISOString()
   const selfPerson = personId(`user:${user.id}`)
   const net: NetworkJson = {
@@ -33,6 +37,8 @@ export function toNetwork(merged: Merged[], user: { id: string; name?: string; p
     users: [{ id: user.id, person_id: selfPerson, phone: user.phone ?? null, name: user.name }],
     connections: [],
   }
+  // The user's own handles, so a friend's export that follows them links to this person.
+  for (const h of user.handles ?? []) net.handles.push({ platform: h.platform, handle: h.handle, person_id: selfPerson, url: URL[h.platform]?.(h.handle) ?? null })
   for (const m of merged) {
     const id = personId(m.key)
     net.people.push({ id, name: m.name, bio: null, city: null, followers: null, org: m.org, role: m.role, refreshed_at: at })

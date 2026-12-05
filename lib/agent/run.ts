@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs"
 import path from "node:path"
-import { callStub } from "@/lib/tools/stubs"
-import { findPathsTool } from "@/lib/tools/network"
+import { runTool, type LiveEventOutput } from "@/lib/tools/live"
 import type { Store } from "@/lib/db/memory"
 import { saveProposed } from "@/lib/intros/flow"
 import { TOOL_NAMES, type ToolInput, type ToolName, type ToolOutput } from "@/lib/tools/types"
@@ -73,21 +72,24 @@ export async function runAgent(input: {
         input: toolInput,
       })
       const ctx = { userId: input.userId, now: input.now }
-      const output = (name === "find_paths"
-        ? await findPathsTool(input.store, ctx, (toolInput as ToolInput["find_paths"]).target_ids)
-        : callStub(name, ctx, toolInput)) as ToolOutput[typeof name]
+      const output = (await runTool(input.store, ctx, name, toolInput)) as ToolOutput[typeof name]
       if (name === "find_paths") {
         const paths = output as ToolOutput["find_paths"]
         introId = saveProposed(input.store, input.userId, requestId, paths.intros)?.id ?? introId
       }
       if (name === "load_event") {
-        const event = output as ToolOutput["load_event"]
+        const event = output as ToolOutput["load_event"] & Partial<LiveEventOutput>
         deferred = true
+        // The live tool ranks paths to the guests; save them so a YES to the summary works.
+        const top = event.intros?.length ? saveProposed(input.store, input.userId, requestId, event.intros) : null
         input.store.enqueueJob({
           kind: "slow_tool",
           userId: input.userId,
           runAt: new Date().toISOString(),
-          payload: { summary: `${event.title} has ${event.attendee_ids.length} people on the list.` },
+          payload: {
+            summary: event.summary ?? `${event.title} has ${event.attendee_ids.length} people on the list.`,
+            intro_id: top?.id ?? null,
+          },
         })
       }
       return output

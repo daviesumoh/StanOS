@@ -40,6 +40,22 @@ npm run ingest -- ~/Downloads/instagram.zip ~/Downloads/Connections.csv contacts
 
 It detects each export, merges people across sources (`merge.ts`), prints your strongest ties, and writes `data/network.json` in the seed's shape. `data/` is gitignored, and unzipped copies are deleted after parsing.
 
+## Running the agent on real data
+
+The tools read `lib/tools/network-data.ts`: the seed by default, or real files when `STANOS_NETWORK` is set.
+
+```
+npm run ingest -- instagram.zip Connections.csv contacts.vcf --name "Luke" \
+  --phone +14165550001 --handle instagram:luke.b --out data/luke.json
+npm run ingest -- ... --name "Rohan" --phone +14165550002 --handle instagram:rohan.g --out data/rohan.json
+STANOS_NETWORK=data/luke.json,data/rohan.json STANOS_SEARCH=hybrid npm run dev
+```
+
+- **Merging:** people in different files are the same person when they share a handle on a platform or a phone number. `--phone` and `--handle` identify you, so a friend whose export follows you, or has your number, links to you.
+- **Follows:** every user's connections become follows. So Rohan's export says who Rohan follows, and when Luke asks for one of them, Rohan is the path. This is the no-scraping friend → target graph.
+- **search_people:** `STANOS_SEARCH=hybrid` uses the embedding search (`lib/embed`). The first query loads the local model (about 1.6 s), later ones take milliseconds. Without the model it falls back to keyword search.
+- **load_event:** reads the public event page, matches hosts and featured guests to the network by handle, adds the rest as people, ranks paths, and texts back a summary: "Glam Night: I can see 3 of 40 people going. You already know Priya. … Ask Priya to introduce you to @glambyjess? YES or NO." A YES goes to the usual draft review. `STANOS_EVENTS=stub` keeps the fake tool.
+
 ## How the pieces fit
 
 ```mermaid
