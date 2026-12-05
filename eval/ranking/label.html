@@ -34,20 +34,27 @@ input[type=file]{display:none}
   <h1>Who would you ask?</h1>
   <p>For each target, mark every friend: would you <b>ask</b> them to introduce you, <b>maybe</b>, or <b>no</b>? Go on what you know about these people, not on follower counts. Scores are hidden on purpose.</p>
   <div class="bar">
+    <input id="who" type="text" placeholder="Your name" aria-label="Your name" autocomplete="off" style="font:inherit;font-size:16px;min-height:40px;border:1px solid var(--line);border-radius:10px;padding:0 10px;background:var(--bg);color:var(--ink);width:10em">
     <label class="file">Load candidates.json<input type="file" id="file" accept=".json,application/json"></label>
     <button class="primary" id="save" disabled>Download labels.json</button>
     <span class="prog" id="prog"></span>
   </div>
-  <div id="list"><p>Run <code>build-candidates.ts</code>, then load its output here. Progress is kept in this browser.</p></div>
+  <div id="resume" hidden style="border:1px solid var(--line);border-radius:12px;padding:12px;margin:8px 0">
+    <p id="resume-text" style="margin:0 0 8px"></p>
+    <button id="resume-yes">Resume</button> <button id="resume-no">Start fresh</button>
+  </div>
+  <div id="list"><p>Enter your name, then load the output of <code>build-candidates.ts</code>. Progress is saved in this browser per file and per name. Download unlocks when every friend is labelled.</p></div>
 </main>
+<script src="label-logic.js"></script>
 <script>
 {
-  const KEY = 'stanos-labels-v1';
+  const L = globalThis.LabelLogic;
   let data = null;
   let labels = {};
-  try { labels = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { labels = {}; }
+  let storeKey = null;
+  const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const key = (t, f) => t + '|' + f;
+  const key = L.key;
   // Stable shuffle per target so the order never hints at the score.
   const shuffle = (arr, seedStr) => {
     let s = [...seedStr].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 2147483647, 7) || 7;
@@ -55,50 +62,63 @@ input[type=file]{display:none}
     for (let i = a.length - 1; i > 0; i--) { s = (s * 16807) % 2147483647; const j = s % (i + 1); [a[i], a[j]] = [a[j], a[i]]; }
     return a;
   };
+  const load = (k) => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch { return null; } };
+  const persist = () => { try { localStorage.setItem(storeKey, JSON.stringify(labels)); } catch {} };
 
   function render() {
     if (!data) return;
-    const list = document.getElementById('list');
-    list.innerHTML = data.targets.map((t) => `
+    $('list').innerHTML = data.targets.map((t) => `
       <section class="t"><h2>${esc(t.target_name)}</h2><p>${esc(t.target_id)} · ${t.candidates.length} friends</p>
       ${shuffle(t.candidates, t.target_id).map((c) => `
         <div class="row"><div class="who"><b>${esc(c.friend_name)}</b><span>${esc(c.friend_id)}</span></div>
         <div class="seg" data-k="${esc(key(t.target_id, c.friend_id))}">
-          ${['ask', 'maybe', 'no'].map((l) => `<button data-l="${l}" class="${labels[key(t.target_id, c.friend_id)] === l ? 'on' : ''}">${l}</button>`).join('')}
+          ${L.LABELS.map((l) => `<button data-l="${l}" class="${labels[key(t.target_id, c.friend_id)] === l ? 'on' : ''}">${l}</button>`).join('')}
         </div></div>`).join('')}
       </section>`).join('');
     progress();
   }
 
   function progress() {
-    const total = data.targets.reduce((s, t) => s + t.candidates.length, 0);
-    const done = data.targets.reduce((s, t) => s + t.candidates.filter((c) => labels[key(t.target_id, c.friend_id)]).length, 0);
-    document.getElementById('prog').textContent = `${done} of ${total} labelled`;
-    document.getElementById('save').disabled = done === 0;
+    const c = L.counts(data, labels);
+    $('prog').textContent = `${c.done} of ${c.total} labelled` + (c.done < c.total ? ' (download unlocks at all)' : '');
+    $('save').disabled = !L.isComplete(data, labels);
   }
 
-  document.getElementById('file').addEventListener('change', async (e) => {
-    const f = e.target.files[0];
-    if (!f) return;
-    try { data = JSON.parse(await f.text()); render(); }
-    catch (err) { document.getElementById('list').innerHTML = `<p>Couldn't read that file: ${esc(err.message)}</p>`; }
-  });
+  // Load a file only with a name, and ask before reusing earlier progress for it.
+  async function start(file) {
+    const name = $('who').value.trim();
+    if (!name) { $('list').innerHTML = '<p>Enter your name first, then load the file.</p>'; return; }
+    try { data = JSON.parse(await file.text()); } catch (err) { $('list').innerHTML = `<p>Couldn't read that file: ${esc(err.message)}</p>`; return; }
+    if (!data || !Array.isArray(data.targets)) { $('list').innerHTML = '<p>That is not a candidates file.</p>'; data = null; return; }
+    storeKey = L.storageKey(L.datasetKey(data), name);
+    const saved = load(storeKey);
+    const n = saved ? L.counts(data, saved).done : 0;
+    labels = {};
+    if (n > 0) {
+      $('resume-text').textContent = `You (${name}) already labelled ${n} friends in this file on this browser.`;
+      $('resume').hidden = false;
+      $('resume-yes').onclick = () => { labels = saved; $('resume').hidden = true; render(); };
+      $('resume-no').onclick = () => { labels = {}; persist(); $('resume').hidden = true; render(); };
+      $('list').innerHTML = '';
+      return;
+    }
+    render();
+  }
 
-  document.getElementById('list').addEventListener('click', (e) => {
+  $('file').addEventListener('change', (e) => { const f = e.target.files[0]; if (f) start(f); e.target.value = ''; });
+
+  $('list').addEventListener('click', (e) => {
     const b = e.target.closest('button[data-l]');
-    if (!b) return;
-    const k = b.parentElement.dataset.k;
-    labels[k] = b.dataset.l;
-    try { localStorage.setItem(KEY, JSON.stringify(labels)); } catch {}
+    if (!b || !data) return;
+    labels[b.parentElement.dataset.k] = b.dataset.l;
+    persist();
     for (const x of b.parentElement.children) x.classList.toggle('on', x === b);
     progress();
   });
 
-  document.getElementById('save').addEventListener('click', () => {
-    const out = { labelled_at: new Date().toISOString(), targets: data.targets.map((t) => ({
-      target_id: t.target_id, target_name: t.target_name,
-      candidates: t.candidates.filter((c) => labels[key(t.target_id, c.friend_id)]).map((c) => ({ ...c, label: labels[key(t.target_id, c.friend_id)] })),
-    })) };
+  $('save').addEventListener('click', () => {
+    let out;
+    try { out = L.buildOutput(data, labels, $('who').value); } catch (err) { $('prog').textContent = err.message; return; }
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' }));
     a.download = 'labels.json';
