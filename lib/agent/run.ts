@@ -23,7 +23,9 @@ export const SYSTEM_PROMPT = `${INSTRUCTIONS}
  * What the requester may know about an intro's progress. Anything past the friend's YES is the
  * friend's to share, so the model never sees (and can't repeat) the target's stage.
  */
-export function requesterView(status: string): string {
+export function requesterView(status: string, friendId: string | null = "friend"): string {
+  // A direct ask (no friend) is the requester's own leg, so they can see it as it is.
+  if (!friendId) return status
   return ["asking_target", "waiting_target"].includes(status) ? "friend_said_yes" : status
 }
 
@@ -52,7 +54,7 @@ export async function runAgent(input: {
   const system = [
     SYSTEM_PROMPT,
     `Open requests: ${JSON.stringify(openRequests.map((request) => ({ id: request.id, text: request.text })))}`,
-    `Open intros: ${JSON.stringify(openIntros.map((intro) => ({ id: intro.id, status: requesterView(intro.status), reason: intro.reason })))}`,
+    `Open intros: ${JSON.stringify(openIntros.map((intro) => ({ id: intro.id, status: requesterView(intro.status, intro.friend_id), reason: intro.reason })))}`,
   ].join("\n")
 
   const model = input.model ?? scriptedModel

@@ -1,5 +1,5 @@
 const YES = new Set(["yes", "y", "yeah", "yep", "yup", "sure", "👍", "yes please", "sure thing", "happy to", "of course", "for sure"])
-const NO = new Set(["no", "n", "nah", "nope", "pass", "no thanks", "no thank you", "not interested", "not now", "i'll pass", "ill pass", "no thx"])
+const NO = new Set(["no", "n", "nah", "nope", "pass", "no thanks", "no thank you", "not interested", "i'll pass", "ill pass", "no thx"])
 
 export function shortReply(text: string): "yes" | "no" | null {
   // People punctuate: "sure!", "yes.", "YES!!" are still a yes.

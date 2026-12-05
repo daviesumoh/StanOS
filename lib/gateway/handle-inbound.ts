@@ -7,6 +7,7 @@ import type { Store, UserRow } from "@/lib/db/memory"
 import { runDue } from "@/lib/jobs/runner"
 import { routeRelay, routeReview, routeShortReply } from "@/lib/gateway/route-reply"
 import { openAskFor } from "@/lib/intros/flow"
+import { pendingRelays, relayReminder } from "@/lib/gateway/route-reply"
 import type { InboundMessage } from "@/lib/linq/parse"
 import { createLinqGroup, sendLinqMessage, type SentMessage } from "@/lib/linq/send"
 
@@ -102,13 +103,13 @@ async function decideReply(input: {
     if (routed) return { text: routed.reply, introId: routed.introId }
   }
 
-  // Someone answering an ask (a friend or a target) is never sent into sign-up.
-  const pending = openAskFor(input.store, input.user.person_id)
-  if (pending) return { text: "Just reply YES or NO.", introId: null }
-
   const handles = input.store.listHandles(input.user.person_id)
   const ready = handles.some((handle) => handle.platform === "instagram") && handles.some((handle) => handle.platform === "x")
   if (!ready) {
+    // Someone answering an ask, or deciding on a relay, is never sent into sign-up.
+    if (openAskFor(input.store, input.user.person_id)) return { text: "Just reply YES or NO.", introId: null }
+    const relay = pendingRelays(input.store, input.user.person_id)[0]
+    if (relay) return { text: relayReminder(input.store, relay), introId: null }
     const parsed = parseHandles(input.text)
     if (!parsed) {
       return { text: "Text me your Instagram and X handles, like @name and @name.", introId: null }

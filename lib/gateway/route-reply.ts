@@ -3,6 +3,7 @@ import type { IntroRow, Store, UserRow } from "@/lib/db/memory"
 import { targetAskText } from "@/lib/intros/wording"
 import { isCancel, isSend, reviseDraft, type Reviser } from "@/lib/intros/revise"
 import { isNewAsk } from "@/lib/agent/goal"
+import { shortReply } from "@/lib/approval"
 import { parseRules } from "@/lib/ranking/parse-request.ts"
 import { askDraft, offerNext, openAskFor, openIntro, relayToFriend, sendAsk, tellRequester, tellUser, type Messenger } from "@/lib/intros/flow"
 
@@ -167,11 +168,27 @@ export async function routeReview(input: {
   return { reply: reviewPrompt(intro, revised), introId: intro.id }
 }
 
-const TELL = /^(tell|tell (him|her|them|\w+)|let (him|her|them|\w+) know|yes,? tell (him|her|them|\w+)|ok tell (him|her|them|\w+)|you can tell (him|her|them|\w+))[.!]?$/i
+/** Intros waiting on this friend's choice about telling the requester. */
+export function pendingRelays(store: Store, friendPersonId: string): IntroRow[] {
+  return store.listIntros().filter((i) => i.friend_id === friendPersonId && i.relay === "pending")
+}
+
+function requesterFirstName(store: Store, intro: IntroRow): string {
+  return (store.findUserById(intro.user_id)?.name ?? "them").split(" ")[0]
+}
+
+export function relayReminder(store: Store, intro: IntroRow): string {
+  const a = requesterFirstName(store, intro)
+  return `Reply TELL to let ${a} know the intro won't happen, or NO and I won't say anything.`
+}
+
+// Explicit forms only, aimed at the requester: never "let me know" or "tell me".
+const TELL = /^(?:(?:yes|ok|okay),?\s+|you can\s+|please\s+)?(?:tell(?:\s+(?!me\b|us\b)([a-z][\w'-]*))?|let\s+(?!me\b|us\b)([a-z][\w'-]*)\s+know)[.!]?$/i
+const KEEP = /^(?:don'?t|do not|no,? don'?t)\s+tell\b|^keep it quiet|^say nothing/i
 
 /**
- * The friend's TELL after the target declined or went quiet. Returns null unless this person
- * has an intro waiting on that choice.
+ * The friend's choice after the target declined or went quiet. Returns null unless this person
+ * has a relay pending, or when their reply is meant for something else.
  */
 export async function routeRelay(input: {
   store: Store
@@ -179,10 +196,28 @@ export async function routeRelay(input: {
   text: string
   messenger: Messenger
 }): Promise<{ reply: string; introId: string | null } | null> {
-  if (!TELL.test(input.text.trim())) return null
-  const intro = input.store.listIntros().find((i) => i.friend_id === input.user.person_id && i.relay === "pending")
-  if (!intro) return null
-  return { reply: await tellRequester(input.store, intro, input.messenger), introId: null }
+  const { store, user, messenger } = input
+  const pending = pendingRelays(store, user.person_id)
+  if (!pending.length) return null
+  const text = input.text.trim()
+  const tell = text.match(TELL)
+  const who = (tell?.[1] ?? tell?.[2])?.toLowerCase()
+  const isTell = Boolean(tell)
+  const answer = shortReply(text)
+  // With an open ask too, a bare yes/no answers that ask; only an explicit TELL is for the relay.
+  const askOpen = Boolean(openAskFor(store, user.person_id))
+
+  if (KEEP.test(text) || (!askOpen && answer === "no")) {
+    for (const intro of pending) store.updateIntro(intro.id, { relay: "kept" })
+    return { reply: "Okay, I won't say anything.", introId: null }
+  }
+  if (!isTell && !(answer === "yes" && !askOpen)) return null
+
+  // Which intro? A named requester picks it; otherwise there must be exactly one.
+  const byName = who && !["him", "her", "them"].includes(who) ? pending.filter((i) => requesterFirstName(store, i).toLowerCase() === who) : pending
+  if (byName.length === 1) return { reply: await tellRequester(store, byName[0], messenger), introId: null }
+  const names = [...new Set(pending.map((i) => requesterFirstName(store, i)))]
+  return { reply: `Who should I tell? Reply ${names.map((n) => `TELL ${n.toUpperCase()}`).join(" or ")}.`, introId: null }
 }
 
 /** The user's intro in review: the one their most recent review prompt was about. */
