@@ -1,6 +1,6 @@
 // Writes data/demo-team.json: a small real network for a live iMessage demo with the team.
 //
-//   npm run demo:team -- --luke +14165550001 --rohan +14165550002 --davies +14165550003 \
+//   npm run demo:team -- --luke +14165550001 --rohan +14165550002 --davies you@icloud.com \
 //     [--luke-ig luke.b] [--rohan-ig rohan.g] [--davies-ig davies.u]
 //
 // Then run the app with
@@ -20,8 +20,10 @@ const team = [
   { key: "rohan", name: "Rohan Gottipati", city: "Toronto", bio: "Builds StanOS. Messaging and agents." },
   { key: "davies", name: "Davies Umoh", city: "Toronto", bio: "Builds StanOS. Data and Postgres." },
 ].map((m) => {
-  const phone = e164(flag(m.key) ?? "")
-  if (!phone) { console.error(`missing or bad --${m.key} <phone>`); process.exit(1) }
+  // An iMessage handle: a phone number, or the Apple ID email someone's iMessage sends from.
+  const raw = (flag(m.key) ?? "").trim()
+  const phone = raw.includes("@") ? raw.toLowerCase() : e164(raw)
+  if (!phone) { console.error(`missing or bad --${m.key} <phone or iMessage email>`); process.exit(1) }
   return { ...m, phone, ig: (flag(`${m.key}-ig`) ?? `${m.key}.stanos`).replace(/^@/, "").toLowerCase(), user: personId(`demo-user:${m.key}`), person: personId(`demo-person:${m.key}`) }
 })
 const [luke, rohan, davies] = team
