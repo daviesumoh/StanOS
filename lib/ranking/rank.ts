@@ -14,6 +14,12 @@ export interface UserFriendSignals {
   dm_count: number;
   last_dm_at: string | null;
   friend_is_user: boolean;
+  /** Real-world ties from imports (optional: the seed and older rows don't have them). */
+  met_count?: number; // past calendar meetings with them, small ones only
+  last_met_at?: string | null;
+  email_count?: number; // emails both ways (only people the user has written to)
+  last_email_at?: string | null;
+  in_contacts?: boolean; // saved in the user's phone contacts
 }
 
 /** friend → target, from `follows` and past `intros`. */
@@ -71,12 +77,29 @@ export interface ScoredPath {
 const DAY = 86_400_000;
 export const DM_WINDOW_DAYS = 90;
 export const COOLDOWN_DAYS = 14;
+export const MET_WINDOW_DAYS = 180;
+export const EMAIL_WINDOW_DAYS = 90;
 
-/** user → friend: the strongest signal, +1 if the friend is a StanOS user. */
+const within = (at: string | null | undefined, days: number, now: Date) =>
+  Boolean(at) && now.getTime() - Date.parse(at!) <= days * DAY;
+
+/** Which recent one-to-one contact makes the user → friend tie strong, if any. */
+function recentContact(s: UserFriendSignals, now: Date): 'dm' | 'met' | 'email' | null {
+  if (s.dm_count > 0 && within(s.last_dm_at, DM_WINDOW_DAYS, now)) return 'dm';
+  if ((s.met_count ?? 0) > 0 && within(s.last_met_at, MET_WINDOW_DAYS, now)) return 'met';
+  if ((s.email_count ?? 0) > 0 && within(s.last_email_at, EMAIL_WINDOW_DAYS, now)) return 'email';
+  return null;
+}
+
+/**
+ * user → friend: the strongest signal, +1 if the friend is a StanOS user. A recent DM, a
+ * meeting in the last 180 days, or a recent email thread all count as talking one-to-one (3).
+ * Saved in the user's contacts counts like a mutual follow (2).
+ */
 export function userFriendTie(s: UserFriendSignals, now: Date): number {
   let p = 0;
-  if (s.dm_count > 0 && s.last_dm_at && now.getTime() - Date.parse(s.last_dm_at) <= DM_WINDOW_DAYS * DAY) p = 3;
-  else if (s.i_follow && s.follows_me) p = 2;
+  if (recentContact(s, now)) p = 3;
+  else if ((s.i_follow && s.follows_me) || s.in_contacts) p = 2;
   else if (s.i_follow || s.follows_me) p = 1;
   if (s.friend_is_user) p += 1;
   return p;
@@ -102,7 +125,7 @@ export function yesRate(h: History): number {
   return (h.yes_count + 1) / (h.answered_count + 2);
 }
 
-function whenDmed(last: string, now: Date): string {
+function whenLast(last: string, now: Date): string {
   const days = Math.floor((now.getTime() - Date.parse(last)) / DAY);
   if (days <= 1) return 'yesterday';
   if (days < 7) return 'this week';
@@ -119,10 +142,12 @@ function friendTargetClause(s: FriendTargetSignals, f: string, t: string): strin
 }
 
 function userFriendClause(s: UserFriendSignals, f: string, now: Date): string | null {
-  if (s.dm_count > 0 && s.last_dm_at && now.getTime() - Date.parse(s.last_dm_at) <= DM_WINDOW_DAYS * DAY) {
-    return `you DMed ${f} ${whenDmed(s.last_dm_at, now)}`;
-  }
+  const recent = recentContact(s, now);
+  if (recent === 'dm') return `you DMed ${f} ${whenLast(s.last_dm_at!, now)}`;
+  if (recent === 'met') return `you met ${f} ${whenLast(s.last_met_at!, now)}`;
+  if (recent === 'email') return `you emailed ${f} ${whenLast(s.last_email_at!, now)}`;
   if (s.i_follow && s.follows_me) return `you and ${f} follow each other`;
+  if (s.in_contacts) return `${f} is in your contacts`;
   if (s.follows_me) return `${f} follows you`;
   if (s.i_follow) return `you follow ${f}`;
   return null;
@@ -161,14 +186,17 @@ export function score(c: Candidate, now: Date = new Date()): ScoredPath {
 /**
  * Score and order candidates. Paths with no tie on either side are dropped. A person with an
  * open ask scores 0 and sorts last: the doc says their new ask waits, not that the path goes.
- * Ties break on the more recent DM, then the friend's yes count.
+ * Ties break on the more recent one-to-one contact (DM, meeting or email), then the friend's yes count.
  */
 export function rankPaths(candidates: Candidate[], now: Date = new Date()): ScoredPath[] {
   const scored = candidates
     .map((c) => ({ c, p: score(c, now) }))
     .filter(({ p }) => p.breakdown.user_friend > 0 && p.breakdown.friend_target > 0);
-  const lastDm = (c: Candidate) =>
-    c.kind === 'friend' && c.user_friend.last_dm_at ? Date.parse(c.user_friend.last_dm_at) : 0;
+  const lastDm = (c: Candidate) => {
+    if (c.kind !== 'friend') return 0;
+    const u = c.user_friend;
+    return Math.max(...[u.last_dm_at, u.last_met_at, u.last_email_at].map((t) => (t ? Date.parse(t) : 0)));
+  };
   scored.sort(
     (a, b) =>
       b.p.score - a.p.score ||

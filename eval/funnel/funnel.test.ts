@@ -39,7 +39,8 @@ async function db() {
     );
   }
   await d.query(`insert into intros (id, request_id, user_id, friend_id, target_id, status, created_at) values ('old','r1','u1','priya','jess','connected','2026-11-01T00:00:00Z')`);
-  await d.exec(`insert into chats values ('c1','group',null,'i1','${at(6)}'), ('c2','group',null,'i2','${at(30)}');`);
+  await d.exec(`insert into chats values ('c1','group',null,'${at(6)}'), ('c2','group',null,'${at(30)}');`);
+  await d.exec(`update intros set chat_id = 'c1' where id = 'i1'; update intros set chat_id = 'c2' where id = 'i2';`);
   return d;
 }
 
