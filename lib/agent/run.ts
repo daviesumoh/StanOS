@@ -1,0 +1,100 @@
+import { readFileSync } from "node:fs"
+import path from "node:path"
+import { callStub } from "@/lib/tools/stubs"
+import { findPathsTool } from "@/lib/tools/network"
+import type { Store } from "@/lib/db/memory"
+import { saveProposed } from "@/lib/intros/flow"
+import { TOOL_NAMES, type ToolInput, type ToolName, type ToolOutput } from "@/lib/tools/types"
+import { scriptedModel } from "@/lib/agent/scripted"
+
+export type ThreadMessage = {
+  role: "user" | "assistant"
+  content: string
+}
+
+/** Luke's agent instructions (issue #3 task 5), plus how this server's loop works. */
+const INSTRUCTIONS = readFileSync(path.join(process.cwd(), "lib/ranking/agent-instructions.md"), "utf8")
+export const SYSTEM_PROMPT = `${INSTRUCTIONS}
+## This server
+- Call search_people or lookup_person, then find_paths. Reply with the top path only: the reason from find_paths verbatim, then "Ask {friend} to introduce you to {target}? YES or NO."
+- Do not call send_ask or open_intro: the gateway sends asks after it records a YES.`
+
+/**
+ * What the requester may know about an intro's progress. Anything past the friend's YES is the
+ * friend's to share, so the model never sees (and can't repeat) the target's stage.
+ */
+export function requesterView(status: string, friendId: string | null = "friend"): string {
+  // A direct ask (no friend) is the requester's own leg, so they can see it as it is.
+  if (!friendId) return status
+  return ["asking_target", "waiting_target"].includes(status) ? "friend_said_yes" : status
+}
+
+export type AgentModel = (input: {
+  system: string
+  messages: ThreadMessage[]
+  /** The open request's parsed goal, merged across the user's texts. */
+  goal?: unknown
+  callTool: <K extends ToolName>(name: K, input: ToolInput[K]) => Promise<ToolOutput[K]>
+}) => Promise<string>
+
+export async function runAgent(input: {
+  store: Store
+  userId: string
+  chatId: string
+  model?: AgentModel
+  now?: Date
+}): Promise<{ reply: string; introId: string | null }> {
+  const messages = input.store.listMessages(input.chatId, 20).map((message) => ({
+    role: message.direction === "in" ? ("user" as const) : ("assistant" as const),
+    content: message.body,
+  }))
+  const openRequests = input.store.listOpenRequests(input.userId)
+  const openIntros = input.store.listOpenIntros(input.userId)
+  const requestId = openRequests[0]?.id ?? null
+  const system = [
+    SYSTEM_PROMPT,
+    `Open requests: ${JSON.stringify(openRequests.map((request) => ({ id: request.id, text: request.text })))}`,
+    `Open intros: ${JSON.stringify(openIntros.map((intro) => ({ id: intro.id, status: requesterView(intro.status, intro.friend_id), reason: intro.reason })))}`,
+  ].join("\n")
+
+  const model = input.model ?? scriptedModel
+  let introId: string | null = null
+  let deferred = false
+  const text = await model({
+    system,
+    messages,
+    goal: openRequests[0]?.goal ?? undefined,
+    async callTool(name, toolInput) {
+      if (!TOOL_NAMES.includes(name)) throw new Error(`unknown tool ${name}`)
+      input.store.insertToolCall({
+        userId: input.userId,
+        requestId,
+        tool: name,
+        input: toolInput,
+      })
+      const ctx = { userId: input.userId, now: input.now }
+      const output = (name === "find_paths"
+        ? await findPathsTool(input.store, ctx, (toolInput as ToolInput["find_paths"]).target_ids)
+        : callStub(name, ctx, toolInput)) as ToolOutput[typeof name]
+      if (name === "find_paths") {
+        const paths = output as ToolOutput["find_paths"]
+        introId = saveProposed(input.store, input.userId, requestId, paths.intros)?.id ?? introId
+      }
+      if (name === "load_event") {
+        const event = output as ToolOutput["load_event"]
+        deferred = true
+        input.store.enqueueJob({
+          kind: "slow_tool",
+          userId: input.userId,
+          runAt: new Date().toISOString(),
+          payload: { summary: `${event.title} has ${event.attendee_ids.length} people on the list.` },
+        })
+      }
+      return output
+    },
+  })
+  if (deferred) return { reply: "On it.", introId }
+  const reply = text.trim()
+  if (!reply) throw new Error("agent returned an empty reply")
+  return { reply, introId }
+}

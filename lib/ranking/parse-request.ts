@@ -36,7 +36,7 @@ export interface Goal {
   needs_clarification?: string;
 }
 
-const CITIES = ['toronto', 'montreal', 'vancouver', 'calgary', 'ottawa', 'new york', 'nyc', 'los angeles', 'la', 'london', 'chicago', 'miami', 'austin', 'san francisco', 'sf'];
+const CITIES = ['toronto', 'montreal', 'vancouver', 'calgary', 'ottawa', 'new york', 'nyc', 'los angeles', 'la', 'london', 'chicago', 'miami', 'austin', 'san francisco', 'sf', 'seattle', 'boston', 'atlanta', 'denver', 'portland', 'washington'];
 const CITY_NAME: Record<string, string> = { nyc: 'New York', la: 'Los Angeles', sf: 'San Francisco' };
 const NICHES: Record<string, string[]> = {
   makeup: ['makeup', 'mua', 'glam'],

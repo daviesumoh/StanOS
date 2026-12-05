@@ -1,0 +1,129 @@
+/** Tool contract for issue #2 task 2. No tool takes a user id; the server adds the sender. */
+
+export type Platform = "instagram" | "x" | "linkedin" | "tiktok"
+
+export type Person = {
+  id: string
+  name: string | null
+  bio: string | null
+  city: string | null
+  followers: number | null
+  org: string | null
+  role: string | null
+  handles: Array<{ platform: Platform; handle: string }>
+  is_user: boolean
+}
+
+export type ToolContext = {
+  userId: string
+  /** Clock for time-dependent tools (DM recency, cooldowns). Defaults to now. */
+  now?: Date
+}
+
+export type SearchPeopleInput = {
+  query: string
+  filters?: {
+    city?: string
+    followers_min?: number
+    followers_max?: number
+    posted_within_days?: number
+    platform?: Platform
+  }
+}
+
+export type LookupPersonInput = {
+  name?: string
+  handle?: string
+  org?: string
+  role?: string
+}
+
+export type MyNetworkInput = {
+  filter?: { city?: string; platform?: Platform }
+}
+
+export type FindPathsInput = {
+  target_ids: string[]
+}
+
+export type PathIntro = {
+  intro_id: string
+  friend_id: string | null
+  target_id: string
+  score: number
+  reason: string
+}
+
+export type LoadEventInput = {
+  url?: string
+  images?: string[]
+}
+
+export type ReadLoggedInPageInput = {
+  site: string
+  playbook: "get_mutuals_linkedin" | "read_guest_list" | "followed_by"
+}
+
+export type Offering = {
+  id: string
+  title: string
+  type: string
+  price_cents: number
+  url: string
+}
+
+export type SendAskInput = {
+  intro_id: string
+  to: "friend" | "target"
+  draft: string
+}
+
+export type OpenIntroInput = {
+  intro_id: string
+}
+
+export type RecordOutcomeInput = {
+  intro_id: string
+  outcome: "connected" | "declined"
+}
+
+export type ToolInput = {
+  search_people: SearchPeopleInput
+  lookup_person: LookupPersonInput
+  my_network: MyNetworkInput
+  find_paths: FindPathsInput
+  load_event: LoadEventInput
+  read_logged_in_page: ReadLoggedInPageInput
+  get_offerings: Record<string, never>
+  send_ask: SendAskInput
+  open_intro: OpenIntroInput
+  record_outcome: RecordOutcomeInput
+}
+
+export type ToolOutput = {
+  search_people: { people: Person[] }
+  lookup_person: { people: Person[] }
+  my_network: { people: Person[] }
+  find_paths: { intros: PathIntro[] }
+  load_event: { event_id: string; title: string; attendee_ids: string[] }
+  read_logged_in_page: { ok: false; reason: "not_connected" }
+  get_offerings: { offerings: Offering[] }
+  send_ask: { channel: "imessage" | "x_dm" | "manual"; sent: boolean }
+  open_intro: { channel: "imessage" | "manual"; chat_id: string | null }
+  record_outcome: { ok: true }
+}
+
+export type ToolName = keyof ToolInput
+
+export const TOOL_NAMES = [
+  "search_people",
+  "lookup_person",
+  "my_network",
+  "find_paths",
+  "load_event",
+  "read_logged_in_page",
+  "get_offerings",
+  "send_ask",
+  "open_intro",
+  "record_outcome",
+] as const satisfies readonly ToolName[]
