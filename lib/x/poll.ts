@@ -8,6 +8,9 @@ import { handleInbound } from "@/lib/gateway/handle-inbound"
 import { createLinqGroup, sendLinqMessage } from "@/lib/linq/send"
 import { XRateLimited, xAccount, xApi, xConnected, xUser } from "./client"
 
+/** What /api/health shows about X polling (no secrets). */
+export const xPollStats = { started: false, polls: 0, lastPollAt: null as string | null, lastOkAt: null as string | null, lastError: null as string | null, handled: 0, lastHandledAt: null as string | null }
+
 type DmEvent = { id: string; event_type: string; text?: string; sender_id?: string; dm_conversation_id?: string; created_at?: string }
 
 const FIELDS = "dm_event.fields=id,text,sender_id,dm_conversation_id,created_at,event_type"
@@ -38,7 +41,7 @@ export async function pollOnce(store: Store, f: typeof fetch = fetch): Promise<n
     await handleInbound({
       store, deliveryId: `x:${e.id}`, send: sendLinqMessage, group: createLinqGroup, now: new Date(),
       message: { eventId: `x:${e.id}`, messageId: `x:${e.id}`, chatId: `x:${convo}`, isGroup: false, from, text: e.text!, sentAt: e.created_at ?? new Date().toISOString() },
-    }).catch((err) => console.warn(`[x] couldn't handle ${e.id}: ${(err as Error).message}`))
+    }).catch((err) => { xPollStats.lastError = `handle ${e.id}: ${(err as Error).message}`.slice(0, 200); console.warn(`[x] couldn't handle ${e.id}: ${(err as Error).message}`) })
     // A new X user gets their display name and @username, so drafts and handles are right.
     if (!known) {
       const u = await xUser(e.sender_id!, f)
@@ -59,11 +62,19 @@ const g = globalThis as unknown as { __stanosXPoll?: ReturnType<typeof setTimeou
 export function startXPolling(store: Store): void {
   if (g.__stanosXPoll) return
   g.__stanosXPoll = true
+  xPollStats.started = true
+  console.log("[x] checking @StanOS DMs")
   const tick = async () => {
     let wait = Math.max(65_000, Number(process.env.X_POLL_MS ?? 70_000))
+    xPollStats.polls++
+    xPollStats.lastPollAt = new Date().toISOString()
     try {
-      await pollOnce(store)
+      const n = await pollOnce(store)
+      xPollStats.lastOkAt = new Date().toISOString()
+      xPollStats.lastError = null
+      if (n) { xPollStats.handled += n; xPollStats.lastHandledAt = xPollStats.lastOkAt; console.log(`[x] handled ${n} DM(s)`) }
     } catch (e) {
+      xPollStats.lastError = (e as Error).message.slice(0, 200)
       if (e instanceof XRateLimited) wait = Math.max(wait, e.until - Date.now() + 2_000)
       else console.warn(`[x] poll failed: ${(e as Error).message}`)
     }
