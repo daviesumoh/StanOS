@@ -1,5 +1,5 @@
 // Runs against a database loaded with supabase/seed.sql (DATABASE_URL). Each test rolls
-// back, except the concurrency test, which needs two real transactions and cleans up.
+// back, except the lock test, which needs two real transactions and cleans up.
 import assert from "node:assert/strict"
 import { after, describe, test } from "node:test"
 import type postgres from "postgres"
@@ -223,21 +223,39 @@ describe("saveImport", () => {
     })
   })
 
-  test("two imports at once that name the same new person agree on one person", async () => {
-    const shared: Contact = { handles: [["instagram", "shared_new_demo"]], i_follow: true, id: "" }
-    const phones = ["+14165550181", "+14165550182"]
+  test("an import waits for another writer creating people, then uses the person it created", async () => {
+    const raced = id(101)
+    const phone = "+14165550181"
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    let locked!: () => void
+    const holding = new Promise<void>((r) => (locked = r))
     try {
-      await Promise.all([
-        saveImport(sql, importFile({ n: 11, phone: phones[0] }, [{ ...shared, id: id(101) }])),
-        saveImport(sql, importFile({ n: 12, phone: phones[1] }, [{ ...shared, id: id(102) }])),
-      ])
+      // Another save holds the lock and is about to add @shared_new_demo.
+      const holder = sql.begin(async (tx) => {
+        await tx`select pg_advisory_xact_lock(hashtext('stanos:save_import'))`
+        locked()
+        await gate
+        await tx`insert into people (id, name) values (${raced}, 'Shared')`
+        await tx`insert into handles (platform, handle, person_id) values ('instagram', 'shared_new_demo', ${raced})`
+      })
+      await holding
+      const saving = saveImport(sql, importFile({ n: 11, phone }, [
+        { id: id(102), handles: [["instagram", "shared_new_demo"]], i_follow: true },
+      ]))
+      // Long enough for the save to reach the lock; without it, the save reads before the insert.
+      await new Promise((r) => setTimeout(r, 300))
+      release()
+      await holder
+      const summary = await saving
+      assert.equal(summary.people_created, 1, "only the user's own person is new")
       const rows = await sql<{ person_id: string }[]>`
-        select distinct c.person_id from connections c join users u on u.id = c.user_id where u.phone = any(${phones}::text[])`
-      const [owner] = await sql<{ person_id: string }[]>`select person_id from handles where platform = 'instagram' and handle = 'shared_new_demo'`
-      assert.deepEqual(rows.map((r) => r.person_id), [owner.person_id])
+        select c.person_id from connections c join users u on u.id = c.user_id where u.phone = ${phone}`
+      assert.deepEqual(rows.map((r) => r.person_id), [raced])
     } finally {
-      await sql`delete from users where phone = any(${phones}::text[])`
-      await sql`delete from people where id = any(${[id(101), id(102), id(2011), id(2012)]}::uuid[])`
+      release()
+      await sql`delete from users where phone = ${phone}`
+      await sql`delete from people where id = any(${[raced, id(102), id(2011)]}::uuid[])`
     }
   })
 })
