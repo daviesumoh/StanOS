@@ -26,8 +26,15 @@ Environment:
 
 - A handle is a phone number or the Apple ID email someone's iMessage sends from.
 - `STANOS_DEMO_TEAM` builds the team network in memory (`lib/demo/team.ts`), with no file to deploy.
-- With `STANOS_DEMO_TEAM` set, StanOS only texts those three handles. `STANOS_SEND_ONLY_TO` overrides the list.
+- With `STANOS_DEMO_TEAM` set, StanOS will not text a seed number that never wrote in. Anyone who texts the number is opted in and gets a reply, starting with sign-up. `STANOS_SEND_ONLY_TO` overrides the team list for those cold sends. A group still requires every recipient to be on that list or already opted in.
 - **Saved data:** conversations (`store.json`), the cache (`cache.json`: Apify lists 7 days, Gmail headers 60 days, event pages 1 hour) and runtime network writes (`network-overlay.json`: sign-up scrapes, Google sync, event guests) live in `STANOS_DATA_DIR`, default `./data`. Mount a Railway volume and set `STANOS_DATA_DIR` to it, so a redeploy doesn't lose users or pay Apify again. Without a volume, a redeploy starts fresh.
+
+## Test it locally
+
+1. `npm run dev`
+2. Text the agent without a phone: `npm run text -- +16475550100 hi`
+3. Sign up that same sender: `npm run text -- +16475550100 "@name @name"`
+4. The next text from that sender reaches the agent. A real iMessage can hit this machine instead: leave `npm run dev` running and, in another terminal, `npm run linq:local`. Localhost accepts the forwarded webhook. The production subscription still receives the same event.
 
 ## Run it
 

@@ -3,6 +3,8 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "text": "tsx scripts/text.ts",
+    "linq:local": "linq webhooks listen --forward-to http://127.0.0.1:3000/api/linq/webhook",
     "build": "next build",
     "start": "next start",
     "test": "tsx --test tests/*.test.ts",

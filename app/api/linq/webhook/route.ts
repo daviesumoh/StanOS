@@ -5,27 +5,37 @@ import { parseInbound } from "@/lib/linq/parse"
 import { createLinqGroup, sendLinqMessage } from "@/lib/linq/send"
 import { verifyWebhook, WebhookVerificationError } from "@/lib/linq/verify"
 
+/** `npm run dev` on this machine. A public host still has to present Linq's signature. */
+function isLocalDevRequest(request: Request): boolean {
+  if (process.env.NODE_ENV === "production") return false
+  const host = (request.headers.get("host") ?? "").split(":")[0]
+  return host === "localhost" || host === "127.0.0.1" || host === "[::1]"
+}
+
 export async function POST(request: Request) {
   ensureJobLoop(getStore(), { send: sendLinqMessage, group: createLinqGroup })
   const secret = process.env.LINQ_WEBHOOK_SECRET
-  if (!secret) {
+  const localDev = isLocalDevRequest(request)
+  if (!secret && !localDev) {
     return Response.json({ error: "LINQ_WEBHOOK_SECRET is not set" }, { status: 500 })
   }
 
   const rawBody = await request.text()
-  try {
-    verifyWebhook({
-      rawBody,
-      id: request.headers.get("webhook-id"),
-      timestamp: request.headers.get("webhook-timestamp"),
-      signature: request.headers.get("webhook-signature"),
-      secret,
-    })
-  } catch (error) {
-    if (error instanceof WebhookVerificationError) {
-      return Response.json({ error: error.message }, { status: 401 })
+  if (!localDev) {
+    try {
+      verifyWebhook({
+        rawBody,
+        id: request.headers.get("webhook-id"),
+        timestamp: request.headers.get("webhook-timestamp"),
+        signature: request.headers.get("webhook-signature"),
+        secret: secret ?? "",
+      })
+    } catch (error) {
+      if (error instanceof WebhookVerificationError) {
+        return Response.json({ error: error.message }, { status: 401 })
+      }
+      throw error
     }
-    throw error
   }
 
   let body: unknown
