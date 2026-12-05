@@ -158,3 +158,12 @@ test("bluesky: a last page cut by the limit is incomplete", async () => {
   assert.equal(list.following.length, 1)
   assert.equal(list.complete, false)
 })
+
+test("luma: company pages aren't people's LinkedIn handles (seen on live pages)", () => {
+  const html = `<script id="__NEXT_DATA__" type="application/json">${JSON.stringify({ props: { pageProps: { initialData: { data: {
+    event: { api_id: "evt", name: "Night" },
+    hosts: [{ api_id: "usr-a", name: "Rootly", linkedin_handle: "/company/rootlyhq", twitter_handle: "rootlyhq" }, { api_id: "usr-b", name: "Mike Bird", linkedin_handle: "/in/mikebirdtech" }],
+  } } } } })}</script>`
+  const ev = parseLumaPage(html)!
+  assert.deepEqual(ev.hosts.map((h) => h.handles.map((x) => `${x.platform}:${x.handle}`)), [["x:rootlyhq"], ["linkedin:mikebirdtech"]])
+})

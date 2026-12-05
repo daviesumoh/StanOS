@@ -29,6 +29,8 @@ export function lumaHandles(u: LumaUser): Handle[] {
   const out: Handle[] = []
   const add = (platform: Handle["platform"], raw: string | null | undefined) => {
     if (!raw) return
+    // Organisations list their company page ("/company/x"); that's not a person's profile.
+    if (/(^|\/)company\//i.test(raw)) return
     // Values are bare handles, but sometimes "/in/x" (LinkedIn) or a full URL.
     const fromUrl = /[/.]/.test(raw) ? handleFromUrl(raw.startsWith("/") ? `linkedin.com${raw}` : raw) : null
     const h = fromUrl?.handle ?? handle(raw.replace(/^\/?(in|@)\//, ""))

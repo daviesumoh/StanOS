@@ -38,6 +38,12 @@ describe("load_event on a real page", () => {
     assert.equal(ev.intros[0].target_id, "00000000-0000-4000-8000-000000000064")
   })
 
+  it("doesn't say \"3 of 0\" when the event hides its count (seen on a live page)", async () => {
+    const html = lumaPage([{ name: "Jess Glam", instagram_handle: "glambyjess" }]).replace('"guest_count":40', '"guest_count":0')
+    const ev = await loadEventTool(createMemoryStore(), ctx, "lu.ma/glam", fakeFetch(html))
+    assert.match(ev.summary, /^Glam Night: I can see 2 people going\./)
+  })
+
   it("asks for a screenshot when the page can't be read", async () => {
     const ev = await loadEventTool(createMemoryStore(), ctx, "https://lu.ma/x", async () => ({ ok: false, status: 404, text: async () => "" }))
     assert.equal(ev.attendee_ids.length, 0)
