@@ -1,0 +1,86 @@
+// StanOS cards end to end, with the demo team: Luke's card for Davies is scanned by Alice (second
+// degree), and Luke's plain card by Bob (first degree).
+import assert from "node:assert/strict"
+import { describe, it } from "node:test"
+
+const [LUKE, ROHAN, DAVIES, ALICE, BOB] = ["luke@example.com", "+14165550002", "+14165550003", "+14165550091", "+14165550092"]
+process.env.STANOS_DEMO_TEAM = `luke=${LUKE},rohan=${ROHAN},davies=${DAVIES}`
+delete process.env.STANOS_NETWORK
+delete process.env.STANOS_SEND_ONLY_TO
+delete process.env.LINQ_API_KEY
+
+describe("StanOS cards", () => {
+  it("second degree: Luke's card for Davies → Alice scans → Davies says yes → a group of three", async () => {
+    const { createMemoryStore } = await import("@/lib/db/memory")
+    const { handleInbound } = await import("@/lib/gateway/handle-inbound")
+    const { findCard, smsLink } = await import("@/lib/cards/cards")
+    const store = createMemoryStore()
+    const out: string[] = []
+    const groups: string[][] = []
+    const send = async (to: string, text: string) => { out.push(`${to}: ${text}`); return { messageId: `m${out.length}`, chatId: `c-${to}` } }
+    const group = async (phones: string[], text: string) => { groups.push(phones); out.push(`group: ${text}`); return { messageId: "g", chatId: `g${groups.length}` } }
+    let n = 0
+    const say = async (from: string, text: string) => {
+      const id = `e${++n}`
+      const r = await handleInbound({ store, deliveryId: id, send, group, now: new Date(), message: { eventId: id, messageId: id, chatId: `chat-${from}`, isGroup: false, from, text, sentAt: new Date().toISOString() } })
+      return r.status === "replied" ? r.reply : `(${r.status})`
+    }
+
+    const made = await say(LUKE, "card for @davies.stanos")
+    const code = made.match(/\/c\/([A-Z0-9]{6})/)?.[1]
+    assert.ok(code, made)
+    assert.match(made, /offered a chat with Davies/)
+    const card = findCard(code!)!
+    assert.match(smsLink(card), /^sms:\+12055030476&body=Hi%20StanOS!%20Luke's%20card%3A%20[A-Z0-9]{6}$/)
+
+    assert.equal(await say(ALICE, `Hi StanOS! Luke's card: ${code}`), "Hey! Luke shared their StanOS card with you. What's your first name?")
+    assert.match(await say(ALICE, "I'm Alice"), /^Nice to meet you, Alice\. Luke wants to introduce you to Davies \(.+\)\. Want to chat with Davies\? YES or NO\.$/)
+    const asked = await say(ALICE, "yes")
+    assert.match(asked, /^Asking Davies/)
+    const toDavies = out.find((l) => l.startsWith(`${DAVIES}: `))
+    assert.match(toDavies ?? "", /Luke wants to introduce you to Alice/)
+    await say(DAVIES, "yes")
+    assert.deepEqual(new Set(groups[0]), new Set([ALICE, LUKE, DAVIES]))
+    assert.match(out.find((l) => l.startsWith("group: ")) ?? "", /Alice, meet Davies\. Luke made the intro\./)
+  })
+
+  it("first degree: Luke's plain card → Bob scans → a chat with Luke right away; Bob is in Luke's network", async () => {
+    const { createMemoryStore } = await import("@/lib/db/memory")
+    const { handleInbound } = await import("@/lib/gateway/handle-inbound")
+    const { network } = await import("@/lib/tools/network-data")
+    const store = createMemoryStore()
+    const groups: string[][] = []
+    const send = async (_to: string, _t: string) => ({ messageId: "m", chatId: "c" })
+    const group = async (phones: string[]) => { groups.push(phones); return { messageId: "g", chatId: "g" } }
+    let n = 100
+    const say = async (from: string, text: string) => {
+      const id = `e${++n}`
+      const r = await handleInbound({ store, deliveryId: id, send, group, now: new Date(), message: { eventId: id, messageId: id, chatId: `chat-${from}`, isGroup: false, from, text, sentAt: new Date().toISOString() } })
+      return r.status === "replied" ? r.reply : `(${r.status})`
+    }
+    const code = (await say(LUKE, "my card")).match(/\/c\/([A-Z0-9]{6})/)![1]
+    await say(BOB, `Hi StanOS! Luke's card: ${code}`)
+    assert.match(await say(BOB, "Bob"), /Want me to start a group chat with you and Luke\? YES or NO\./)
+    const done = await say(BOB, "yes")
+    assert.match(done, /You're in a group with Bob, Luke/)
+    assert.deepEqual(new Set(groups[0]), new Set([BOB, LUKE]))
+    const bob = network.users.find((u) => u.phone === BOB)!
+    const luke = network.users.find((u) => u.phone === LUKE)!
+    assert.ok(network.connections.some((c) => c.user_id === luke.id && c.person_id === bob.person_id && (c as { met_count?: number }).met_count === 1))
+    assert.match(await say(BOB, "@bobby @bobby_x"), /On it/) // then normal sign-up continues
+  })
+
+  it("unknown codes and your own card are handled", async () => {
+    const { createMemoryStore } = await import("@/lib/db/memory")
+    const { handleInbound } = await import("@/lib/gateway/handle-inbound")
+    const store = createMemoryStore()
+    const send = async () => ({ messageId: "m", chatId: "c" })
+    const say = async (from: string, text: string, id: string) => {
+      const r = await handleInbound({ store, deliveryId: id, send, group: send as never, now: new Date(), message: { eventId: id, messageId: id, chatId: `chat-${from}`, isGroup: false, from, text, sentAt: new Date().toISOString() } })
+      return r.status === "replied" ? r.reply : ""
+    }
+    assert.match(await say(ALICE, "Hi StanOS! Luke's card: ZZZZZZ", "x1"), /don't recognise that card/)
+    const code = (await say(LUKE, "my card", "x2")).match(/\/c\/([A-Z0-9]{6})/)![1]
+    assert.match(await say(LUKE, `Hi StanOS! Luke's card: ${code}`, "x3"), /your own card/)
+  })
+})
