@@ -4,6 +4,7 @@
 // lib/network later. The method names map to the key queries in docs/2-data-model.md.
 
 import { rankPaths } from './rank.ts';
+import { newLinkCode } from '../stan/stan.ts';
 import type { Candidate, History, ScoredPath, Uuid } from './rank.ts';
 
 /** One row of the "Paths to a target" query. */
@@ -18,6 +19,8 @@ export interface PathRow {
 }
 
 export interface NetworkReader {
+  /** users.id -> the user's own people.id, so they're never their own friend or target. */
+  personOf(user: Uuid): Promise<Uuid | null>;
   /** Make sure the target's following list is in `follows` (Davies's task 5 job). */
   ensureFollowing(target: Uuid): Promise<void>;
   pathsTo(user: Uuid, target: Uuid): Promise<PathRow[]>;
@@ -38,6 +41,8 @@ export interface ProposedIntro {
   score: number;
   reason: string;
   status: 'proposed';
+  /** Tracked-link code for Stan sale attribution (intros.link_code, unique). */
+  link_code: string;
 }
 
 export interface IntroWriter {
@@ -74,16 +79,18 @@ export async function findPaths(
 
   const all: ScoredPath[] = [];
   const without: Uuid[] = [];
+  // input.user_id is users.id; people-side ids (targets, friends) compare against the person id.
+  const self = (await net.personOf(input.user_id)) ?? input.user_id;
 
   for (const target of input.target_ids) {
-    if (target === input.user_id) continue;
+    if (target === self || target === input.user_id) continue;
     await net.ensureFollowing(target);
     const targetName = firstName(await net.name(target));
     const ctx = input.context?.[target];
     const candidates: Candidate[] = [];
 
     for (const row of await net.pathsTo(input.user_id, target)) {
-      if (row.friend_id === target || row.friend_id === input.user_id) continue;
+      if (row.friend_id === target || row.friend_id === self || row.friend_id === input.user_id) continue;
       candidates.push({
         kind: 'friend',
         friend_id: row.friend_id,
@@ -126,6 +133,7 @@ export async function findPaths(
         score: p.score,
         reason: p.reason,
         status: 'proposed' as const,
+        link_code: newLinkCode(),
       })),
     );
   }

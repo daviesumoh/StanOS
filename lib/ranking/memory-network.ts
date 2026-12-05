@@ -30,6 +30,7 @@ export interface Tables {
     request_id?: Uuid;
     score?: number;
     reason?: string;
+    link_code?: string;
   }[];
 }
 
@@ -39,6 +40,8 @@ export class MemoryNetwork implements NetworkReader, IntroWriter {
   constructor(t: Tables) { this.t = t; }
 
   async ensureFollowing(target: Uuid) { this.ensured.push(target); }
+
+  async personOf(user: Uuid) { return this.t.users.find((u) => u.id === user)?.person_id ?? null; }
 
   /** Takes the user's person id or users.id. */
   private userRow(user: Uuid) {
@@ -66,7 +69,11 @@ export class MemoryNetwork implements NetworkReader, IntroWriter {
     return this.t.intros.some((i) => i.friend_id === friend && i.target_id === target && i.status === 'connected');
   }
 
-  /** Availability is about asks to this person, as friend or as target. */
+  /**
+   * Open asks and last-asked count asks to this person as friend or as target (one open ask per
+   * person). Yes rate counts only their answers as a friend: how they respond to being asked to
+   * introduce someone, which is what ranking uses it for.
+   */
   async history(person: Uuid): Promise<History> {
     let open = 0, last: string | null = null, yes = 0, answered = 0;
     for (const i of this.t.intros) {
@@ -80,7 +87,6 @@ export class MemoryNetwork implements NetworkReader, IntroWriter {
       if (asTarget) {
         if (i.status === 'asking_target') open++;
         if (i.target_asked_at && (!last || i.target_asked_at > last)) last = i.target_asked_at;
-        if (i.target_answer) { answered++; if (i.target_answer === 'yes') yes++; }
       }
     }
     return { open_asks: open, last_asked_at: last, yes_count: yes, answered_count: answered };

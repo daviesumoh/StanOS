@@ -81,3 +81,44 @@ test('perTarget caps paths per target', async () => {
   const r = await findPaths({ user_id: 'u_me', request_id: 'r', target_ids: ['jess'] }, net, net, { now: NOW, perTarget: 1 });
   assert.equal(r.paths.length, 1);
 });
+
+test('fix 1: the user is never their own target or friend (users.id vs people.id)', async () => {
+  const t = seed();
+  // The user's own person shows up as a connection and as a requested target.
+  t.connections.push({ user_id: 'u_me', person_id: 'me', i_follow: true, follows_me: true, dm_count: 0, last_dm_at: null });
+  t.follows.push({ follower_id: 'me', followed_id: 'jess', platform: 'instagram' }, { follower_id: 'jess', followed_id: 'me', platform: 'instagram' });
+  const net = new MemoryNetwork(t);
+  const r = await findPaths({ user_id: 'u_me', request_id: 'r', target_ids: ['me', 'jess'] }, net, net, { now: NOW });
+  assert.ok(!r.paths.some((p) => p.target_id === 'me'), 'no path to yourself');
+  assert.ok(!r.paths.some((p) => p.friend_id === 'me'), 'not your own friend');
+  assert.ok(!r.targets_without_path.includes('me'), 'self is skipped, not reported');
+});
+
+test('fix 2: answers given as a target do not change the yes rate as a friend', async () => {
+  const t = seed();
+  // Priya answered NO twice when she was the target of someone else's intro.
+  t.intros.push(
+    { user_id: 'u_x', friend_id: 'z', target_id: 'priya', status: 'declined', target_asked_at: ago(40), target_answer: 'no' },
+    { user_id: 'u_x', friend_id: 'z', target_id: 'priya', status: 'declined', target_asked_at: ago(50), target_answer: 'no' },
+  );
+  const net = new MemoryNetwork(t);
+  const h = await net.history('priya');
+  assert.equal(h.answered_count, 0);
+  assert.equal(h.last_asked_at, ago(40), 'still counts toward the cooldown');
+  const r = await findPaths({ user_id: 'u_me', request_id: 'r', target_ids: ['jess'] }, net, net, { now: NOW });
+  assert.equal(r.paths[0].friend_id, 'priya');
+  assert.equal(r.paths[0].breakdown.yes_rate, 0.5);
+
+  // An open ask as a target still makes Priya unavailable (one open ask per person).
+  t.intros.push({ user_id: 'u_x', friend_id: 'z', target_id: 'priya', status: 'asking_target', target_asked_at: ago(1) });
+  assert.equal((await net.history('priya')).open_asks, 1);
+});
+
+test('fix 10: every proposed intro gets a unique link code', async () => {
+  const net = new MemoryNetwork(seed());
+  await findPaths({ user_id: 'u_me', request_id: 'r', target_ids: ['jess', 'lena'] }, net, net, { now: NOW });
+  const codes = net.t.intros.map((i) => i.link_code);
+  assert.equal(codes.length, 4);
+  assert.ok(codes.every((c) => typeof c === 'string' && /^[A-Za-z0-9_-]{10}$/.test(c)));
+  assert.equal(new Set(codes).size, codes.length);
+});

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { askFriend, askTarget, forwardBlurb, proposal } from './drafts.ts';
+import { askFriend, askTarget, forwardBlurb, proposal, tieOf } from './drafts.ts';
 import type { DraftContext } from './drafts.ts';
 
 const c: DraftContext = {
@@ -13,6 +13,7 @@ const c: DraftContext = {
   user_blurb: 'Toronto creator, 40K on Instagram',
   link: 'https://stanos.app/r/abc12345',
   alternatives: 2,
+  tie: 'mutual_follow',
 };
 
 test('proposal to the user', () => {
@@ -21,8 +22,19 @@ test('proposal to the user', () => {
   assert.equal(direct, 'Lena is on StanOS. No mutual friend, but StanOS can ask Lena directly. Want me to ask Lena about co-hosting a workshop? YES or NO.');
 });
 
-test('ask to the friend names the offer', () => {
-  assert.equal(askFriend(c), 'Hey Priya, Luke wants to connect with Jess about co-hosting a workshop around the Brand Deals Workshop. You know Jess, so an intro from you would mean a lot. Up for it? YES or NO.');
+test('ask to the friend names the offer and the observed tie', () => {
+  assert.equal(askFriend(c), 'Hey Priya, Luke wants to connect with Jess about co-hosting a workshop around the Brand Deals Workshop. You and Jess follow each other, so an intro from you would carry weight. Up for it? YES or NO.');
+});
+
+test('fix 9: the friend ask never claims more than the data shows', () => {
+  const weak = askFriend({ ...c, tie: 'friend_follows_target' });
+  assert.doesNotMatch(weak, /You know Jess/);
+  assert.match(weak, /You follow Jess\. If you know Jess well enough to introduce them/);
+  assert.match(askFriend({ ...c, tie: 'target_follows_friend' }), /Jess follows you,/);
+  assert.match(askFriend({ ...c, tie: 'connected_before' }), /You've introduced people to Jess before/);
+  assert.throws(() => askFriend({ ...c, tie: undefined }));
+  const at = (n: number) => tieOf({ breakdown: { user_friend: 3, friend_target: n, availability: 1, yes_rate: 0.5 } });
+  assert.deepEqual([4, 3, 2, 1].map(at), ['connected_before', 'mutual_follow', 'target_follows_friend', 'friend_follows_target']);
 });
 
 test('ask to the target, via a friend and direct', () => {

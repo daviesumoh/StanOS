@@ -15,7 +15,7 @@ No dependencies. Node 23.6+ runs the `.ts` files directly: `node --test lib/`.
 ## Notes for the data model (Davies)
 
 1. **Sales need a home.** Thanking a friend needs a `sales` table (order_id unique, user_id, intro_id null, amount_cents, currency, at) so Zapier retries don't double-thank. Clicks on `/r/<code>` could be a counter on `intros` or a small `link_clicks` table.
-2. **One open ask covers targets too.** The availability query in the doc counts only `friend_id` rows. The rule "a person has at most one open ask" also applies when they're the target of an `asking_target` intro, so `memory-network.ts` counts both. Worth matching in the SQL.
+2. **One open ask covers targets too.** Updated in this PR: the friend-availability query in docs/2-data-model.md now counts open asks and the last ask as friend or target, and the yes rate from friend answers only. `memory-network.ts` matches it.
 3. **Contacts-only friends score 0.** A `connections` row from contacts with no follow or DM gets 0 user→friend points, so ranking drops it. Suggest "in contacts" = 2 (same as mutual follow).
 4. **`comment_count` and `like_count` aren't used** by the doc's point table yet. Easy to add later as a user→friend signal if we want it.
 

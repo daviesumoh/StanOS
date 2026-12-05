@@ -5,6 +5,17 @@
 // Rules: one idea per text, under ~300 characters, first names, end with a clear YES/NO
 // question when an answer is needed, name the concrete offer when there is one.
 
+import type { ScoredPath } from './rank.ts';
+
+/** The friend -> target signal behind a path. Asks state only this, never "you know them". */
+export type Tie = 'connected_before' | 'mutual_follow' | 'target_follows_friend' | 'friend_follows_target';
+
+/** Tie from a ranked path's friend -> target points (4, 3, 2, 1 in docs/3). */
+export function tieOf(p: Pick<ScoredPath, 'breakdown'>): Tie {
+  const pts = p.breakdown.friend_target;
+  return pts >= 4 ? 'connected_before' : pts === 3 ? 'mutual_follow' : pts === 2 ? 'target_follows_friend' : 'friend_follows_target';
+}
+
 export interface DraftContext {
   user: string; // first name
   friend?: string; // first name; absent on a direct path
@@ -15,6 +26,7 @@ export interface DraftContext {
   user_blurb?: string; // one line about the user: "Toronto content creator, 40K on Instagram"
   link?: string; // tracked link for the offer
   alternatives?: number; // other paths available after this one
+  tie?: Tie; // required for askFriend
 }
 
 const trim = (s: string) => s.replace(/\s+/g, ' ').trim();
@@ -27,12 +39,23 @@ export function proposal(c: DraftContext): string {
   return trim(`${c.reason} Ask ${c.friend} to introduce you to ${c.target}? YES or NO.${more}`);
 }
 
-/** StanOS → friend, in their own thread. */
+/** What the data shows about friend and target, said to the friend. */
+function tieLine(tie: Tie, t: string): string {
+  switch (tie) {
+    case 'connected_before': return `You've introduced people to ${t} before, so an intro from you would carry weight.`;
+    case 'mutual_follow': return `You and ${t} follow each other, so an intro from you would carry weight.`;
+    case 'target_follows_friend': return `${t} follows you, so an intro from you would carry weight.`;
+    case 'friend_follows_target': return `You follow ${t}. If you know ${t} well enough to introduce them, it would mean a lot.`;
+  }
+}
+
+/** StanOS → friend, in their own thread. States the observed tie, never claims more. */
 export function askFriend(c: DraftContext): string {
   if (!c.friend) throw new Error('askFriend needs a friend');
+  if (!c.tie) throw new Error('askFriend needs the tie, from tieOf(path)');
   return trim(
     `Hey ${c.friend}, ${c.user} wants to connect with ${c.target} about ${c.purpose}${offerPhrase(c)}. ` +
-    `You know ${c.target}, so an intro from you would mean a lot. Up for it? YES or NO.`,
+    `${tieLine(c.tie, c.target)} Up for it? YES or NO.`,
   );
 }
 

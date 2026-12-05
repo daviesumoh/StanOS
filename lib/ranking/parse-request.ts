@@ -62,16 +62,21 @@ function num(s: string): number {
   return Math.round(n * (m[2] === 'k' ? 1e3 : m[2] === 'm' ? 1e6 : 1));
 }
 
+const EVENT_HOSTS = ['lu\\.ma', 'luma\\.com', 'partiful\\.com', 'eventbrite\\.[a-z.]+', 'meetup\\.com', 'posh\\.vip', 'dice\\.fm', 'ra\\.co'];
+const EVENT_URL = new RegExp(`(?:https?:\\/\\/)?(?:www\\.)?(?:${EVENT_HOSTS.join('|')})\\/\\S+`, 'i');
+
 export function parseRules(text: string): Goal {
   const t = text.trim();
   const lower = t.toLowerCase();
   const goal: Goal = { kind: 'intro', purpose: t };
 
-  const url = t.match(/https?:\/\/\S+|(?:lu\.ma|luma\.com|partiful\.com|eventbrite\.\w+)\/\S+/i);
-  if (url) goal.event_url = url[0].replace(/[).,!?]+$/, '');
+  // Only event-platform links are events. A store, product or profile link is not.
+  const eventUrl = t.match(EVENT_URL);
+  if (eventUrl) goal.event_url = eventUrl[0].replace(/[).,!?]+$/, '');
+  const eventWords = /\b(tonight|event|party|meetup|conference|going to (this|the|a)\b)/.test(lower);
 
   // Kind
-  if (goal.event_url || /\b(tonight|event|party|meetup|conference|going to)\b/.test(lower)) goal.kind = 'event';
+  if (goal.event_url || eventWords) goal.kind = 'event';
   else if (/\b(sponsor|sponsorship|brand deal|partnerships?|in front of)\b/.test(lower)) goal.kind = 'sponsor';
   else if (/\b(collab|collaborat|co-host|cohost|feature|duet)\b/.test(lower)) goal.kind = 'collab';
   else if (/\b(sell|promote|launch|customers|buyers)\b/.test(lower)) goal.kind = 'sale';
@@ -110,13 +115,15 @@ export function parseRules(text: string): Goal {
   }
   const orgRole = t.match(/\b([A-Z][\w&.-]*(?:\s[A-Z][\w&.-]*)*)'s\s+([a-z][\w\s-]*?)\s+(?:team|lead|people|person)\b/)
     ?? null;
-  const roleAt = t.match(/\b(?:the\s+)?([a-z][\w\s-]*?(?:lead|manager|head|director|founder|recruiter|partnerships)[\w\s-]*?)\s+at\s+([A-Z][\w&.-]*(?:\s[A-Z][\w&.-]*)*)/);
+  // Company after "at", any case: one word, plus following capitalised words ("Morgan Stanley").
+  const roleAt = t.match(/\b(?:the\s+)?([a-z][\w\s-]*?(?:lead|manager|head|director|founder|recruiter|partnerships)[\w\s-]*?)\s+at\s+([A-Za-z][\w&-]*(?:\.[a-z]{2,})?(?:\s[A-Z][\w&-]*)*)/i);
   if (orgRole) named.push({ org: orgRole[1], role: orgRole[2].trim() });
   else if (roleAt) {
     // Drop lead-in words: "who do I know that knows the head of X" -> "head of X".
     const role = roleAt[1].trim().split(/\s+/);
-    while (role.length > 1 && /^(who|do|i|know|knows|that|the|a|an|someone|anyone|is|meet|reach)$/i.test(role[0])) role.shift();
-    named.push({ org: roleAt[2], role: role.join(' ') });
+    while (role.length > 1 && /^(who|do|i|know|knows|that|the|a|an|someone|anyone|is|meet|reach|connect|me|with|introduce|intro|to|get|find|need|want|talk|in|front|of|can|you|please)$/i.test(role[0])) role.shift();
+    const org = roleAt[2] === roleAt[2].toLowerCase() ? roleAt[2][0].toUpperCase() + roleAt[2].slice(1) : roleAt[2];
+    named.push({ org, role: role.join(' ').toLowerCase() });
   }
   const meet = t.match(/\b(?:meet|intro(?:duced)? to|introduce me to|connect me with|connect with)\s+([A-Z][a-z]+(?:\s[A-Z][a-z]+)+)/);
   if (meet && !named.some((n) => n.org && meet[1].includes(n.org))) named.push({ name: meet[1] });
@@ -133,17 +140,37 @@ export function parseRules(text: string): Goal {
 }
 
 const KINDS: GoalKind[] = ['collab', 'event', 'sponsor', 'intro', 'sale'];
+const PLATFORMS: Platform[] = ['instagram', 'x', 'tiktok', 'linkedin'];
 
-/** Returns the goal if `x` is a valid Goal, otherwise null. */
+const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+const optStr = (v: unknown) => v === undefined || v === null || (typeof v === 'string' && v.trim() !== '');
+const optCount = (v: unknown) => v === undefined || v === null || (typeof v === 'number' && Number.isInteger(v) && v >= 0);
+const optPlatform = (v: unknown) => v === undefined || v === null || PLATFORMS.includes(v as Platform);
+const onlyKeys = (o: Record<string, unknown>, keys: string[]) => Object.keys(o).every((k) => keys.includes(k));
+
+/** Returns the goal if `x` is a valid Goal, field by field, otherwise null. */
 export function validateGoal(x: unknown): Goal | null {
-  if (!x || typeof x !== 'object') return null;
-  const g = x as Record<string, unknown>;
-  if (!KINDS.includes(g.kind as GoalKind) || typeof g.purpose !== 'string' || !g.purpose) return null;
-  if (g.criteria !== undefined && (typeof g.criteria !== 'object' || g.criteria === null)) return null;
-  if (g.named !== undefined && !Array.isArray(g.named)) return null;
-  const c = g.criteria as TargetCriteria | undefined;
-  if (c?.min_followers !== undefined && typeof c.min_followers !== 'number') return null;
-  if (c?.max_followers !== undefined && typeof c.max_followers !== 'number') return null;
+  if (!isObj(x)) return null;
+  const g = x;
+  if (!KINDS.includes(g.kind as GoalKind) || typeof g.purpose !== 'string' || !g.purpose.trim()) return null;
+  if (!optStr(g.event_url) || !optStr(g.offering_hint) || !optStr(g.needs_clarification)) return null;
+
+  if (g.criteria !== undefined && g.criteria !== null) {
+    const c = g.criteria;
+    if (!isObj(c) || !onlyKeys(c, ['niche', 'city', 'min_followers', 'max_followers', 'platform', 'posted_within_days'])) return null;
+    if (c.niche !== undefined && c.niche !== null && !(Array.isArray(c.niche) && c.niche.every((n) => typeof n === 'string' && n.trim()))) return null;
+    if (!optStr(c.city) || !optCount(c.min_followers) || !optCount(c.max_followers) || !optCount(c.posted_within_days) || !optPlatform(c.platform)) return null;
+    if (typeof c.min_followers === 'number' && typeof c.max_followers === 'number' && c.min_followers > c.max_followers) return null;
+  }
+
+  if (g.named !== undefined && g.named !== null) {
+    if (!Array.isArray(g.named)) return null;
+    for (const n of g.named) {
+      if (!isObj(n) || !onlyKeys(n, ['name', 'handle', 'platform', 'org', 'role'])) return null;
+      if (!optStr(n.name) || !optStr(n.handle) || !optStr(n.org) || !optStr(n.role) || !optPlatform(n.platform)) return null;
+      if (!n.name && !n.handle && !n.org && !n.role) return null;
+    }
+  }
   return g as unknown as Goal;
 }
 

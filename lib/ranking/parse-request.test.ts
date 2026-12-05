@@ -59,3 +59,51 @@ test('LLM output is used when valid, rules when not', async () => {
   const throws = async () => { throw new Error('timeout'); };
   assert.equal((await parseRequest('help', throws)).via, 'rules');
 });
+
+test('fix 4: store, product and profile links are not events', () => {
+  for (const t of [
+    'I want to promote my planner https://stan.store/luke/p/planner to fitness creators',
+    'can someone intro me to https://instagram.com/glambyjess',
+  ]) {
+    const g = parseRules(t);
+    assert.notEqual(g.kind, 'event', t);
+    assert.equal(g.event_url, undefined, t);
+  }
+  assert.equal(parseRules('who should I meet at https://partiful.com/e/abc').event_url, 'https://partiful.com/e/abc');
+  assert.equal(parseRules('going to this one meetup.com/toronto-ai/events/123').kind, 'event');
+  assert.notEqual(parseRules("I'm going to need a makeup artist in toronto").kind, 'event', '"going to need" is not an event');
+});
+
+test('fix 5: lowercase company names still parse', () => {
+  const g = parseRules('connect me with the head of partnerships at shopify');
+  assert.deepEqual(g.named?.[0], { org: 'Shopify', role: 'head of partnerships' });
+  assert.equal(g.needs_clarification, undefined);
+  assert.equal(parseRules('creator partnerships lead at Morgan Stanley').named?.[0].org, 'Morgan Stanley');
+});
+
+test('fix 6: malformed model output falls back to rules', async () => {
+  const bad = [
+    { kind: 'collab', purpose: 'p', criteria: [] },
+    { kind: 'collab', purpose: 'p', criteria: { platform: 'myspace' } },
+    { kind: 'collab', purpose: 'p', criteria: { min_followers: '20k' } },
+    { kind: 'collab', purpose: 'p', criteria: { min_followers: 100000, max_followers: 20000 } },
+    { kind: 'collab', purpose: 'p', criteria: { niche: 'makeup' } },
+    { kind: 'collab', purpose: 'p', criteria: { city: 'Toronto', drop_table: true } },
+    { kind: 'intro', purpose: 'p', named: [{}] },
+    { kind: 'intro', purpose: 'p', named: ['@jess'] },
+    { kind: 'intro', purpose: 'p', named: [{ handle: 7 }] },
+    { kind: 'intro', purpose: 'p', event_url: 5 },
+  ];
+  for (const b of bad) {
+    assert.equal(validateGoal(b), null, JSON.stringify(b));
+    const r = await parseRequest('collab with a toronto makeup artist', async () => JSON.stringify(b));
+    assert.equal(r.via, 'rules', JSON.stringify(b));
+  }
+  const good = { kind: 'intro', purpose: 'p', named: [{ handle: 'jess', platform: 'instagram' }], criteria: { niche: ['makeup'], min_followers: 0 } };
+  assert.ok(validateGoal(good));
+});
+
+test('fix 5: lead-in phrases are stripped from the role', () => {
+  assert.equal(parseRules('get me in front of the head of creator partnerships at vercel').named?.[0].role, 'head of creator partnerships');
+  assert.equal(parseRules('can you introduce me to the partnerships manager at Notion').named?.[0].role, 'partnerships manager');
+});
