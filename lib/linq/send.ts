@@ -63,7 +63,7 @@ export async function sendLinqMessage(to: string, text: string): Promise<SentMes
   return { messageId, chatId }
 }
 
-/** POST /v3/chats with several recipients opens the group intro. */
+/** POST /v3/messages with several recipients opens the group intro and selects a sending line. */
 export async function createLinqGroup(phones: string[], text: string): Promise<SentMessage> {
   if (!sendAllowed(phones)) {
     console.warn(`[linq] not opening a group with ${phones.join(", ")}: not all in STANOS_SEND_ONLY_TO`)
@@ -74,7 +74,7 @@ export async function createLinqGroup(phones: string[], text: string): Promise<S
     return { messageId: `local-group-${crypto.randomUUID()}`, chatId: `local-group-${phones.join("-")}` }
   }
   const base = process.env.LINQ_API_BASE ?? "https://api.linqapp.com/api/partner"
-  const res = await fetch(`${base}/v3/chats`, {
+  const res = await fetch(`${base}/v3/messages`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${key}`,

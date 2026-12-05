@@ -22,7 +22,7 @@ import { scrapeTargets } from "@/lib/tools/scrape"
 import { findPathsTool } from "@/lib/tools/network"
 import { addPerson, network, personByHandle, type NetHandle, type NetPerson } from "@/lib/tools/network-data"
 import { callStub, connectionsFor, toPerson } from "@/lib/tools/stubs"
-import type { PathIntro, ToolContext, ToolInput, ToolName, ToolOutput } from "@/lib/tools/types"
+import type { PathIntro, RecordOutcomeInput, ToolContext, ToolInput, ToolName, ToolOutput } from "@/lib/tools/types"
 
 type Fetch = Parameters<typeof loadEvent>[1]
 
@@ -62,6 +62,9 @@ export async function runTool<K extends ToolName>(
       // The model is an optional dependency; without it, keyword search still works.
     }
   }
+  if (name === "record_outcome") {
+    return recordOutcome(store, ctx, input as RecordOutcomeInput) as ToolOutput[K]
+  }
   if (name === "load_event" && (deps.fetch || process.env.STANOS_EVENTS !== "stub")) {
     const url = (input as ToolInput["load_event"]).url
     if (url) return (await loadEventTool(store, ctx, url, deps.fetch)) as unknown as ToolOutput[K]
@@ -89,6 +92,18 @@ function textBackAfterScrape(store: Store, ctx: ToolContext, target: string, don
       : `I checked who ${atHandle(target)} follows, and nobody in your network is connected to them yet.`
     store.enqueueJob({ kind: "slow_tool", userId: ctx.userId, runAt: new Date().toISOString(), payload: { summary, intro_id: top?.id ?? null } })
   }).catch(() => undefined)
+}
+
+/**
+ * The user already sent the message themselves. Stamp the intro so it closes
+ * instead of staying open until the 3-day expiry.
+ */
+function recordOutcome(store: Store, ctx: ToolContext, input: RecordOutcomeInput): ToolOutput["record_outcome"] {
+  if (input.outcome !== "connected" && input.outcome !== "declined") return { ok: false }
+  const intro = store.findIntro(input.intro_id)
+  if (!intro || intro.user_id !== ctx.userId) return { ok: false }
+  if (intro.status !== input.outcome) store.updateIntro(intro.id, { status: input.outcome })
+  return { ok: true }
 }
 
 /** Niche search over people the user doesn't already know. */

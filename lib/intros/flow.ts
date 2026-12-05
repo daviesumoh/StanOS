@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto"
 import { fixturePerson } from "@/lib/directory"
 import { friendAskText, proposalText } from "@/lib/intros/wording"
-import type { IntroRow, Store } from "@/lib/db/memory"
+import { OpenAskConflict, type IntroRow, type Store } from "@/lib/db/memory"
 import type { PathIntro } from "@/lib/tools/types"
 import type { SentMessage } from "@/lib/linq/send"
 
@@ -115,6 +115,19 @@ export async function sendAsk(input: {
     return { waiting: true, channel: "manual", text: `${name} already has an open ask. I'll send this when it clears.` }
   }
   const stamp = input.now.toISOString()
+  const claimed = input.to === "friend"
+    ? { status: "asking_friend" as const, friend_asked_at: stamp, draft: input.draft }
+    : { status: "asking_target" as const, target_asked_at: stamp, draft: input.draft }
+  const queue = (): { waiting: true; channel: "manual"; text: string } => {
+    if (input.to === "target") {
+      input.store.updateIntro(intro.id, {
+        status: "waiting_target",
+        draft: input.draft,
+        waiting_since: intro.waiting_since ?? stamp,
+      })
+    }
+    return { waiting: true, channel: "manual", text: `${name} already has an open ask. I'll send this when it clears.` }
+  }
   if (who?.isUser && who.phone) {
     const previous = {
       status: intro.status,
@@ -123,10 +136,12 @@ export async function sendAsk(input: {
       target_asked_at: intro.target_asked_at,
       draft: intro.draft,
     }
-    const claimed = input.to === "friend"
-      ? { status: "asking_friend" as const, channel: "imessage" as const, friend_asked_at: stamp, draft: input.draft }
-      : { status: "asking_target" as const, channel: "imessage" as const, target_asked_at: stamp, draft: input.draft }
-    input.store.updateIntro(intro.id, claimed)
+    try {
+      input.store.updateIntro(intro.id, { ...claimed, channel: "imessage" })
+    } catch (error) {
+      if (error instanceof OpenAskConflict) return queue()
+      throw error
+    }
     try {
       await input.messenger.send(who.phone, input.draft)
     } catch (error) {
@@ -136,9 +151,12 @@ export async function sendAsk(input: {
     return { waiting: false, channel: "imessage", text: `Asking ${name}.` }
   }
   const channel = userHasX(input.store, intro.user_id) ? "x_dm" : "manual"
-  input.store.updateIntro(intro.id, input.to === "friend"
-    ? { status: "asking_friend", channel, friend_asked_at: stamp, draft: input.draft }
-    : { status: "asking_target", channel, target_asked_at: stamp, draft: input.draft })
+  try {
+    input.store.updateIntro(intro.id, { ...claimed, channel })
+  } catch (error) {
+    if (error instanceof OpenAskConflict) return queue()
+    throw error
+  }
   const via = channel === "x_dm" ? "Send this X DM" : "Send this"
   return { waiting: false, channel, text: `${via} to ${name}:\n${input.draft}` }
 }

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto"
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import type { IntroSignals } from "@/lib/tools/types"
 
@@ -31,13 +31,29 @@ export type ChatRow = {
   created_at: string
 }
 
+export type MessageAttachment = {
+  type: "image"
+  url: string
+  id: string | null
+  mime_type: string | null
+}
+
+/** Postgres unique_violation. A person already has an open ask. */
+export class OpenAskConflict extends Error {
+  readonly code = "23505"
+  constructor(personId: string) {
+    super(`person ${personId} already has an open ask`)
+    this.name = "OpenAskConflict"
+  }
+}
+
 export type MessageRow = {
   id: string
   chat_id: string
   sender_id: string | null
   direction: "in" | "out"
   body: string
-  attachments: unknown | null
+  attachments: MessageAttachment[]
   intro_id: string | null
   linq_message_id: string
   created_at: string
@@ -119,6 +135,7 @@ export type JobRow = {
   run_at: string
   payload: unknown
   done_at: string | null
+  created_at: string
 }
 
 export type ToolCallRow = {
@@ -132,6 +149,35 @@ export type ToolCallRow = {
 }
 
 const CLOSED_INTRO = new Set(["connected", "declined", "expired", "skipped"])
+
+/** Same person the generated `intros.awaiting_id` column uses. */
+function awaitingPerson(intro: Pick<IntroRow, "status" | "friend_id" | "target_id">): string | null {
+  if (intro.status === "asking_friend") return intro.friend_id
+  if (intro.status === "asking_target") return intro.target_id
+  return null
+}
+
+function assertIntro(
+  row: IntroRow,
+  requests: RequestRow[],
+  chats: ChatRow[],
+  intros: IntroRow[],
+  selfId: string | null,
+): void {
+  if (!row.request_id) throw new Error("intro requires request_id")
+  if (typeof row.score !== "number" || row.score < 0) throw new Error("intro requires score")
+  if (typeof row.reason !== "string") throw new Error("intro requires reason")
+  const request = requests.find((item) => item.id === row.request_id)
+  if (!request || request.user_id !== row.user_id) throw new Error("intro request_id must belong to the intro's user")
+  if (row.chat_id) {
+    const chat = chats.find((item) => item.id === row.chat_id)
+    if (!chat || chat.user_id !== row.user_id) throw new Error("intro chat_id must belong to the intro's user")
+  }
+  const awaiting = awaitingPerson(row)
+  if (!awaiting) return
+  const taken = intros.some((intro) => intro.id !== (selfId ?? row.id) && awaitingPerson(intro) === awaiting)
+  if (taken) throw new OpenAskConflict(awaiting)
+}
 
 export type Store = {
   claimEvent(eventId: string): boolean
@@ -149,6 +195,7 @@ export type Store = {
     body: string
     linqMessageId: string
     introId?: string | null
+    attachments?: MessageAttachment[]
   }): MessageRow
   deleteMessageByLinqId(linqMessageId: string): void
   listMessages(chatId: string, limit: number): MessageRow[]
@@ -207,13 +254,16 @@ export function createMemoryStore(saved?: {
   const people: PersonRow[] = [...(saved?.people ?? [])]
   const users: UserRow[] = [...(saved?.users ?? [])]
   const chats: ChatRow[] = [...(saved?.chats ?? [])]
-  const messages: MessageRow[] = [...(saved?.messages ?? [])]
+  const messages: MessageRow[] = (saved?.messages ?? []).map((message) => ({
+    ...message,
+    attachments: message.attachments ?? [],
+  }))
   const requests: RequestRow[] = [...(saved?.requests ?? [])]
   const intros: IntroRow[] = [...(saved?.intros ?? [])]
   const toolCalls: ToolCallRow[] = [...(saved?.toolCalls ?? [])]
   const handles: HandleRow[] = [...(saved?.handles ?? [])]
   const accounts: AccountRow[] = [...(saved?.accounts ?? [])]
-  const jobs: JobRow[] = [...(saved?.jobs ?? [])]
+  const jobs: JobRow[] = (saved?.jobs ?? []).map((job) => ({ ...job, created_at: job.created_at ?? job.run_at }))
   const events = new Set<string>(saved?.claimed ?? [])
 
   return {
@@ -283,13 +333,17 @@ export function createMemoryStore(saved?: {
     insertMessage(input) {
       const existing = messages.find((message) => message.linq_message_id === input.linqMessageId)
       if (existing) return existing
+      // Matches messages_check: an outbound row has no sender, an inbound row has one.
+      if ((input.direction === "out") !== (input.senderId == null)) {
+        throw new Error("outbound messages cannot have a sender_id, and inbound messages need one")
+      }
       const message: MessageRow = {
         id: randomUUID(),
         chat_id: input.chatId,
         sender_id: input.senderId,
         direction: input.direction,
         body: input.body,
-        attachments: null,
+        attachments: input.attachments ?? [],
         intro_id: input.introId ?? null,
         linq_message_id: input.linqMessageId,
         created_at: new Date().toISOString(),
@@ -332,18 +386,18 @@ export function createMemoryStore(saved?: {
       return intros.filter((intro) => intro.user_id === userId && !CLOSED_INTRO.has(intro.status))
     },
     insertIntro(row) {
-      if (!row.request_id) throw new Error("intro requires request_id")
-      if (typeof row.score !== "number" || row.score < 0) throw new Error("intro requires score")
-      if (typeof row.reason !== "string") throw new Error("intro requires reason")
       const existing = intros.find((intro) => intro.id === row.id)
       if (existing) return existing
+      assertIntro(row, requests, chats, intros, null)
       intros.push(row)
       return row
     },
     updateIntro(id, patch) {
       const intro = intros.find((row) => row.id === id)
       if (!intro) throw new Error(`missing intro ${id}`)
-      Object.assign(intro, patch, { id: intro.id })
+      const next = { ...intro, ...patch, id: intro.id }
+      assertIntro(next, requests, chats, intros, intro.id)
+      Object.assign(intro, next)
       return intro
     },
     findIntro(id) {
@@ -429,6 +483,7 @@ export function createMemoryStore(saved?: {
         run_at: input.runAt,
         payload: input.payload,
         done_at: null,
+        created_at: new Date().toISOString(),
       }
       jobs.push(job)
       return job
@@ -441,6 +496,12 @@ export function createMemoryStore(saved?: {
       if (job) job.done_at = at
     },
     insertToolCall(input) {
+      if (input.requestId) {
+        const request = requests.find((row) => row.id === input.requestId)
+        if (!request || request.user_id !== input.userId) {
+          throw new Error("tool call request_id must belong to the user")
+        }
+      }
       const row: ToolCallRow = {
         id: randomUUID(),
         user_id: input.userId,
@@ -471,7 +532,9 @@ function persist(store: Store): Store {
   const save = () => {
     if (!shouldPersist()) return
     mkdirSync(path.dirname(storePath), { recursive: true })
-    writeFileSync(storePath, JSON.stringify(store.snapshot()))
+    const temporaryPath = `${storePath}.tmp`
+    writeFileSync(temporaryPath, JSON.stringify(store.snapshot()))
+    renameSync(temporaryPath, storePath)
   }
   return new Proxy(store, {
     get(target, prop, receiver) {

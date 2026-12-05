@@ -6,6 +6,12 @@ import { saveProposed } from "@/lib/intros/flow"
 import { TOOL_NAMES, type ToolInput, type ToolName, type ToolOutput } from "@/lib/tools/types"
 import { modelFromEnv } from "@/lib/agent/model"
 
+function messageForModel(body: string, attachments: { type?: string; url?: string }[] | null | undefined): string {
+  const urls = (attachments ?? []).flatMap((item) => (item?.type === "image" && item.url ? [`Image: ${item.url}`] : []))
+  if (!urls.length) return body
+  return body ? `${body}\n${urls.join("\n")}` : urls.join("\n")
+}
+
 export type ThreadMessage = {
   role: "user" | "assistant"
   content: string
@@ -16,7 +22,8 @@ const INSTRUCTIONS = readFileSync(path.join(process.cwd(), "lib/ranking/agent-in
 export const SYSTEM_PROMPT = `${INSTRUCTIONS}
 ## This server
 - Call search_people or lookup_person, then find_paths. Reply with the top path only: the reason from find_paths verbatim, then "Ask {friend} to introduce you to {target}? YES or NO."
-- Do not call send_ask or open_intro: the gateway sends asks after it records a YES.`
+- Do not call send_ask or open_intro: the gateway sends asks after it records a YES.
+- A user message may include lines starting with "Image:". Those are screenshot URLs from iMessage. Pass them as load_event images.`
 
 /**
  * What the requester may know about an intro's progress. Anything past the friend's YES is the
@@ -45,7 +52,7 @@ export async function runAgent(input: {
 }): Promise<{ reply: string; introId: string | null }> {
   const messages = input.store.listMessages(input.chatId, 20).map((message) => ({
     role: message.direction === "in" ? ("user" as const) : ("assistant" as const),
-    content: message.body,
+    content: messageForModel(message.body, message.attachments),
   }))
   const openRequests = input.store.listOpenRequests(input.userId)
   const openIntros = input.store.listOpenIntros(input.userId)

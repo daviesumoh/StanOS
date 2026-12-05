@@ -47,6 +47,12 @@ export async function handleInbound(input: {
     direction: "in",
     body: message.text,
     linqMessageId: message.messageId,
+    attachments: (message.images ?? []).map((image) => ({
+      type: "image" as const,
+      url: image.url,
+      id: image.id,
+      mime_type: image.mimeType,
+    })),
   })
 
   let acknowledged = false

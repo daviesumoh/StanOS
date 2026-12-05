@@ -116,7 +116,7 @@ export type ToolOutput = {
   get_offerings: { offerings: Offering[] }
   send_ask: { channel: "imessage" | "x_dm" | "manual"; sent: boolean }
   open_intro: { channel: "imessage" | "manual"; chat_id: string | null }
-  record_outcome: { ok: true }
+  record_outcome: { ok: boolean }
 }
 
 export type ToolName = keyof ToolInput
