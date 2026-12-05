@@ -1,7 +1,7 @@
 // A StanOS card: the owner's name, a QR code that opens iMessage to StanOS with the card's
 // text typed in, and the same as a button for whoever opens the link on their phone.
 import QRCode from "qrcode"
-import { cardOwner, findCard, smsLink } from "@/lib/cards/cards"
+import { cardOwner, findCard, joinUrl, smsLink } from "@/lib/cards/cards"
 import { appleWalletOn, googleWalletOn } from "@/lib/cards/wallet"
 
 export const dynamic = "force-dynamic"
@@ -14,7 +14,7 @@ export default async function CardPage({ params }: { params: Promise<{ code: str
     return <main style={wrap}><div style={box}><h1 style={h1}>This card isn't active</h1><p style={muted}>Ask whoever shared it for a fresh one.</p></div></main>
   }
   const link = smsLink(card)
-  const svg = await QRCode.toString(link, { type: "svg", margin: 1, width: 260, color: { dark: "#111111", light: "#ffffff" } })
+  const svg = await QRCode.toString(joinUrl(card), { type: "svg", margin: 1, width: 260, color: { dark: "#111111", light: "#ffffff" } })
   const firstName = (owner.name ?? "A friend").split(/\s+/)[0]
   return (
     <main style={wrap}>
@@ -23,8 +23,9 @@ export default async function CardPage({ params }: { params: Promise<{ code: str
         <h1 style={h1}>{owner.name ?? "A friend"}</h1>
         {owner.bio ? <p style={muted}>{owner.bio}</p> : null}
         <div style={qr} dangerouslySetInnerHTML={{ __html: svg }} />
-        <p style={muted}>Scan to text StanOS. {card.introTo ? `${firstName} wants to introduce you to someone.` : `It'll set up a chat with ${firstName}.`}</p>
-        <a href={link} style={button}>Text StanOS</a>
+        <p style={muted}>Scan with your camera. {card.introTo ? `${firstName} wants to introduce you to someone.` : `It'll set up a chat with ${firstName}.`}</p>
+        <a href={joinUrl(card)} style={button}>Open</a>
+        <a href={link} style={{ ...button, background: "#e4e4e7", color: "#111" }}>Or text StanOS</a>
         {appleWalletOn() ? <a href={`/c/${card.code}/apple`} style={wallet}>Add to Apple Wallet</a> : null}
         {googleWalletOn() ? <a href={`/c/${card.code}/google`} style={wallet}>Save to Google Wallet</a> : null}
         <p style={tiny}>Card {card.code}</p>
