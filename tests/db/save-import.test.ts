@@ -270,6 +270,15 @@ describe("saveImport", () => {
     })
   })
 
+  test("every statement of a save runs under the 5 second timeout", async () => {
+    await inRollback(async (tx) => {
+      await tx`set local statement_timeout = 0`
+      await saveImport(tx, importFile({ n: 18, phone: "+14165550184" }, []))
+      const [row] = await tx<{ statement_timeout: string }[]>`show statement_timeout`
+      assert.equal(row.statement_timeout, "5s")
+    })
+  })
+
   test("a failure partway through leaves no part of the import", async () => {
     await inRollback(async (tx) => {
       await tx`create function pg_temp.refuse() returns trigger language plpgsql as $$ begin raise exception 'follows unavailable'; end $$`

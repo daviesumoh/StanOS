@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto"
 import type postgres from "postgres"
-import { withTimeout } from "@/lib/db/client"
+import { limitStatements } from "@/lib/db/client"
 import type { Platform, Source } from "@/lib/ingest/types.ts"
 import { handle as cleanHandle } from "@/lib/ingest/util.ts"
 
@@ -150,6 +150,8 @@ export function parseImport(value: unknown): NetworkImport {
  * network merges them. Two existing people are never merged: a person whose keys point at
  * both is attached to the first and counted in people_unmerged. Existing names and bios are
  * kept; the import only fills gaps. Re-saving the same file changes nothing but timestamps.
+ * Given a transaction, it saves in a savepoint, but the people lock and the 5 second statement
+ * timeout last until that whole transaction ends.
  */
 export async function saveImport(sql: postgres.Sql | postgres.TransactionSql, file: NetworkImport): Promise<ImportSummary> {
   const run = (tx: postgres.TransactionSql) => save(tx, file)
@@ -160,31 +162,32 @@ const key = (platform: string, handle: string) => `${platform}:${handle}`
 const later = (a: string | null, b: string | null) => (a && b ? (Date.parse(a) >= Date.parse(b) ? a : b) : a ?? b)
 
 // One lock for every writer that can create people: two saves naming the same new handle would
-// otherwise each create a person for it.
-const lockPeople = (tx: postgres.TransactionSql) =>
-  withTimeout(tx, (t) => t`select pg_advisory_xact_lock(hashtext('stanos:save_import'))`)
+// otherwise each create a person for it. Waiting for it counts toward the statement timeout, so
+// a save queued behind a long one fails with 57014 and the caller can retry.
+const lockPeople = (tx: postgres.TransactionSql) => tx`select pg_advisory_xact_lock(hashtext('stanos:save_import'))`
 
 async function save(tx: postgres.TransactionSql, file: NetworkImport): Promise<ImportSummary> {
+  await limitStatements(tx)
   await lockPeople(tx)
 
   const phones = [...new Set([file.user.phone, ...file.connections.flatMap((c) => (c.phone ? [c.phone] : []))])]
-  const [existingUser] = await withTimeout(tx, (t) => t<{ id: string; person_id: string }[]>`
-    select id, person_id from users where phone = ${file.user.phone}`)
-  const handleOwners = await withTimeout(tx, (t) => t<{ platform: string; handle: string; person_id: string }[]>`
+  const [existingUser] = await tx<{ id: string; person_id: string }[]>`
+    select id, person_id from users where phone = ${file.user.phone}`
+  const handleOwners = await tx<{ platform: string; handle: string; person_id: string }[]>`
     select h.platform, h.handle, h.person_id
     from handles h
     join unnest(${file.handles.map((h) => h.platform)}::text[], ${file.handles.map((h) => h.handle)}::text[]) as k (platform, handle)
-      on h.platform = k.platform and h.handle = k.handle`)
-  const phoneOwners = await withTimeout(tx, (t) => t<{ phone: string; person_id: string; is_user: boolean }[]>`
+      on h.platform = k.platform and h.handle = k.handle`
+  const phoneOwners = await tx<{ phone: string; person_id: string; is_user: boolean }[]>`
     select phone, person_id, true as is_user from users where phone = any(${phones}::text[])
     union all
     -- A phone saved against two different people says nothing about either.
     select phone, min(person_id::text)::uuid, false from connections
     where phone = any(${phones}::text[])
-    group by phone having count(distinct person_id) = 1`)
+    group by phone having count(distinct person_id) = 1`
   const existingIds = new Set(
-    (await withTimeout(tx, (t) => t<{ id: string }[]>`
-      select id from people where id = any(${file.people.map((p) => p.id)}::uuid[])`)).map((r) => r.id),
+    (await tx<{ id: string }[]>`
+      select id from people where id = any(${file.people.map((p) => p.id)}::uuid[])`).map((r) => r.id),
   )
 
   const byHandle = new Map(handleOwners.map((h) => [key(h.platform, h.handle), h.person_id]))
@@ -215,8 +218,8 @@ async function save(tx: postgres.TransactionSql, file: NetworkImport): Promise<I
 
   const me = resolved.get(file.user.person_id)!
   if (!existingUser) {
-    const others = await withTimeout(tx, (t) => t<{ id: string; person_id: string }[]>`
-      select id, person_id from users where person_id = ${me} or id = ${file.user.id}`)
+    const others = await tx<{ id: string; person_id: string }[]>`
+      select id, person_id from users where person_id = ${me} or id = ${file.user.id}`
     if (others.some((u) => u.person_id === me)) throw new Error("invalid import: users[0] matches a person who is already a StanOS user with another phone")
     if (others.length) throw new Error("invalid import: users[0].id belongs to another StanOS user")
   }
@@ -225,11 +228,11 @@ async function save(tx: postgres.TransactionSql, file: NetworkImport): Promise<I
   const matched: NetworkImport["people"] = []
   for (const p of file.people) (resolved.get(p.id) === p.id && !existingIds.has(p.id) ? created : matched).push(p)
   if (created.length) {
-    await withTimeout(tx, (t) => t`
+    await tx`
       insert into people (id, name, bio, city, org, role, refreshed_at)
       select id, name, bio, city, org, role, now()
-      from jsonb_to_recordset(${t.json(created)})
-        as r (id uuid, name text, bio text, city text, org text, role text)`)
+      from jsonb_to_recordset(${tx.json(created)})
+        as r (id uuid, name text, bio text, city text, org text, role text)`
   }
   if (matched.length) {
     // Several of the file's rows can be one existing person; each fills what the others left empty.
@@ -241,33 +244,33 @@ async function save(tx: postgres.TransactionSql, file: NetworkImport): Promise<I
         ? { id, name: prev.name ?? p.name, bio: prev.bio ?? p.bio, city: prev.city ?? p.city, org: prev.org ?? p.org, role: prev.role ?? p.role }
         : { ...p, id })
     }
-    await withTimeout(tx, (t) => t`
+    await tx`
       update people p
          set name = coalesce(p.name, r.name), bio = coalesce(p.bio, r.bio), city = coalesce(p.city, r.city),
              org = coalesce(p.org, r.org), role = coalesce(p.role, r.role), refreshed_at = now()
-      from jsonb_to_recordset(${t.json([...fills.values()])}) as r (id uuid, name text, bio text, city text, org text, role text)
-      where p.id = r.id`)
+      from jsonb_to_recordset(${tx.json([...fills.values()])}) as r (id uuid, name text, bio text, city text, org text, role text)
+      where p.id = r.id`
   }
 
   const userId = existingUser?.id ?? file.user.id
   if (!existingUser) {
-    await withTimeout(tx, (t) => t`
-      insert into users (id, person_id, phone, name) values (${userId}, ${me}, ${file.user.phone}, ${file.user.name})`)
+    await tx`
+      insert into users (id, person_id, phone, name) values (${userId}, ${me}, ${file.user.phone}, ${file.user.name})`
   } else if (file.user.name) {
     // A user created from their first text has no name yet.
-    await withTimeout(tx, (t) => t`update users set name = ${file.user.name} where id = ${userId} and name is null`)
+    await tx`update users set name = ${file.user.name} where id = ${userId} and name is null`
   }
 
   const newHandles = file.handles
     .filter((h) => !byHandle.has(key(h.platform, h.handle)))
     .map((h) => ({ ...h, person_id: resolved.get(h.person_id)! }))
   const added = newHandles.length
-    ? (await withTimeout(tx, (t) => t<{ platform: string }[]>`
+    ? (await tx<{ platform: string }[]>`
         insert into handles (platform, handle, person_id, url)
         select platform, handle, person_id, url
-        from jsonb_to_recordset(${t.json(newHandles)}) as r (platform text, handle text, person_id uuid, url text)
+        from jsonb_to_recordset(${tx.json(newHandles)}) as r (platform text, handle text, person_id uuid, url text)
         on conflict (platform, handle) do nothing
-        returning platform`)).length
+        returning platform`).length
     : 0
 
   // Two of the file's rows can be one person once matched: one row, flags OR'd, counts added.
@@ -300,12 +303,12 @@ async function save(tx: postgres.TransactionSql, file: NetworkImport): Promise<I
   const connections = [...rows.values()]
   if (connections.length) {
     // A saved row and a new import are two snapshots of one tie: the larger count wins.
-    await withTimeout(tx, (t) => t`
+    await tx`
       insert into connections (user_id, person_id, i_follow, follows_me, dm_count, last_dm_at, comment_count, like_count,
                                met_count, last_met_at, email_count, last_email_at, phone, sources)
       select ${userId}, person_id, i_follow, follows_me, dm_count, last_dm_at, comment_count, like_count,
              met_count, last_met_at, email_count, last_email_at, phone, sources
-      from jsonb_to_recordset(${t.json(connections)}) as r (
+      from jsonb_to_recordset(${tx.json(connections)}) as r (
         person_id uuid, i_follow boolean, follows_me boolean, dm_count int, last_dm_at timestamptz, comment_count int,
         like_count int, met_count int, last_met_at timestamptz, email_count int, last_email_at timestamptz, phone text, sources text[])
       on conflict (user_id, person_id) do update set
@@ -321,7 +324,7 @@ async function save(tx: postgres.TransactionSql, file: NetworkImport): Promise<I
         last_email_at = greatest(connections.last_email_at, excluded.last_email_at),
         phone = coalesce(connections.phone, excluded.phone),
         sources = array(select distinct s from unnest(connections.sources || excluded.sources) s order by s),
-        updated_at = now()`)
+        updated_at = now()`
   }
 
   const follows = connections.flatMap((c) => {
@@ -333,11 +336,11 @@ async function save(tx: postgres.TransactionSql, file: NetworkImport): Promise<I
     ]
   })
   if (follows.length) {
-    await withTimeout(tx, (t) => t`
+    await tx`
       insert into follows (follower_id, followed_id, platform)
       select follower_id, followed_id, platform
-      from jsonb_to_recordset(${t.json(follows)}) as r (follower_id uuid, followed_id uuid, platform text)
-      on conflict (follower_id, followed_id, platform) do update set seen_at = now()`)
+      from jsonb_to_recordset(${tx.json(follows)}) as r (follower_id uuid, followed_id uuid, platform text)
+      on conflict (follower_id, followed_id, platform) do update set seen_at = now()`
   }
 
   return {
@@ -373,7 +376,7 @@ export const MAX_FOLLOWING = 10_000
  * Saves a scraped following list. Accounts are matched to people by handle, or added. A complete
  * list replaces the owner's follows on that platform, so someone they unfollowed drops out; a
  * partial list only adds. following_scrapes records the latest scrape, which paths_to reads to
- * tell "doesn't follow" from "unknown".
+ * tell "doesn't follow" from "unknown". Locks and timeouts as saveImport.
  */
 export async function saveFollowingList(sql: postgres.Sql | postgres.TransactionSql, list: FollowingList): Promise<FollowingSummary> {
   if (!UUID.test(list.owner_id)) throw new Error("invalid following list: owner_id must be a uuid")
@@ -391,51 +394,52 @@ export async function saveFollowingList(sql: postgres.Sql | postgres.Transaction
 }
 
 async function saveFollowing(tx: postgres.TransactionSql, list: FollowingList, accounts: Map<string, string | null>): Promise<FollowingSummary> {
+  await limitStatements(tx)
   await lockPeople(tx)
-  const [owner] = await withTimeout(tx, (t) => t<{ id: string }[]>`select id from people where id = ${list.owner_id}`)
+  const [owner] = await tx<{ id: string }[]>`select id from people where id = ${list.owner_id}`
   if (!owner) throw new Error("invalid following list: owner_id is not a known person")
 
   const handles = [...accounts.keys()]
-  const known = await withTimeout(tx, (t) => t<{ handle: string; person_id: string }[]>`
-    select handle, person_id from handles where platform = ${list.platform} and handle = any(${handles}::text[])`)
+  const known = await tx<{ handle: string; person_id: string }[]>`
+    select handle, person_id from handles where platform = ${list.platform} and handle = any(${handles}::text[])`
   const personOf = new Map(known.map((h) => [h.handle, h.person_id]))
 
   const created = handles.filter((h) => !personOf.has(h)).map((handle) => ({ id: randomUUID(), handle, name: accounts.get(handle) }))
   if (created.length) {
-    await withTimeout(tx, (t) => t`
+    await tx`
       insert into people (id, name, refreshed_at)
-      select id, name, now() from jsonb_to_recordset(${t.json(created)}) as r (id uuid, name text)`)
-    await withTimeout(tx, (t) => t`
+      select id, name, now() from jsonb_to_recordset(${tx.json(created)}) as r (id uuid, name text)`
+    await tx`
       insert into handles (platform, handle, person_id)
-      select ${list.platform}, handle, id from jsonb_to_recordset(${t.json(created)}) as r (id uuid, handle text)`)
+      select ${list.platform}, handle, id from jsonb_to_recordset(${tx.json(created)}) as r (id uuid, handle text)`
     for (const c of created) personOf.set(c.handle, c.id)
   }
   const named = known.flatMap((h) => (accounts.get(h.handle) ? [{ id: h.person_id, name: accounts.get(h.handle) }] : []))
   if (named.length) {
-    await withTimeout(tx, (t) => t`
+    await tx`
       update people p set name = r.name
-      from jsonb_to_recordset(${t.json(named)}) as r (id uuid, name text)
-      where p.id = r.id and p.name is null`)
+      from jsonb_to_recordset(${tx.json(named)}) as r (id uuid, name text)
+      where p.id = r.id and p.name is null`
   }
 
   const followed = [...new Set(handles.map((h) => personOf.get(h)!))].filter((id) => id !== list.owner_id)
   if (followed.length) {
-    await withTimeout(tx, (t) => t`
+    await tx`
       insert into follows (follower_id, followed_id, platform)
       select ${list.owner_id}, id, ${list.platform} from unnest(${followed}::uuid[]) as id
-      on conflict (follower_id, followed_id, platform) do update set seen_at = now()`)
+      on conflict (follower_id, followed_id, platform) do update set seen_at = now()`
   }
   const removed = list.complete
-    ? (await withTimeout(tx, (t) => t<{ followed_id: string }[]>`
+    ? (await tx<{ followed_id: string }[]>`
         delete from follows
         where follower_id = ${list.owner_id} and platform = ${list.platform} and followed_id <> all(${followed}::uuid[])
-        returning followed_id`)).length
+        returning followed_id`).length
     : 0
-  await withTimeout(tx, (t) => t`
+  await tx`
     insert into following_scrapes (person_id, platform, scraped_at, complete, row_count)
     values (${list.owner_id}, ${list.platform}, now(), ${list.complete}, ${followed.length})
     on conflict (person_id, platform) do update
-      set scraped_at = excluded.scraped_at, complete = excluded.complete, row_count = excluded.row_count`)
+      set scraped_at = excluded.scraped_at, complete = excluded.complete, row_count = excluded.row_count`
 
   return { people_created: created.length, follows: followed.length, follows_removed: removed }
 }
