@@ -37,6 +37,8 @@ export function blankIntro(input: {
     chat_id: null,
     draft: null,
     relay: null,
+    signals: input.path.signals ?? null,
+    link_code: input.path.link_code ?? null,
   }
 }
 
