@@ -2,7 +2,9 @@
 
 Issue #1 tasks 3–10. Everything that turns a user's accounts, exports, calendars and events into `people`, `handles`, `connections` and `follows`.
 
-Rule of thumb: **free and official first**. A user's own data exports and public pages cost nothing and break no terms. Paid scrapers (Apify) cover only what nothing else gives: who a *target* follows. A browser agent covers pages the user can see while signed in.
+Rule: **only data people give us, official APIs, and pages the user sends us.** That means each user's own data exports, documented APIs (Google Calendar, Gmail and Contacts, Bluesky, GitHub, Mastodon), public event pages the user links, and screenshots the user takes. No scraping: no Apify, and no automated access to Instagram or LinkedIn, whose terms forbid it.
+
+Who a *target* follows comes from people who joined: when a friend uploads their own Instagram export, their following list is theirs to share. The graph grows with every user.
 
 ## Status
 
@@ -21,9 +23,9 @@ Rule of thumb: **free and official first**. A user's own data exports and public
 | Eventbrite, Meetup, Partiful pages | **Working** (Partiful unverified) | `eventbrite.ts`, `meetup.ts`, `partiful.ts` | event, organizer or hosts, RSVP counts; never attendees | free |
 | RSS and Atom | **Working** | `rss.ts` | recent posts (Substack, Medium, YouTube), for "posted in the last N days" | free |
 | Screenshots | **Working** (macOS) | `screenshot.ts`, `scripts/ocr.swift` | names and @handles from guest lists, "Followed by", LinkedIn mutuals | free (Apple Vision, about 2 s) |
-| Browser agent | **Built**, tested on a local page only | `lib/ingest/browser/` | what a signed-in page loads (network responses), plus screenshots | free, runs locally |
+| Browser agent | **Built**, tested on a local page only | `lib/ingest/browser/` | event pages the user sends (Luma), from the user's own Chrome; no Instagram or LinkedIn | free, runs locally |
 | Embeddings | **Working** | `lib/embed/` | niche search over bios; fuzzy name matching | free, local model |
-| Apify | **Built**, needs `APIFY_TOKEN` | `apify.ts` | **who a target follows** on Instagram, TikTok, X; Instagram profiles | $5/month free credit |
+| Apify | **Dropped** (#23 closed) | none | scraping, against Meta's terms | none |
 | Google Calendar / Gmail live sync | Spec | below | the same as the .ics and .mbox imports, kept fresh | free (Google app in testing mode) |
 | Luma host API | Spec | below | full guest lists for events the user hosts | Luma Plus |
 | Eventbrite organizer API | Spec | below | attendees of the user's own events | free |
@@ -49,7 +51,7 @@ flowchart LR
   B["Browser agent<br/>user's own Chrome"] --> P
   P -->|Contact rows| M["merge.ts<br/>one person per human"]
   M --> DB[("people, handles,<br/>connections")]
-  A["Apify<br/>target following lists"] --> F[("follows,<br/>following_scrapes")]
+  FE["Friends' own exports<br/>(who they follow)"] --> F[("follows")]
   G --> F
   DB --> R[find_paths ranking]
   F --> R
@@ -67,39 +69,14 @@ The columns are in `20261205130000_ingest_sources.sql`.
 
 ## Specs for what isn't built
 
-### Apify: target following lists (task 5)
+### Target following lists (task 5)
 
-This is the one paid piece, because nothing free tells us who a creator on Instagram follows.
+No scraping. A friend → target link comes from data someone gave us:
+- **Friends' exports:** a friend who joins uploads their Instagram, TikTok or X export; their `following` becomes `follows` rows. This is the same signal a scraper would buy, with consent.
+- **Bluesky, GitHub, Mastodon:** full public following lists through their official APIs (#22).
+- **Screenshots:** the user screenshots a target's "Followed by …" or "mutual connections" and we read it with OCR.
 
-- **Where it runs:** `NetworkReader.ensureFollowing(target)` (#17) enqueues a `scrape` job. The job calls `followingOf(platform, handle)` and writes:
-  - `follows` rows;
-  - one `following_scrapes` row with `complete` = whether the actor reached the end of the list.
-  `find_paths` replies "on it" and texts back, as it already does for slow tools.
-- **Cache:** skip a target whose list is under 7 days old (`following_scrapes.scraped_at`). Lists are public facts, shared across users, so each one is paid for once.
-- **Budget:**
-  - Every run has `maxTotalChargeUsd` (default $0.50).
-  - Add a daily cap in the job runner. Check `estimateUsd` before a batch.
-  - Rough costs: 20 Instagram targets × 1,000 following ≈ **$10**; 200 Instagram profiles ≈ $0.52; X is about 4× cheaper than Instagram per row.
-  - The $5 free credit covers a demo of about 10 targets. Starter ($19) covers a real weekend.
-- **Actors** (prices as listed by vendors, Dec 2026; ids are in `ACTORS`, one line each to swap):
-
-  | Need | Actor | Price | Note |
-  | --- | --- | --- | --- |
-  | IG following | `publicsignallabs/instagram-following` | ~$0.50/1k | claims no login; free users capped at 5 runs/month |
-  | IG following, fallback | `futurizerush/instagram-following-scraper` | ~$1/1k | needs a session cookie: **burner account only**, never a teammate's |
-  | IG profiles | `apify/instagram-profile-scraper` (official) | ~$2.60/1k | bio, followers, category; no city |
-  | TikTok following | `clockworks/tiktok-followers-scraper` | $1/1k | Apify-maintained |
-  | X following | `kaitoeasyapi/premium-x-follower-scraper-following-data` | ~$0.14/1k | min 30 rows; the official X API is $0.01 *per user* (~$200 per 20k) |
-  | LinkedIn search | `harvestapi/linkedin-profile-search` | $0.10 per 25 | free users capped at 10 runs |
-
-- **Instagram caveat:** Instagram returns `401 require_login` for following lists to logged-out requests. Test the no-login actor on one account before the demo.
-- **Alternatives:**
-  - ScrapeCreators: 100 free credits; has TikTok following, no Instagram or X following.
-  - SocialCrawl: 100 free credits; profiles and search.
-- **Terms:**
-  - Logged-out scraping of public profiles is the lower-risk path.
-  - Logged-in scraping breaks Meta's and LinkedIn's terms and gets accounts banned.
-  - Show users only the intro path, never the scraped list.
+An Apify client was built (#23) and closed unmerged: Instagram following lists need a logged-in session, which breaks Meta's terms.
 
 ### Google Calendar and Gmail live sync
 
@@ -136,12 +113,13 @@ Attendee lists are never public, and public event search was shut down in 2019. 
 - **LinkedIn:**
   - The Connections.csv export works today.
   - Reportedly, **from Dec 20, 2026** the export drops emails, company and title. Export ours before then.
-  - Mutual connections with a target come from the browser agent's `linkedin` playbook, or a screenshot of the target's "mutual connections" page.
-- **Instagram "Followed by …"** on a target's profile is the cheapest friend → target signal there is. Use the browser playbook, or a screenshot read by OCR, then `lib/embed/match.ts` to match names to the user's connections.
+  - Mutual connections with a target come from a screenshot of the target's "mutual connections" page, taken by the user.
+- **Instagram "Followed by …"** on a target's profile is the cheapest friend → target signal there is. The user screenshots it; OCR reads it, then `lib/embed/match.ts` matches names to the user's connections.
+- No automated access to either site: both forbid it in their terms.
 
 ### Browser agent: fast, and the user's own browser
 
-`lib/ingest/browser/` drives the user's installed Chrome with a persistent profile, so it carries the user's own sign-ins.
+`lib/ingest/browser/` drives the user's installed Chrome with a persistent profile, so it carries the user's own sign-ins. It only has playbooks for event pages the user sends (Luma); none for Instagram or LinkedIn, which forbid automated access.
 
 - **Data first:** it records the JSON responses the page loads for that user (the "network tab"). It takes screenshots too, and falls back to OCR when nothing matches.
 - **Pace:**
@@ -195,13 +173,13 @@ The queries were written after reading the seed bios and mostly use synonyms, so
   - Public facts (`people`, `handles`, `follows`) are shared across users.
   - Everything from a user's own exports stays in their `connections`.
 - **Screenshots:** read and discarded; only names and handles are kept.
-- **Secrets:** API keys (`APIFY_TOKEN`, Google OAuth, Luma) live in server env only. Never commit them; gitleaks scans every PR.
+- **Secrets:** API keys (Google OAuth, Luma) live in server env only. Never commit them; gitleaks scans every PR.
 
 ## PRs
 
 - #20 `luke/ingest-exports`: shared types, merge, every export parser, `npm run ingest`, this doc.
 - #21 `luke/ingest-events`: event pages, RSS, screenshots and OCR, browser agent.
 - #22 `luke/embeddings`: embeddings, search eval, pgvector, Bluesky, GitHub and Mastodon.
-- #23 `luke/ingest-apify`: the Apify client.
+- #23 `luke/ingest-apify`: the Apify client. Closed unmerged: no scraping.
 - #24 `luke/schema-ingest`: the `connections` columns and new source, platform and provider values.
 - #25 `luke/ranking-real-world-ties`: meetings, emails and contacts in ranking.
