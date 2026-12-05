@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path to public, extensions;
 
-select plan(5);
+select plan(7);
 
 -- Avery -> Jess. Jess's Instagram following list was scraped completely.
 select results_eq(
@@ -15,6 +15,30 @@ select results_eq(
     ('10000000-0000-4000-8000-000000000005'::uuid, false, true),
     ('10000000-0000-4000-8000-000000000008'::uuid, true,  null::boolean)$$,
   'Jess: Priya is mutual; Jess provably does not follow Noor back; Omar''s own list was never scraped'
+);
+
+-- Real-world ties default to none.
+select results_eq(
+  $$select met_count, last_met_at, email_count, last_email_at, in_contacts
+      from paths_to('20000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000009')
+     where friend_id = '10000000-0000-4000-8000-000000000005'$$,
+  $$values (0, null::timestamptz, 0, null::timestamptz, false)$$,
+  'a friend with no meetings, emails or contact entry'
+);
+
+-- Avery met Noor twice, emailed five times, and has Noor in their contacts.
+update connections
+   set met_count = 2, last_met_at = '2026-11-20 18:00+00', email_count = 5,
+       last_email_at = '2026-11-28 09:00+00', sources = '{ig_scrape,contacts}'
+ where user_id = '20000000-0000-4000-8000-000000000001'
+   and person_id = '10000000-0000-4000-8000-000000000005';
+
+select results_eq(
+  $$select met_count, last_met_at, email_count, last_email_at, in_contacts
+      from paths_to('20000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000009')
+     where friend_id = '10000000-0000-4000-8000-000000000005'$$,
+  $$values (2, '2026-11-20 18:00+00'::timestamptz, 5, '2026-11-28 09:00+00'::timestamptz, true)$$,
+  'meetings, emails and a contacts source come through for ranking'
 );
 
 -- Avery -> Lena. Lena's X following list stopped early.
