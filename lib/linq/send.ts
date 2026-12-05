@@ -1,0 +1,78 @@
+export type SentMessage = {
+  messageId: string
+  chatId: string
+}
+
+/**
+ * POST /v3/messages. With no LINQ_API_KEY, returns a local id and does not
+ * call Linq, so the gateway can be tested before the number is connected.
+ */
+export async function sendLinqMessage(to: string, text: string): Promise<SentMessage> {
+  const key = process.env.LINQ_API_KEY
+  if (!key) {
+    return { messageId: `local-${crypto.randomUUID()}`, chatId: `local-${to}` }
+  }
+
+  const base = process.env.LINQ_API_BASE ?? "https://api.linqapp.com/api/partner"
+  const res = await fetch(`${base}/v3/messages`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${key}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      to: [to],
+      message: { parts: [{ type: "text", value: text }] },
+    }),
+  })
+  if (!res.ok) {
+    const detail = await res.text()
+    throw new Error(`Linq send failed (${res.status}): ${detail.slice(0, 300)}`)
+  }
+  const json = (await res.json()) as {
+    id?: string
+    chat_id?: string
+    chat?: { id?: string }
+    message?: { id?: string }
+    data?: { id?: string; chat?: { id?: string } }
+  }
+  const messageId = json.message?.id ?? json.data?.id ?? json.id
+  const chatId = json.chat?.id ?? json.chat_id ?? json.data?.chat?.id
+  if (!messageId || !chatId) throw new Error("Linq send response did not include a message id and chat id")
+  return { messageId, chatId }
+}
+
+/** POST /v3/chats with several recipients opens the group intro. */
+export async function createLinqGroup(phones: string[], text: string): Promise<SentMessage> {
+  const key = process.env.LINQ_API_KEY
+  if (!key) {
+    return { messageId: `local-group-${crypto.randomUUID()}`, chatId: `local-group-${phones.join("-")}` }
+  }
+  const base = process.env.LINQ_API_BASE ?? "https://api.linqapp.com/api/partner"
+  const res = await fetch(`${base}/v3/chats`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${key}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      to: phones,
+      message: { parts: [{ type: "text", value: text }] },
+    }),
+  })
+  if (!res.ok) {
+    const detail = await res.text()
+    throw new Error(`Linq group failed (${res.status}): ${detail.slice(0, 300)}`)
+  }
+  const json = (await res.json()) as {
+    id?: string
+    chat_id?: string
+    chat?: { id?: string }
+    message?: { id?: string }
+    data?: { id?: string; chat?: { id?: string } }
+  }
+  const messageId = json.message?.id ?? json.data?.id ?? json.id ?? `local-group-${crypto.randomUUID()}`
+  const chatId = json.chat?.id ?? json.chat_id ?? json.data?.chat?.id ?? json.id
+  if (!chatId) throw new Error("Linq group response did not include a chat id")
+  return { messageId, chatId }
+}

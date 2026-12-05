@@ -265,15 +265,17 @@ limit 1;
 
 A user's YES to a proposal applies to the `intro_id` on the latest outbound message in their thread.
 
-**Friend availability.** Counted across all users, so no one is asked too often:
+**Friend availability.** Counted across all users, so no one is asked too often. Open asks and the last ask count the person as friend or as target, since a person has at most one open ask; the yes rate counts only their answers as a friend:
 
 ```sql
-select count(*) filter (where status = 'asking_friend') as open_asks,
-       max(friend_asked_at) as last_asked_at,
-       count(*) filter (where friend_answer = 'yes') as yes_count,
-       count(*) filter (where friend_answer is not null) as answered_count
+select count(*) filter (where (friend_id = :person and status = 'asking_friend')
+                           or (target_id = :person and status = 'asking_target')) as open_asks,
+       greatest(max(friend_asked_at) filter (where friend_id = :person),
+                max(target_asked_at) filter (where target_id = :person)) as last_asked_at,
+       count(*) filter (where friend_id = :person and friend_answer = 'yes') as yes_count,
+       count(*) filter (where friend_id = :person and friend_answer is not null) as answered_count
 from intros
-where friend_id = :friend;
+where friend_id = :person or target_id = :person;
 ```
 
 ## Retention
