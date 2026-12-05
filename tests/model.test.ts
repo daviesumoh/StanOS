@@ -49,6 +49,25 @@ describe("swappable model", { concurrency: 1 }, () => {
     assert.equal(text, "Ask Priya?")
   })
 
+  it("preserves OpenRouter reasoning across tool rounds and requests low effort", async () => {
+    const reasoning = [{ type: "reasoning.encrypted", data: "opaque-provider-state", id: "r1" }]
+    let round = 0
+    const model = openAIModel("anthropic/claude-haiku-5.5", "test-key", "https://openrouter.ai/api/v1", async (_url, init) => {
+      const body = JSON.parse(String(init?.body))
+      assert.deepEqual(body.reasoning, { effort: "low" })
+      round += 1
+      if (round === 1) return Response.json({ choices: [{ message: {
+        content: null,
+        reasoning_details: reasoning,
+        tool_calls: [{ id: "c1", type: "function", function: { name: "get_offerings", arguments: "{}" } }],
+      } }] })
+      assert.deepEqual(body.messages.find((message: { role: string }) => message.role === "assistant").reasoning_details, reasoning)
+      return Response.json({ choices: [{ message: { content: "Ready." } }] })
+    }, "low")
+    assert.equal(await model({ system: "rules", messages: [], callTool: async () => ({}) as never }), "Ready.")
+    assert.equal(round, 2)
+  })
+
   it("runAgent uses the env model and still logs the tool call", async () => {
     process.env.STANOS_MODEL = "openai:gpt-test"
     process.env.OPENAI_API_KEY = "test-key"
