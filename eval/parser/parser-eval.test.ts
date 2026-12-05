@@ -4,7 +4,7 @@ import { parseRules } from '../../lib/ranking/parse-request.ts';
 import type { Goal } from '../../lib/ranking/parse-request.ts';
 import { CASES, HELD_OUT, KNOWN_GAPS } from './cases.ts';
 import { checkFields, score } from './score.ts';
-import { classify, modelParser, Refusal } from './llm.ts';
+import { classify, modelParser, Refusal } from './model-parse.ts';
 
 test('the tuned cases stay fully right, apart from documented gaps (regression guard)', async () => {
   const s = await score(parseRules);
@@ -52,7 +52,7 @@ test('model outcomes are kept apart and only valid answers are scored', async ()
   assert.equal((await classify(complete, 'bad')).outcome, 'invalid');
   assert.equal((await classify(complete, 'no')).outcome, 'refusal');
   assert.equal((await classify(complete, 'err')).outcome, 'error');
-  const m = modelParser('test', complete);
+  const m = modelParser(complete);
   const s = await score(m.parse, [['ok', { city: 'Toronto' }], ['bad', { city: 'Toronto' }], ['no', {}], ['err', {}]]);
   assert.equal(s.cases, 1);
   assert.equal(s.skipped, 3);
