@@ -43,6 +43,11 @@ export interface ProposedIntro {
   status: 'proposed';
   /** Tracked-link code for Stan sale attribution (intros.link_code, unique). */
   link_code: string;
+  /**
+   * The four factors at proposal time (intros.signals, jsonb). Fitting the point values to
+   * outcomes needs what ranking saw then, not what the network looks like later.
+   */
+  signals: ScoredPath['breakdown'];
 }
 
 export interface IntroWriter {
@@ -134,6 +139,7 @@ export async function findPaths(
         reason: p.reason,
         status: 'proposed' as const,
         link_code: newLinkCode(),
+        signals: p.breakdown,
       })),
     );
   }
