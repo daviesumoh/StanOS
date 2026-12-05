@@ -6,6 +6,7 @@
 // question when an answer is needed, name the concrete offer when there is one.
 
 import type { ScoredPath } from './rank.ts';
+import { safeFirstName, safePhrase } from './safe-text.ts';
 
 /** The friend -> target signal behind a path. Asks state only this, never "you know them". */
 export type Tie = 'connected_before' | 'mutual_follow' | 'target_follows_friend' | 'friend_follows_target';
@@ -30,10 +31,25 @@ export interface DraftContext {
 }
 
 const trim = (s: string) => s.replace(/\s+/g, ' ').trim();
+
+/** Clean every field that came from other people before it goes into a text. */
+function clean(c: DraftContext): DraftContext {
+  return {
+    ...c,
+    user: safeFirstName(c.user),
+    friend: c.friend === undefined ? undefined : safeFirstName(c.friend),
+    target: c.target.startsWith('@') ? '@' + safePhrase(c.target.slice(1), 30).replace(/[^\w.]/g, '') : safeFirstName(c.target),
+    reason: safePhrase(c.reason, 160),
+    purpose: safePhrase(c.purpose, 60),
+    offer: c.offer ? { ...c.offer, title: safePhrase(c.offer.title, 60) } : undefined,
+    user_blurb: c.user_blurb === undefined ? undefined : safePhrase(c.user_blurb, 60),
+  };
+}
 const offerPhrase = (c: DraftContext) => (c.offer ? ` around ${c.offer.title}` : '');
 
 /** StanOS → user: suggest the top path. */
-export function proposal(c: DraftContext): string {
+export function proposal(raw: DraftContext): string {
+  const c = clean(raw);
   const more = c.alternatives ? ` (${c.alternatives} other ${c.alternatives === 1 ? 'path' : 'paths'} if not.)` : '';
   if (!c.friend) return trim(`${c.reason} Want me to ask ${c.target} about ${c.purpose}? YES or NO.${more}`);
   return trim(`${c.reason} Ask ${c.friend} to introduce you to ${c.target}? YES or NO.${more}`);
@@ -50,7 +66,8 @@ function tieLine(tie: Tie, t: string): string {
 }
 
 /** StanOS → friend, in their own thread. States the observed tie, never claims more. */
-export function askFriend(c: DraftContext): string {
+export function askFriend(raw: DraftContext): string {
+  const c = clean(raw);
   if (!c.friend) throw new Error('askFriend needs a friend');
   if (!c.tie) throw new Error('askFriend needs the tie, from tieOf(path)');
   return trim(
@@ -60,14 +77,16 @@ export function askFriend(c: DraftContext): string {
 }
 
 /** StanOS → target, after the friend's YES (or directly, on a direct path). */
-export function askTarget(c: DraftContext): string {
+export function askTarget(raw: DraftContext): string {
+  const c = clean(raw);
   const who = c.user_blurb ? `${c.user} (${c.user_blurb})` : c.user;
   const via = c.friend ? `${c.friend} wants to introduce you to ${who}` : `${who} would like to connect with you`;
   return trim(`Hi ${c.target}, ${via} about ${c.purpose}${offerPhrase(c)}. Want me to put you in a group chat? YES or NO.`);
 }
 
 /** Forward blurb the friend sends wherever they already talk to the target. */
-export function forwardBlurb(c: DraftContext): string {
+export function forwardBlurb(raw: DraftContext): string {
+  const c = clean(raw);
   const who = c.user_blurb ? `${c.user}, ${c.user_blurb}` : c.user;
   const offer = c.offer ? ` They're thinking ${c.offer.title}${c.link ? ` (${c.link})` : ''}.` : '';
   return trim(
