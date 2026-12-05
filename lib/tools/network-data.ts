@@ -137,7 +137,13 @@ export function mergeNetworks(parts: Partial[], now = new Date()): Network {
 
 function load(): Network {
   const files = (process.env.STANOS_NETWORK ?? "").split(",").map((s) => s.trim()).filter(Boolean)
-  const parts: Partial[] = files.map((f) => JSON.parse(readFileSync(f, "utf8")) as Partial)
+  // A missing or broken file is skipped with a warning: it must never stop the server starting.
+  const parts: Partial[] = files.flatMap((f) => {
+    try { return [JSON.parse(readFileSync(f, "utf8")) as Partial] } catch (e) {
+      console.warn(`[network] skipping STANOS_NETWORK file ${f}: ${(e as Error).message}`)
+      return []
+    }
+  })
   // STANOS_DEMO_TEAM builds the live demo's team network from handles (lib/demo/team.ts),
   // so a server needs no file. It goes first: its user is the demo user.
   if (process.env.STANOS_DEMO_TEAM) parts.unshift(teamNetwork(parseTeam(process.env.STANOS_DEMO_TEAM)) as Partial)

@@ -11,7 +11,8 @@
     "test:lib": "node --test lib/",
     "eval:search": "node eval/search/run.ts",
     "ingest": "tsx scripts/ingest.ts",
-    "demo:team": "tsx scripts/demo-team.ts"
+    "demo:team": "tsx scripts/demo-team.ts",
+    "doctor": "tsx scripts/doctor.ts"
   },
   "dependencies": {
     "next": "^15.5.4",
