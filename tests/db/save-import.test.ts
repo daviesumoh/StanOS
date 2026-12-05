@@ -132,7 +132,7 @@ describe("saveImport", () => {
       assert.equal(priya.dm_count, 40, "the seed's 40 DMs beat the import's 5")
       assert.equal(priya.met_count, 2)
       assert.equal(priya.i_follow, true, "a follow isn't undone by an import that doesn't mention it")
-      assert.deepEqual(priya.sources, ["contacts", "ig_export"])
+      assert.deepEqual(priya.sources, ["contacts", "ig_export", "ig_scrape"], "the import's source is added to the seed's two")
     })
   })
 

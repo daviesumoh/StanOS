@@ -60,7 +60,7 @@ describe("parseImport", () => {
     ["a blank handle", (raw) => { raw.handles[1].handle = "  " }, /handles\[1\]\.handle must be non-empty text/],
     ["a handle for someone not in the file", (raw) => { raw.handles[1].person_id = "b0000000-0000-4000-8000-000000000009" }, /handles\[1\]\.person_id must be one of people/],
     ["a connection of another user", (raw) => { raw.connections[0].user_id = "b0000000-0000-4000-8000-000000000001" }, /connections\[0\]\.user_id must be users\[0\]\.id/],
-    ["a dropped scrape source", (raw) => { raw.connections[0].sources = ["ig_scrape"] }, /connections\[0\]\.sources has an unknown source: ig_scrape/],
+    ["an unknown source", (raw) => { raw.connections[0].sources = ["myspace"] }, /connections\[0\]\.sources has an unknown source: myspace/],
     ["no sources", (raw) => { raw.connections[1].sources = [] }, /connections\[1\]\.sources must not be empty/],
     ["a negative count", (raw) => { raw.connections[0].dm_count = -1 }, /connections\[0\]\.dm_count must be a whole number/],
     ["a fractional count", (raw) => { raw.connections[0].dm_count = 1.5 }, /connections\[0\]\.dm_count must be a whole number/],
