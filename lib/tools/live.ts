@@ -14,6 +14,10 @@ import { personId } from "@/lib/ingest/merge.ts"
 import { loadEvent, type LoadedEvent } from "@/lib/ingest/load-event.ts"
 import type { Contact } from "@/lib/ingest/types.ts"
 import { proposal } from "@/lib/ranking/drafts.ts"
+import { type ApifyOptions } from "@/lib/ingest/apify.ts"
+import { saveProposed } from "@/lib/intros/flow"
+import { purposeOf } from "@/lib/intros/wording"
+import { scrapeTargets } from "@/lib/tools/scrape"
 import { findPathsTool } from "@/lib/tools/network"
 import { addPerson, network, personByHandle, type NetHandle, type NetPerson } from "@/lib/tools/network-data"
 import { callStub, connectionsFor, toPerson } from "@/lib/tools/stubs"
@@ -24,6 +28,9 @@ type Fetch = Parameters<typeof loadEvent>[1]
 export interface LiveDeps {
   embedder?: Embedder
   fetch?: Fetch
+  apify?: ApifyOptions
+  /** How long find_paths waits for a target's scrape before replying "checking" (ms). */
+  scrapeWaitMs?: number
 }
 
 let sharedEmbedder: Embedder | null = null
@@ -37,7 +44,14 @@ export async function runTool<K extends ToolName>(
   deps: LiveDeps = {},
 ): Promise<ToolOutput[K]> {
   if (name === "find_paths") {
-    return (await findPathsTool(store, ctx, (input as ToolInput["find_paths"]).target_ids)) as ToolOutput[K]
+    const ids = (input as ToolInput["find_paths"]).target_ids
+    // With Apify, fetch who each target follows first. A fast scrape is used right away; a slow
+    // one is reported as `scraping`, and StanOS texts the proposal when it lands.
+    const running = await scrapeTargets(ids, deps.scrapeWaitMs ?? Number(process.env.STANOS_APIFY_WAIT_MS ?? 20_000), deps.apify)
+    const out = await findPathsTool(store, ctx, ids)
+    const scraping = [...running.keys()].filter((t) => !out.intros.some((i) => i.target_id === t))
+    for (const t of scraping) textBackAfterScrape(store, ctx, t, running.get(t)!)
+    return (scraping.length ? { ...out, scraping } : out) as ToolOutput[K]
   }
   if (name === "search_people" && (deps.embedder || process.env.STANOS_SEARCH === "hybrid")) {
     try {
@@ -51,6 +65,26 @@ export async function runTool<K extends ToolName>(
     if (url) return (await loadEventTool(store, ctx, url, deps.fetch)) as unknown as ToolOutput[K]
   }
   return callStub(name, ctx, input)
+}
+
+const firstName = (id: string | null) => network.people.find((p) => p.id === id)?.name?.split(/\s+/)[0] ?? null
+const atHandle = (id: string) => {
+  const h = network.handles.find((x) => x.person_id === id && x.platform === "instagram") ?? network.handles.find((x) => x.person_id === id)
+  return h ? `@${h.handle}` : (firstName(id) ?? "them")
+}
+
+/** When a target's scrape finishes, rank again and text the user the best path (or that there's none). */
+function textBackAfterScrape(store: Store, ctx: ToolContext, target: string, done: Promise<number>): void {
+  void done.then(async () => {
+    const { intros } = await findPathsTool(store, ctx, [target])
+    // Intros need a request (#30); the user's text normally opened one, but don't lose a path if not.
+    const request = store.listOpenRequests(ctx.userId)[0] ?? (intros.length ? store.insertRequest({ userId: ctx.userId, text: `meet ${atHandle(target)}` }) : undefined)
+    const top = intros.length ? saveProposed(store, ctx.userId, request?.id ?? null, intros) : null
+    const summary = top && intros[0]
+      ? proposal({ user: "you", friend: firstName(intros[0].friend_id) ?? undefined, target: atHandle(target), reason: intros[0].reason, purpose: purposeOf(request?.goal as never), alternatives: intros.length - 1 })
+      : `I checked who ${atHandle(target)} follows, and nobody in your network is connected to them yet.`
+    store.enqueueJob({ kind: "slow_tool", userId: ctx.userId, runAt: new Date().toISOString(), payload: { summary, intro_id: top?.id ?? null } })
+  }).catch(() => undefined)
 }
 
 /** Niche search over people the user doesn't already know. */

@@ -109,7 +109,8 @@ export type ToolOutput = {
   search_people: { people: Person[] }
   lookup_person: { people: Person[] }
   my_network: { people: Person[] }
-  find_paths: { intros: PathIntro[] }
+  /** scraping: targets whose following list is still being fetched; StanOS texts back after. */
+  find_paths: { intros: PathIntro[]; scraping?: string[] }
   load_event: { event_id: string; title: string; attendee_ids: string[] }
   read_logged_in_page: { ok: false; reason: "not_connected" }
   get_offerings: { offerings: Offering[] }

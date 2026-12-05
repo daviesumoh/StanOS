@@ -157,3 +157,28 @@ export function personByHandle(platform: string, handle: string): NetPerson | nu
   const h = network.handles.find((x) => x.platform === platform && x.handle.toLowerCase() === handle.toLowerCase())
   return h ? network.people.find((p) => p.id === h.person_id) ?? null : null
 }
+
+// ---- Writes from scrapes (lib/tools/scrape.ts). In memory until the Postgres write side lands
+// (Davies, #2 step 3); scrape code only calls these two.
+
+/** A user's tie to a person, e.g. from their Instagram following. Merges into an existing row. */
+export function addConnection(row: { user_id: string; person_id: string; i_follow?: boolean; follows_me?: boolean; source: string }): void {
+  const prev = network.connections.find((c) => c.user_id === row.user_id && c.person_id === row.person_id) as Record<string, unknown> | undefined
+  if (prev) {
+    if (row.i_follow) prev.i_follow = true
+    if (row.follows_me) prev.follows_me = true
+    prev.sources = [...new Set([...((prev.sources as string[]) ?? []), row.source])].sort()
+    return
+  }
+  network.connections.push({
+    user_id: row.user_id, person_id: row.person_id, i_follow: Boolean(row.i_follow), follows_me: Boolean(row.follows_me),
+    dm_count: 0, last_dm_at: null, comment_count: 0, like_count: 0, phone: null, sources: [row.source], updated_at: new Date().toISOString(),
+  } as unknown as NetConnection)
+}
+
+/** follower → followed, once. */
+export function addFollow(follower: string, followed: string, platform: string): void {
+  if (follower === followed) return
+  if (network.follows.some((f) => f.follower_id === follower && f.followed_id === followed)) return
+  network.follows.push({ follower_id: follower, followed_id: followed, platform, seen_at: new Date().toISOString() } as NetFollow)
+}

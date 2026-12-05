@@ -2,7 +2,7 @@
 
 Issue #1 tasks 3–10. Everything that turns a user's accounts, exports, calendars and events into `people`, `handles`, `connections` and `follows`.
 
-Rule: **only data people give us, official APIs, and pages the user sends us.** That means each user's own data exports, documented APIs (Google Calendar, Gmail and Contacts, Bluesky, GitHub, Mastodon), public event pages the user links, and screenshots the user takes. No scraping: no Apify, and no automated access to Instagram or LinkedIn, whose terms forbid it.
+Rule: **free and official first, Apify where nothing else gives the data.** That means each user's own data exports, documented APIs (Google Calendar, Gmail and Contacts, Bluesky, GitHub, Mastodon), public event pages the user links, and screenshots the user takes. Apify fills the gap: who users and targets follow (below).
 
 Who a *target* follows comes from people who joined: when a friend uploads their own Instagram export, their following list is theirs to share. The graph grows with every user.
 
@@ -25,7 +25,7 @@ Who a *target* follows comes from people who joined: when a friend uploads their
 | Screenshots | **Working** (macOS) | `screenshot.ts`, `scripts/ocr.swift` | names and @handles from guest lists, "Followed by", LinkedIn mutuals | free (Apple Vision, about 2 s) |
 | Browser agent | **Built**, tested on a local page only | `lib/ingest/browser/` | event pages the user sends (Luma), from the user's own Chrome; no Instagram or LinkedIn | free, runs locally |
 | Embeddings | **Working** | `lib/embed/` | niche search over bios; fuzzy name matching | free, local model |
-| Apify | **Dropped** (#23 closed) | none | scraping, against Meta's terms | none |
+| Apify | **Wired** (needs `APIFY_TOKEN`) | `apify.ts`, `lib/tools/scrape.ts` | who a user follows at sign-up; who a target follows in `find_paths` | $5/month free credit, $0.50 cap per run |
 | Google Calendar / Gmail live sync | Spec | below | the same as the .ics and .mbox imports, kept fresh | free (Google app in testing mode) |
 | Luma host API | Spec | below | full guest lists for events the user hosts | Luma Plus |
 | Eventbrite organizer API | Spec | below | attendees of the user's own events | free |
@@ -85,14 +85,16 @@ The columns are in `20261205130000_ingest_sources.sql`.
 
 ## Specs for what isn't built
 
-### Target following lists (task 5)
+### Apify: sign-up and target following lists (tasks 4 and 5)
 
-No scraping. A friend → target link comes from data someone gave us:
-- **Friends' exports:** a friend who joins uploads their Instagram, TikTok or X export; their `following` becomes `follows` rows. This is the same signal a scraper would buy, with consent.
-- **Bluesky, GitHub, Mastodon:** full public following lists through their official APIs (#22).
-- **Screenshots:** the user screenshots a target's "Followed by …" or "mutual connections" and we read it with OCR.
+Back on for the hackathon. `lib/tools/scrape.ts`, only when `APIFY_TOKEN` is set:
+- **Sign-up:** after a user texts their Instagram and X handles, the scrape job pulls who they follow. Each account becomes a person and a connection (`i_follow`), plus a follow edge others can route through. The user hears "You're set up. I can see N accounts you follow."
+- **Targets:** `find_paths` first pulls who each target follows (Instagram, else X), keeping only accounts already in the network. If the run finishes within `STANOS_APIFY_WAIT_MS` (20 s), the path is used right away. Otherwise the agent replies "Checking who @x follows on Instagram…", and when the run lands StanOS ranks again and texts the proposal (a `slow_tool` job with the intro, so YES works).
+- **Budget:** $0.50 cap per run; `STANOS_APIFY_MAX_RUNS` (30) per server process; each target at most once per process.
+- **Writes:** go through `addConnection` and `addFollow` in `lib/tools/network-data.ts`, which Davies's Postgres write side can take over.
+- **Actors:** in `ACTORS` (`lib/ingest/apify.ts`), one line each to swap. The Instagram following actor claims to work without a login; check it on one account first.
 
-An Apify client was built (#23) and closed unmerged: Instagram following lists need a logged-in session, which breaks Meta's terms.
+Friends' own exports and the Bluesky, GitHub and Mastodon APIs still add follows for free.
 
 ### Google Calendar and Gmail live sync
 
