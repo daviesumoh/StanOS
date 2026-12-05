@@ -122,3 +122,10 @@ test('fix 10: every proposed intro gets a unique link code', async () => {
   assert.ok(codes.every((c) => typeof c === 'string' && /^[A-Za-z0-9_-]{10}$/.test(c)));
   assert.equal(new Set(codes).size, codes.length);
 });
+
+test('proposed intros store the four factors for later fitting', async () => {
+  const net = new MemoryNetwork(seed());
+  await findPaths({ user_id: 'u_me', request_id: 'r', target_ids: ['jess'] }, net, net, { now: NOW });
+  const priya = net.t.intros.find((i) => i.friend_id === 'priya') as unknown as { signals: Record<string, number> };
+  assert.deepEqual(priya.signals, { user_friend: 3, friend_target: 3, availability: 1, yes_rate: 0.5 });
+});
