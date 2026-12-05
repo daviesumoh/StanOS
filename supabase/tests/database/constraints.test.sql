@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path to public, extensions;
 
-select plan(25);
+select plan(30);
 
 insert into people (id, name) values
   ('bbbbbbbb-0000-4000-8000-000000000001', 'User'),
@@ -133,6 +133,37 @@ select throws_ok(
     where user_id = 'cccccccc-0000-4000-8000-000000000001'$$,
   '23503', null, 'an intro cannot point at another user''s chat');
 
+-- Queued asks and jobs
+
+insert into intros (request_id, user_id, friend_id, target_id, score, reason, status, friend_answer, draft)
+  values ('dddddddd-0000-4000-8000-000000000004', 'cccccccc-0000-4000-8000-000000000004',
+          'bbbbbbbb-0000-4000-8000-000000000002', 'bbbbbbbb-0000-4000-8000-000000000003', 2, 'x',
+          'waiting_target', 'yes', 'Want to meet?');
+
+select is(
+  (select awaiting_id from intros where status = 'waiting_target' and user_id = 'cccccccc-0000-4000-8000-000000000004'),
+  null,
+  'a queued ask to the target is not waiting on anyone yet'
+);
+
+select lives_ok(
+  $$insert into intros (request_id, user_id, target_id, score, reason, status, target_asked_at)
+    values ('dddddddd-0000-4000-8000-000000000001', 'cccccccc-0000-4000-8000-000000000001',
+            'bbbbbbbb-0000-4000-8000-000000000003', 1, 'x', 'asking_target', now())$$,
+  'a person can be asked while another intro waits to ask them');
+
+select throws_ok(
+  $$insert into jobs (kind, user_id, run_at) values ('email', 'cccccccc-0000-4000-8000-000000000001', now())$$,
+  '23514', null, 'unknown job kinds are rejected');
+
+insert into jobs (kind, user_id, run_at) values ('reminder', 'cccccccc-0000-4000-8000-000000000001', now());
+
+insert into webhook_deliveries (delivery_id) values ('delivery-1');
+
+select throws_ok(
+  $$insert into webhook_deliveries (delivery_id) values ('delivery-1')$$,
+  '23505', null, 'a Linq delivery can be claimed once');
+
 -- Messages, chats and sales
 
 insert into chats (id, linq_chat_id, kind, user_id)
@@ -172,6 +203,11 @@ select ok(
   and not exists (select 1 from messages where chat_id = 'eeeeeeee-0000-4000-8000-000000000001')
   and exists (select 1 from people where id = 'bbbbbbbb-0000-4000-8000-000000000001'),
   'deleting a user removes their requests, intros and messages and keeps their person row'
+);
+
+select ok(
+  not exists (select 1 from jobs where user_id = 'cccccccc-0000-4000-8000-000000000001'),
+  'deleting a user removes their jobs'
 );
 
 select ok(

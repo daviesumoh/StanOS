@@ -195,3 +195,10 @@ insert into sales (user_id, intro_id, order_id, amount_cents, currency, sold_at)
 insert into tool_calls (user_id, request_id, tool, input) values
   ('20000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000001', 'search_people',
    '{"query": "makeup creator", "filters": {"city": "Toronto", "followers_min": 20000, "followers_max": 100000}}');
+
+insert into jobs (kind, user_id, run_at, payload, done_at) values
+  ('scrape',   '20000000-0000-4000-8000-000000000001', now() - interval '3 days', '{"instagram": "avery_lin_demo", "x": null}', now() - interval '3 days'),
+  ('reminder', '20000000-0000-4000-8000-000000000001', now() + interval '1 day',  '{"body": "Sam is at Creator Night and ready to introduce you to Lena."}', null);
+
+insert into webhook_deliveries (delivery_id, received_at) values
+  ('seed-delivery-1', now() - interval '2 hours');
