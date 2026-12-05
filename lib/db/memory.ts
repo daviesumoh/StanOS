@@ -54,6 +54,7 @@ export type RequestRow = {
 
 export type IntroStatus =
   | "proposed"
+  | "reviewing"
   | "approved"
   | "asking_friend"
   | "waiting_target"

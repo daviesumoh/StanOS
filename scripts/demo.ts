@@ -97,6 +97,9 @@ async function main() {
   )
 
   print(await text(ALEX, "YES"))
+  print(await text(ALEX, "mention I run the Brand Deals Workshop"))
+  print(await text(ALEX, "make it more casual"))
+  print(await text(ALEX, "send"))
   print(await text(PRIYA, "yes"))
   print(await text(JESS, "sure!"))
 

@@ -268,7 +268,10 @@ Partial index on `run_at` for unfinished jobs, so finding due work stays cheap.
 ```mermaid
 stateDiagram-v2
     [*] --> proposed: find_paths
-    proposed --> approved: user YES
+    proposed --> reviewing: user YES (draft shown)
+    reviewing --> reviewing: user feedback (draft revised)
+    reviewing --> approved: user SEND
+    reviewing --> skipped: user cancels
     proposed --> skipped: user picks another
     approved --> asking_friend: send_ask (friend)
     approved --> asking_target: send_ask (direct path)
