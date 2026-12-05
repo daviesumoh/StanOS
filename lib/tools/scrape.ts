@@ -56,7 +56,7 @@ export async function scrapeUserFollowing(
     for (const acct of list.following) {
       const pid = personFor(platform, acct.handle, acct.name)
       if (pid === user.person_id) continue
-      addConnection({ user_id: user.id, person_id: pid, i_follow: true, source: platform === "instagram" ? "apify_instagram" : "apify_x" })
+      addConnection({ user_id: user.id, person_id: pid, i_follow: true, source: platform === "instagram" ? "ig_scrape" : "x_scrape" }) // the schema's connections.sources values
       addFollow(user.person_id, pid, platform)
       n++
     }
