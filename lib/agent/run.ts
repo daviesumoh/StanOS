@@ -4,7 +4,7 @@ import { runTool, type LiveEventOutput } from "@/lib/tools/live"
 import type { Store } from "@/lib/db/memory"
 import { saveProposed } from "@/lib/intros/flow"
 import { TOOL_NAMES, type ToolInput, type ToolName, type ToolOutput } from "@/lib/tools/types"
-import { scriptedModel } from "@/lib/agent/scripted"
+import { modelFromEnv } from "@/lib/agent/model"
 
 export type ThreadMessage = {
   role: "user" | "assistant"
@@ -56,7 +56,7 @@ export async function runAgent(input: {
     `Open intros: ${JSON.stringify(openIntros.map((intro) => ({ id: intro.id, status: requesterView(intro.status, intro.friend_id), reason: intro.reason })))}`,
   ].join("\n")
 
-  const model = input.model ?? scriptedModel
+  const model = input.model ?? modelFromEnv()
   let introId: string | null = null
   let deferred = false
   const text = await model({

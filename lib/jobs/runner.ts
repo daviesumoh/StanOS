@@ -58,6 +58,8 @@ async function runDueOnce(store: Store, messenger: Messenger, now: Date): Promis
 }
 
 export function ensureJobLoop(store: Store, messenger: Messenger): void {
+  // On Vercel the cron route runs due jobs. A timer inside one function dies with that instance.
+  if (process.env.VERCEL) return
   const globalLoop = globalThis as unknown as { __stanosJobLoop?: boolean }
   if (globalLoop.__stanosJobLoop) return
   globalLoop.__stanosJobLoop = true
