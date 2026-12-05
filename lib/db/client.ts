@@ -15,7 +15,23 @@ export function db(): postgres.Sql {
     max: 5,
     connect_timeout: 10,
     idle_timeout: 20,
-    connection: { statement_timeout: 5000, application_name: "stanos" },
+    connection: { application_name: "stanos" },
   })
   return globalDb.__stanosDb
+}
+
+/**
+ * Runs one query with a 5 second statement timeout; a query that runs longer fails with
+ * code 57014. The timeout is set with SET LOCAL in the query's own transaction, because
+ * Supabase's transaction-mode pooler doesn't apply settings sent when a connection opens.
+ * Called with a transaction, it uses a savepoint, and the timeout lasts until that
+ * transaction ends.
+ */
+export async function withTimeout<T extends readonly postgres.MaybeRow[]>(
+  sql: postgres.Sql | postgres.TransactionSql,
+  query: (tx: postgres.TransactionSql) => postgres.PendingQuery<T>,
+): Promise<T> {
+  const run = (tx: postgres.TransactionSql) => [tx`set local statement_timeout = '5s'`, query(tx)] as const
+  const [, rows] = "savepoint" in sql ? await sql.savepoint(run) : await sql.begin(run)
+  return rows as T
 }
