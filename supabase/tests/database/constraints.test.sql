@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path to public, extensions;
 
-select plan(30);
+select plan(34);
 
 insert into people (id, name) values
   ('bbbbbbbb-0000-4000-8000-000000000001', 'User'),
@@ -132,6 +132,35 @@ select throws_ok(
   $$update intros set chat_id = 'eeeeeeee-0000-4000-8000-000000000004'
     where user_id = 'cccccccc-0000-4000-8000-000000000001'$$,
   '23503', null, 'an intro cannot point at another user''s chat');
+
+-- Ranking signals
+
+select lives_ok(
+  $$insert into intros (request_id, user_id, friend_id, target_id, score, reason, signals)
+    values ('dddddddd-0000-4000-8000-000000000001', 'cccccccc-0000-4000-8000-000000000001',
+            'bbbbbbbb-0000-4000-8000-000000000002', 'bbbbbbbb-0000-4000-8000-000000000003', 4.5, 'x',
+            '{"user_friend": 3, "friend_target": 3, "availability": 1, "yes_rate": 0.5}')$$,
+  'an intro stores the four ranking factors it was proposed with');
+
+select throws_ok(
+  $$insert into intros (request_id, user_id, target_id, score, reason, signals)
+    values ('dddddddd-0000-4000-8000-000000000001', 'cccccccc-0000-4000-8000-000000000001',
+            'bbbbbbbb-0000-4000-8000-000000000003', 1, 'x',
+            '{"user_friend": 1, "friend_target": 1, "availability": 1}')$$,
+  '23514', null, 'signals missing a factor are rejected');
+
+select throws_ok(
+  $$insert into intros (request_id, user_id, target_id, score, reason, signals)
+    values ('dddddddd-0000-4000-8000-000000000001', 'cccccccc-0000-4000-8000-000000000001',
+            'bbbbbbbb-0000-4000-8000-000000000003', 1, 'x',
+            '{"user_friend": "3", "friend_target": 1, "availability": 1, "yes_rate": 0.5}')$$,
+  '23514', null, 'a factor stored as text is rejected');
+
+select throws_ok(
+  $$insert into intros (request_id, user_id, target_id, score, reason, signals)
+    values ('dddddddd-0000-4000-8000-000000000001', 'cccccccc-0000-4000-8000-000000000001',
+            'bbbbbbbb-0000-4000-8000-000000000003', 1, 'x', '[3, 3, 1, 0.5]')$$,
+  '23514', null, 'signals that are not an object are rejected');
 
 -- Queued asks and jobs
 
