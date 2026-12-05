@@ -9,7 +9,11 @@ import { createLinqGroup, sendLinqMessage } from "@/lib/linq/send"
 import { XRateLimited, xAccount, xApi, xConnected, xUser } from "./client"
 
 /** What /api/health shows about X polling (no secrets). */
-export const xPollStats = { started: false, polls: 0, lastPollAt: null as string | null, lastOkAt: null as string | null, lastError: null as string | null, handled: 0, lastHandledAt: null as string | null }
+// On globalThis: Next bundles instrumentation.ts and the API routes separately, so a module-level
+// object would be a different copy in /api/health than in the poller.
+type Stats = { started: boolean; polls: number; lastPollAt: string | null; lastOkAt: string | null; lastError: string | null; handled: number; lastHandledAt: string | null }
+const gs = globalThis as unknown as { __stanosXStats?: Stats }
+export const xPollStats: Stats = (gs.__stanosXStats ??= { started: false, polls: 0, lastPollAt: null, lastOkAt: null, lastError: null, handled: 0, lastHandledAt: null })
 
 type DmEvent = { id: string; event_type: string; text?: string; sender_id?: string; dm_conversation_id?: string; created_at?: string }
 
