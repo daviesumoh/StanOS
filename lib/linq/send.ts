@@ -47,6 +47,12 @@ export function recipientAllowed(phones: string[]): boolean {
  * call Linq, so the gateway can be tested before the number is connected.
  */
 export async function sendLinqMessage(to: string, text: string): Promise<SentMessage> {
+  // An X user ("x:<id>") gets an X DM from @StanOS instead (lib/x).
+  if (to.startsWith("x:")) {
+    if (!recipientAllowed([to])) return { messageId: `blocked-${crypto.randomUUID()}`, chatId: `blocked-${to}` }
+    const { xSend } = await import("@/lib/x/client")
+    return xSend(to, text)
+  }
   if (!recipientAllowed([to])) {
     console.warn(`[linq] not sending to ${to}: not opted in and not in STANOS_SEND_ONLY_TO`)
     return { messageId: `blocked-${crypto.randomUUID()}`, chatId: `blocked-${to}` }
@@ -88,6 +94,22 @@ export async function sendLinqMessage(to: string, text: string): Promise<SentMes
 
 /** POST /v3/messages with several recipients opens the group intro and selects a sending line. */
 export async function createLinqGroup(phones: string[], text: string): Promise<SentMessage> {
+  const onX = phones.filter((p) => p.startsWith("x:"))
+  if (onX.length === phones.length) {
+    // Everyone's on X: a group DM from @StanOS.
+    const { xGroup } = await import("@/lib/x/client")
+    return xGroup(phones, text)
+  }
+  if (onX.length) {
+    // Mixed iMessage and X: no app has a group across both, so each person gets the intro on
+    // their own app, with how to reach the others.
+    const reach = await Promise.all(phones.map(async (p) => (p.startsWith("x:") ? `on X (x.com/i/user/${p.slice(2)})` : p)))
+    for (const [i, p] of phones.entries()) {
+      const others = phones.map((_, j) => j).filter((j) => j !== i).map((j) => reach[j]).join(", ")
+      await sendLinqMessage(p, `${text}\nReach each other: ${others}`)
+    }
+    return { messageId: `split-${crypto.randomUUID()}`, chatId: `split-${phones.join("-")}` }
+  }
   if (!recipientAllowed(phones)) {
     console.warn(`[linq] not opening a group with ${phones.join(", ")}: not all opted in or in STANOS_SEND_ONLY_TO`)
     return { messageId: `blocked-group-${crypto.randomUUID()}`, chatId: `blocked-group-${phones.join("-")}` }
