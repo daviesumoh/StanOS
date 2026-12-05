@@ -1,9 +1,13 @@
 import { runAgent } from "@/lib/agent/run"
+import { parseRules, type Goal } from "@/lib/ranking/parse-request.ts"
+import { isNewAsk, mergeGoal } from "@/lib/agent/goal"
 import { parseHandles, shortReply } from "@/lib/approval"
 import { fixtureUserByPhone } from "@/lib/directory"
 import type { Store, UserRow } from "@/lib/db/memory"
 import { runDue } from "@/lib/jobs/runner"
-import { routeShortReply } from "@/lib/gateway/route-reply"
+import { routeRelay, routeReview, routeShortReply } from "@/lib/gateway/route-reply"
+import { openAskFor } from "@/lib/intros/flow"
+import { pendingRelays, relayReminder } from "@/lib/gateway/route-reply"
 import type { InboundMessage } from "@/lib/linq/parse"
 import { createLinqGroup, sendLinqMessage, type SentMessage } from "@/lib/linq/send"
 
@@ -80,6 +84,13 @@ async function decideReply(input: {
   messenger: { send: (to: string, text: string) => Promise<SentMessage>; group: (phones: string[], text: string) => Promise<SentMessage> }
   now: Date
 }): Promise<{ text: string; introId: string | null }> {
+  // Explicit TELL / DON'T TELL first: they're never draft feedback or a yes to something else.
+  const relayed = await routeRelay({ store: input.store, user: input.user, text: input.text, messenger: input.messenger })
+  if (relayed) return { text: relayed.reply, introId: relayed.introId }
+
+  const reviewed = await routeReview({ store: input.store, user: input.user, text: input.text, messenger: input.messenger, now: input.now })
+  if (reviewed) return { text: reviewed.reply, introId: reviewed.introId }
+
   const answer = shortReply(input.text)
   if (answer) {
     const routed = await routeShortReply({
@@ -96,6 +107,10 @@ async function decideReply(input: {
   const handles = input.store.listHandles(input.user.person_id)
   const ready = handles.some((handle) => handle.platform === "instagram") && handles.some((handle) => handle.platform === "x")
   if (!ready) {
+    // Someone answering an ask, or deciding on a relay, is never sent into sign-up.
+    if (openAskFor(input.store, input.user.person_id)) return { text: "Just reply YES or NO.", introId: null }
+    const relay = pendingRelays(input.store, input.user.person_id)[0]
+    if (relay && !parseHandles(input.text)) return { text: relayReminder(input.store, relay), introId: null }
     const parsed = parseHandles(input.text)
     if (!parsed) {
       return { text: "Text me your Instagram and X handles, like @name and @name.", introId: null }
@@ -113,9 +128,17 @@ async function decideReply(input: {
     return { text: "On it.", introId: null }
   }
 
-  if (input.text.trim() && input.store.listOpenRequests(input.user.id).length === 0) {
-    input.store.insertRequest({ userId: input.user.id, text: input.text })
+  if (input.text.trim()) {
+    // A new ask closes the open request; a follow-up ("make it 50k+") refines it.
+    const parsed = parseRules(input.text)
+    const open = input.store.listOpenRequests(input.user.id)[0]
+    if (open && !isNewAsk(parsed)) {
+      input.store.updateRequest(open.id, { text: `${open.text}\n${input.text}`, goal: mergeGoal(open.goal as Partial<Goal> | null, parsed) })
+    } else {
+      if (open) input.store.updateRequest(open.id, { status: "done" })
+      input.store.insertRequest({ userId: input.user.id, text: input.text, goal: parsed })
+    }
   }
-  const turned = await runAgent({ store: input.store, userId: input.user.id, chatId: input.chatId })
+  const turned = await runAgent({ store: input.store, userId: input.user.id, chatId: input.chatId, now: input.now })
   return { text: turned.reply, introId: turned.introId }
 }

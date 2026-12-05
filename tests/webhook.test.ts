@@ -109,8 +109,8 @@ describe("inbound gateway", () => {
     assert.equal(snap.chats.length, 1)
     assert.equal(snap.messages.length, 2)
     const reply = snap.messages.find((row) => row.direction === "out")?.body ?? ""
-    assert.match(reply, /Priya knows @glambyjess/)
-    assert.match(reply, /Ask Priya\?/)
+    assert.match(reply, /^Priya and Jess follow each other, and you DMed Priya/)
+    assert.match(reply, /Ask Priya to introduce you to @glambyjess\?/)
     assert.equal(snap.toolCalls.some((call) => call.tool === "send_ask"), false)
     assert.ok(snap.toolCalls.every((call) => call.user_id === snap.users[0]?.id))
   })

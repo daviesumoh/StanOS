@@ -167,6 +167,7 @@ Primary key `(user_id, person_id)`. Index on `person_id`.
 | link_code | text, unique | Tracked link for Stan sales |
 | link_clicks | int | Clicks on the tracked link |
 | awaiting_id | uuid, generated | Who the intro is waiting on; see below |
+| signals | jsonb | Ranking factors at proposal time: `user_friend`, `friend_target`, `availability`, `yes_rate`. Used to fit the point values to outcomes |
 | created_at | timestamptz | |
 
 `awaiting_id` is generated from the status: the friend while `asking_friend`, the target while `asking_target`, otherwise null. A unique index on it means a person has at most one open ask across both roles, even when two senders race.
@@ -268,7 +269,10 @@ Partial index on `run_at` for unfinished jobs, so finding due work stays cheap.
 ```mermaid
 stateDiagram-v2
     [*] --> proposed: find_paths
-    proposed --> approved: user YES
+    proposed --> reviewing: user YES (draft shown)
+    reviewing --> reviewing: user feedback (draft revised)
+    reviewing --> approved: user SEND
+    reviewing --> skipped: user cancels
     proposed --> skipped: user picks another
     approved --> asking_friend: send_ask (friend)
     approved --> asking_target: send_ask (direct path)

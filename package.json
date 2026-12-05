@@ -6,7 +6,9 @@
     "build": "next build",
     "start": "next start",
     "test": "tsx --test tests/*.test.ts",
-    "test:db": "tsx --test tests/db/*.test.ts"
+    "test:db": "tsx --test tests/db/*.test.ts",
+    "demo": "tsx scripts/demo.ts",
+    "test:lib": "node --test lib/"
   },
   "dependencies": {
     "next": "^15.5.4",

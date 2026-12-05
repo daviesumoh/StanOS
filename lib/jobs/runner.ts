@@ -1,5 +1,7 @@
 import type { Messenger } from "@/lib/intros/flow"
-import { askDraft, expireDue, sendAsk } from "@/lib/intros/flow"
+import { askDraft, expireDue, retryQueuedRelays, sendAsk } from "@/lib/intros/flow"
+import { targetAskText } from "@/lib/intros/wording"
+import { fixturePerson } from "@/lib/directory"
 import type { Store } from "@/lib/db/memory"
 
 let running: Promise<void> | null = null
@@ -14,6 +16,7 @@ export function runDue(store: Store, messenger: Messenger, now = new Date()): Pr
 
 async function runDueOnce(store: Store, messenger: Messenger, now: Date): Promise<void> {
   await expireDue(store, now, messenger)
+  await retryQueuedRelays(store, messenger)
   for (const intro of store.listIntros()) {
     const user = store.findUserById(intro.user_id)
     if (!user) continue
@@ -23,11 +26,17 @@ async function runDueOnce(store: Store, messenger: Messenger, now: Date): Promis
       store,
       intro,
       to,
-      draft: intro.draft ?? askDraft(intro, user.name ?? "Someone"),
+      draft: intro.draft ?? (to === "friend" ? askDraft(store, intro, user.name ?? "Someone") : targetAskText(store, intro, user.name ?? "Someone")),
       messenger,
       now,
     })
-    if (!result.waiting) await messenger.send(user.phone, result.text)
+    // The requester hears about their own leg: the friend ask, or a direct ask to the target.
+    if (!result.waiting && (to === "friend" || !intro.friend_id)) await messenger.send(user.phone, result.text)
+    // A delayed ask to the target is the friend's business: tell the friend, not the requester.
+    if (!result.waiting && to === "target" && intro.friend_id) {
+      const friend = fixturePerson(intro.friend_id)
+      if (friend?.phone) await messenger.send(friend.phone, result.text)
+    }
   }
   for (const job of store.listDueJobs(now.toISOString())) {
     const user = store.findUserById(job.user_id)
