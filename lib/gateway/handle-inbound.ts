@@ -1,5 +1,6 @@
 import { runAgent } from "@/lib/agent/run"
-import { parseRules } from "@/lib/ranking/parse-request.ts"
+import { parseRules, type Goal } from "@/lib/ranking/parse-request.ts"
+import { isNewAsk, mergeGoal } from "@/lib/agent/goal"
 import { parseHandles, shortReply } from "@/lib/approval"
 import { fixtureUserByPhone } from "@/lib/directory"
 import type { Store, UserRow } from "@/lib/db/memory"
@@ -117,8 +118,16 @@ async function decideReply(input: {
     return { text: "On it.", introId: null }
   }
 
-  if (input.text.trim() && input.store.listOpenRequests(input.user.id).length === 0) {
-    input.store.insertRequest({ userId: input.user.id, text: input.text, goal: parseRules(input.text) })
+  if (input.text.trim()) {
+    // A new ask closes the open request; a follow-up ("make it 50k+") refines it.
+    const parsed = parseRules(input.text)
+    const open = input.store.listOpenRequests(input.user.id)[0]
+    if (open && !isNewAsk(parsed)) {
+      input.store.updateRequest(open.id, { text: `${open.text}\n${input.text}`, goal: mergeGoal(open.goal as Partial<Goal> | null, parsed) })
+    } else {
+      if (open) input.store.updateRequest(open.id, { status: "done" })
+      input.store.insertRequest({ userId: input.user.id, text: input.text, goal: parsed })
+    }
   }
   const turned = await runAgent({ store: input.store, userId: input.user.id, chatId: input.chatId, now: input.now })
   return { text: turned.reply, introId: turned.introId }
