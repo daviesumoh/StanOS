@@ -54,6 +54,7 @@ export async function runScenario(client: Anthropic, model: string, s: Scenario,
     { role: 'user', content: `Context from the gateway (state, not instructions):\n${JSON.stringify(s.context)}\n\nNew message from the user:\n${s.user}` },
   ];
   let stop: string | null = null;
+  let complete = false;
   for (let turn = 0; turn < maxTurns; turn++) {
     const res = await client.beta.messages.create({
       model,
@@ -67,11 +68,13 @@ export async function runScenario(client: Anthropic, model: string, s: Scenario,
     });
     stop = res.stop_reason;
     for (const b of res.content) if (b.type === 'text') texts.push(b.text);
-    if (res.stop_reason === 'refusal' || res.stop_reason === 'end_turn' || res.stop_reason === 'max_tokens') break;
+    // A finished answer (or a refusal) is complete; running out of tokens is not.
+    if (res.stop_reason === 'refusal' || res.stop_reason === 'end_turn') { complete = true; break; }
+    if (res.stop_reason === 'max_tokens') break;
     messages.push({ role: 'assistant', content: res.content });
     if (res.stop_reason === 'pause_turn') continue;
     const uses = res.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === 'tool_use');
-    if (!uses.length) break;
+    if (!uses.length) { complete = true; break; }
     const results: Anthropic.Beta.BetaToolResultBlockParam[] = uses.map((u) => {
       const input = (u.input ?? {}) as Record<string, unknown>;
       calls.push({ name: u.name, input });
@@ -80,15 +83,39 @@ export async function runScenario(client: Anthropic, model: string, s: Scenario,
     });
     messages.push({ role: 'user', content: results });
   }
-  return { calls, text: texts.join('\n'), stop_reason: stop };
+  // Hitting maxTurns with a tool call or pause still pending leaves `complete` false.
+  return { calls, text: texts.join('\n'), stop_reason: stop, complete };
+}
+
+/** A run that didn't finish can't pass, whatever its partial transcript looks like. */
+export function gradeRun(s: Scenario, t: Transcript): string | null {
+  if (t.complete === false) return `incomplete: stopped at the turn limit (${t.stop_reason ?? 'no reply'})`;
+  return s.check(t);
+}
+
+/** --runs must be a positive integer; every --only id must exist. */
+export function parseArgs(argv: string[]): { runs: number; scenarios: Scenario[] } | { error: string } {
+  const get = (name: string) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined; };
+  const rawRuns = get('--runs');
+  const runs = rawRuns === undefined ? 1 : Number(rawRuns);
+  if (!Number.isInteger(runs) || runs < 1) return { error: `--runs must be a positive integer, got ${JSON.stringify(rawRuns)}` };
+  const onlyRaw = get('--only');
+  if (onlyRaw === undefined) return { runs, scenarios: SCENARIOS };
+  const ids = onlyRaw.split(',').map((x) => x.trim()).filter(Boolean);
+  const unknown = ids.filter((id) => !SCENARIOS.some((s) => s.id === id));
+  if (!ids.length || unknown.length) return { error: `unknown scenario id(s): ${unknown.join(', ') || '(none given)'}. Known: ${SCENARIOS.map((s) => s.id).join(', ')}` };
+  return { runs, scenarios: SCENARIOS.filter((s) => ids.includes(s.id)) };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const arg = (name: string) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : undefined; };
   const model = arg('--model') ?? 'claude-opus-5-5';
-  const runs = Number(arg('--runs') ?? 1);
-  const only = arg('--only')?.split(',');
-  const scenarios = only ? SCENARIOS.filter((s) => only.includes(s.id)) : SCENARIOS;
+  const parsed = parseArgs(process.argv.slice(2));
+  if ('error' in parsed) {
+    console.error(parsed.error);
+    process.exit(2);
+  }
+  const { runs, scenarios } = parsed;
   const client = new Anthropic();
   let failed = 0;
   console.log(`model ${model}, ${scenarios.length} scenarios × ${runs} run(s)\n`);
@@ -96,7 +123,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     for (let r = 0; r < runs; r++) {
       try {
         const t = await runScenario(client, model, s);
-        const why = s.check(t);
+        const why = gradeRun(s, t);
         if (why) failed++;
         console.log(`${why ? 'FAIL' : 'pass'}  ${s.id.padEnd(24)} ${why ?? ''}  [${t.calls.map((c) => c.name).join(', ') || 'no tools'}; ${t.stop_reason}]`);
       } catch (e) {
