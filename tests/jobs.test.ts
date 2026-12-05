@@ -43,7 +43,7 @@ describe("due jobs cron", () => {
     const response = await call("Bearer cron-secret")
     assert.equal(response.status, 200)
     assert.ok(sent.includes("+14165550100:Sam is by the stage."))
-    assert.ok(sent.some((line) => line.includes("Network scrape finished for @alexplans and @alexplans_x. Connections show up once Davies's scraper lands.")))
+    assert.ok(sent.some((line) => line.includes("You're set up. Text me who you want to meet")))
     assert.equal(store.listDueJobs(NOW.toISOString()).length, 0)
   })
 })

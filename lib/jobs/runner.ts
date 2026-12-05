@@ -46,7 +46,7 @@ async function runDueOnce(store: Store, messenger: Messenger, now: Date): Promis
     }
     const payload = job.payload as { instagram?: string; x?: string; summary?: string; body?: string; intro_id?: string | null }
     const text = job.kind === "scrape"
-      ? `Network scrape finished for @${payload.instagram} and @${payload.x}. Connections show up once Davies's scraper lands.`
+      ? "You're set up. Text me who you want to meet: a person, a niche, or an event link."
       : job.kind === "slow_tool"
         ? (payload.summary ?? "Done.")
         : (payload.body ?? "Reminder.")

@@ -22,7 +22,7 @@ export function fixturePerson(personId: string): KnownPerson | null {
   const connection = seed.connections.find((row) => row.person_id === personId)
   return {
     personId,
-    name: person.name,
+    name: person.name?.split(/\s+/)[0] ?? null, // texts use first names; real exports have full names
     phone: user?.phone ?? connection?.phone ?? null,
     isUser: Boolean(user),
     userId: user?.id ?? null,

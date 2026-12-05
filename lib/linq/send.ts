@@ -4,10 +4,23 @@ export type SentMessage = {
 }
 
 /**
+ * STANOS_SEND_ONLY_TO (comma-separated E.164 numbers): for live demos, StanOS texts only these
+ * numbers. Anyone else (seed people have made-up numbers that may be real) is never contacted.
+ */
+export function sendAllowed(phones: string[]): boolean {
+  const only = (process.env.STANOS_SEND_ONLY_TO ?? "").split(",").map((p) => p.trim()).filter(Boolean)
+  return only.length === 0 || phones.every((p) => only.includes(p))
+}
+
+/**
  * POST /v3/messages. With no LINQ_API_KEY, returns a local id and does not
  * call Linq, so the gateway can be tested before the number is connected.
  */
 export async function sendLinqMessage(to: string, text: string): Promise<SentMessage> {
+  if (!sendAllowed([to])) {
+    console.warn(`[linq] not sending to ${to}: not in STANOS_SEND_ONLY_TO`)
+    return { messageId: `blocked-${crypto.randomUUID()}`, chatId: `blocked-${to}` }
+  }
   const key = process.env.LINQ_API_KEY
   if (!key) {
     return { messageId: `local-${crypto.randomUUID()}`, chatId: `local-${to}` }
@@ -44,6 +57,10 @@ export async function sendLinqMessage(to: string, text: string): Promise<SentMes
 
 /** POST /v3/chats with several recipients opens the group intro. */
 export async function createLinqGroup(phones: string[], text: string): Promise<SentMessage> {
+  if (!sendAllowed(phones)) {
+    console.warn(`[linq] not opening a group with ${phones.join(", ")}: not all in STANOS_SEND_ONLY_TO`)
+    return { messageId: `blocked-group-${crypto.randomUUID()}`, chatId: `blocked-group-${phones.join("-")}` }
+  }
   const key = process.env.LINQ_API_KEY
   if (!key) {
     return { messageId: `local-group-${crypto.randomUUID()}`, chatId: `local-group-${phones.join("-")}` }
