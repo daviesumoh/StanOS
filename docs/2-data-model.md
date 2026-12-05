@@ -145,6 +145,7 @@ Primary key `(user_id, person_id)`. Index on `person_id`.
 | target_answer | text | `yes`, `no`, null |
 | chat_id | uuid fk → chats, null | The group, once opened |
 | link_code | text, unique | Tracked link for Stan sales |
+| signals | jsonb | Ranking factors at proposal time: `user_friend`, `friend_target`, `availability`, `yes_rate`. Used to fit the point values to outcomes |
 | created_at | timestamptz | |
 
 Index on `(friend_id, status)` and `(target_id, status)`.

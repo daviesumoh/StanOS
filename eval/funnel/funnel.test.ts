@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { PGlite } from '@electric-sql/pglite';
 import { loadQueries } from './queries.ts';
-import { auc, crossValidate, docScore, logistic, pointTables } from './fit.ts';
+import { auc, checkRows, crossValidate, docScore, logistic, permutation, pointTables, tableScore } from './fit.ts';
 import type { Row } from './fit.ts';
 
 const Q = loadQueries();
@@ -75,29 +75,88 @@ test('time to connect, outcome by tier, and training rows', async () => {
   assert.deepEqual(rows.find((r) => r.id === 'i1'), { id: 'i1', user_friend: 3, friend_target: 3, availability: 1, yes_rate: 0.5, connected: 1 });
 });
 
-test('fit recovers a known effect from simulated outcomes', () => {
-  // Truth: friend→target matters a lot, user→friend barely, yes rate as in the doc.
-  let s = 3;
+function simulate(n: number, seed = 3): Row[] {
+  // Truth: friend→target matters a lot, user→friend barely, yes rate and availability as in the doc.
+  let s = seed;
   const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
   const rows: Row[] = [];
-  for (let i = 0; i < 1500; i++) {
+  for (let i = 0; i < n; i++) {
     const uf = 1 + Math.floor(rnd() * 4), ft = 1 + Math.floor(rnd() * 4), yr = 0.25 + rnd() * 0.6;
-    const p = 1 / (1 + Math.exp(-(-3 + 0.9 * ft + 0.05 * uf + 1.5 * Math.log(yr) + 1)));
-    rows.push({ user_friend: uf, friend_target: ft, availability: 1, yes_rate: yr, connected: rnd() < p ? 1 : 0 });
+    const av = rnd() < 0.3 ? 0.5 : 1;
+    const p = 1 / (1 + Math.exp(-(-3 + 0.9 * ft + 0.05 * uf + 1.5 * Math.log(yr) + 1.2 * Math.log(av) + 1)));
+    rows.push({ user_friend: uf, friend_target: ft, availability: av, yes_rate: yr, connected: rnd() < p ? 1 : 0 });
   }
+  return rows;
+}
+
+test('fit recovers a known effect, including availability', () => {
+  const rows = simulate(1500);
   const t = pointTables(logistic(rows));
   assert.ok(t.friend_target[4] > t.friend_target[3] && t.friend_target[3] > t.friend_target[2] && t.friend_target[2] > t.friend_target[1], JSON.stringify(t));
   const ufSpread = Math.max(...Object.values(t.user_friend)) - Math.min(...Object.values(t.user_friend));
   const ftSpread = Math.max(...Object.values(t.friend_target)) - Math.min(...Object.values(t.friend_target));
   assert.ok(ftSpread > ufSpread * 2, 'friend→target should dominate');
   assert.ok(t.yes_rate_exponent > 0.5);
+  assert.ok(t.availability_exponent > 0.5, `availability exponent ${t.availability_exponent}`);
+  assert.ok(Object.values(t.friend_target).every((v) => Math.abs(v * 10 - Math.round(v * 10)) < 1e-9), 'rounded to 0.1');
   const cv = crossValidate(rows);
+  assert.equal(cv.folds_used, 5);
   assert.ok(cv.fitted_auc > cv.doc_auc, `fitted ${cv.fitted_auc} vs doc ${cv.doc_auc}`);
+});
+
+test("CV scores held-out rows with each fold's rounded table, not model probabilities", () => {
+  const rows = simulate(400, 9);
+  const cv = crossValidate(rows);
+  const perm = permutation(rows.length, 11);
+  for (const f of cv.folds) {
+    const held = perm.filter((_, i) => i % 5 === f.fold);
+    const lab = held.map((i) => rows[i].connected);
+    assert.equal(f.fitted_auc, auc(held.map((i) => tableScore(f.tables, rows[i])), lab));
+    assert.equal(f.doc_auc, auc(held.map((i) => docScore(rows[i])), lab));
+  }
+  const total = cv.folds.reduce((s, f) => s + f.pairs, 0);
+  assert.ok(Math.abs(cv.doc_auc - cv.folds.reduce((s, f) => s + f.doc_auc * f.pairs, 0) / total) < 1e-12, 'weighted by pairs');
+});
+
+test('folds without both outcomes are skipped', () => {
+  const rows = simulate(60, 5).map((r, i) => ({ ...r, connected: (i === 0 ? 1 : 0) as 0 | 1 }));
+  const cv = crossValidate(rows);
+  assert.equal(cv.folds_used, 1);
+  assert.ok(Number.isFinite(cv.doc_auc));
+});
+
+test('availability 0 is rejected: an open ask never reaches an outcome', () => {
+  assert.throws(() => checkRows([{ user_friend: 3, friend_target: 3, availability: 0, yes_rate: 0.5, connected: 0 }]), /availability 0/);
+  assert.throws(() => crossValidate([{ user_friend: 3, friend_target: 3, availability: 0, yes_rate: 0.5, connected: 1 }]));
+});
+
+test('seeded Fisher–Yates gives a valid, reproducible permutation', () => {
+  const p = permutation(1000, 11);
+  assert.deepEqual([...p].sort((a, b) => a - b), Array.from({ length: 1000 }, (_, i) => i));
+  assert.deepEqual(p, permutation(1000, 11));
+  assert.notDeepEqual(p, permutation(1000, 12));
+});
+
+test('rank-based AUC equals the pairwise definition, ties counting half', () => {
+  const pairwise = (sc: number[], lb: number[]) => {
+    let w = 0, pos = 0, neg = 0;
+    for (let i = 0; i < sc.length; i++) for (let j = 0; j < sc.length; j++) if (lb[i] === 1 && lb[j] === 0) w += sc[i] > sc[j] ? 1 : sc[i] === sc[j] ? 0.5 : 0;
+    for (const l of lb) l ? pos++ : neg++;
+    return w / (pos * neg);
+  };
+  let s = 17;
+  const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  for (let trial = 0; trial < 20; trial++) {
+    const sc = Array.from({ length: 200 }, () => Math.round(rnd() * 10) / 2); // many ties
+    const lb = sc.map(() => (rnd() < 0.4 ? 1 : 0));
+    assert.ok(Math.abs(auc(sc, lb) - pairwise(sc, lb)) < 1e-12);
+  }
 });
 
 test('auc basics', () => {
   assert.equal(auc([0.9, 0.8, 0.1], [1, 1, 0]), 1);
   assert.equal(auc([0.1, 0.9], [1, 0]), 0);
   assert.equal(auc([0.5, 0.5], [1, 0]), 0.5);
+  assert.ok(Number.isNaN(auc([0.5, 0.4], [1, 1])));
   assert.equal(docScore({ user_friend: 3, friend_target: 3, availability: 1, yes_rate: 0.5, connected: 1 }), 4.5);
 });
