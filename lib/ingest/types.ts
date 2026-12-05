@@ -6,13 +6,13 @@
 
 export type Platform =
   | "instagram" | "x" | "linkedin" | "tiktok" | "facebook" | "snapchat" | "telegram"
-  | "whatsapp" | "discord" | "bluesky" | "github" | "youtube" | "threads" | "luma"
+  | "whatsapp" | "discord" | "bluesky" | "github" | "mastodon" | "youtube" | "threads" | "luma"
 
 /** Where a fact came from. Matches connections.sources (see docs/4-ingestion.md). */
 export type Source =
   | "ig_export" | "fb_export" | "linkedin" | "contacts" | "calendar" | "gmail" | "x_export"
   | "tiktok_export" | "snapchat_export" | "telegram_export" | "whatsapp_export"
-  | "discord_export" | "bluesky" | "github" | "event" | "screenshot" | "browser" | "manual"
+  | "discord_export" | "bluesky" | "github" | "mastodon" | "event" | "screenshot" | "browser" | "manual"
 
 export interface Handle { platform: Platform; handle: string }
 

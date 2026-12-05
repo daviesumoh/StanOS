@@ -202,3 +202,10 @@ insert into jobs (kind, user_id, run_at, payload, done_at) values
 
 insert into webhook_deliveries (delivery_id, received_at) values
   ('seed-delivery-1', now() - interval '2 hours');
+
+-- One placeholder vector, so the access test reads every table. Real vectors come from
+-- lib/embed (all-MiniLM-L6-v2, 384-d); this one just points along the first axis.
+insert into person_embeddings (person_id, model, embedding, text_hash) values
+  ('10000000-0000-4000-8000-000000000009', 'seed-placeholder',
+   (array[1::float8] || array_fill(0::float8, array[383]))::extensions.vector,
+   repeat('0', 64));

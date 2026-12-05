@@ -8,6 +8,7 @@
     "test": "tsx --test tests/*.test.ts",
     "demo": "tsx scripts/demo.ts",
     "test:lib": "node --test lib/",
+    "eval:search": "node eval/search/run.ts",
     "ingest": "tsx scripts/ingest.ts"
   },
   "dependencies": {
@@ -22,5 +23,8 @@
     "playwright-core": "^1.65.2",
     "tsx": "^4.20.5",
     "typescript": "^5.9.2"
+  },
+  "optionalDependencies": {
+    "@huggingface/transformers": "^4.3.2"
   }
 }
