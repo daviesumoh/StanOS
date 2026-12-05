@@ -60,6 +60,15 @@ test('LLM output is used when valid, rules when not', async () => {
   assert.equal((await parseRequest('help', throws)).via, 'rules');
 });
 
+test('follower suffixes need a word boundary; leading plus counts', () => {
+  assert.equal(parseRules('at least 5 more months of content').criteria?.min_followers, undefined);
+  assert.equal(parseRules('under 2 kids please').criteria?.max_followers, undefined);
+  assert.equal(parseRules('toronto makeup 50k+').criteria?.min_followers, 50000);
+  assert.equal(parseRules('makeup under 30k').criteria?.max_followers, 30000);
+  assert.equal(parseRules('20k followers is the min, beauty').criteria?.min_followers, 20000);
+  assert.equal(parseRules('fitness creators +50 followers').criteria?.min_followers, 50);
+});
+
 test('fix 4: store, product and profile links are not events', () => {
   for (const t of [
     'I want to promote my planner https://stan.store/luke/p/planner to fitness creators',

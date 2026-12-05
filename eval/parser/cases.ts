@@ -1,8 +1,11 @@
 // 60 labelled requests, written the way people actually text: lowercase, typos, slang, emoji,
 // several asks at once, and vague asks that should get a clarifying question.
 //
-// Each case lists only the fields it checks. `clarify: true` means the parser should ask a
-// question (it can't tell who to reach); `clarify: false` means it should not.
+// Each case lists the fields it checks. Every case is also checked for the clarifying
+// question: `clarify: true` means the parser should ask one (it can't tell who to reach);
+// a case without `clarify` expects no question, since it names who to reach.
+// Multi-target requests list every target (`handle` as an array, or `targets`), and a case is
+// only fully right when all of them were parsed.
 
 import type { GoalKind, Platform } from '../../lib/ranking/parse-request.ts';
 
@@ -14,13 +17,22 @@ export interface Expect {
   max?: number;
   platform?: Platform;
   event_url?: string;
-  handle?: string; // among named[].handle
+  handle?: string | string[]; // every one among named[].handle
   org?: string; // among named[].org (case-insensitive)
   role?: string; // substring of a named[].role
   name?: string; // among named[].name
   offer?: string; // substring of offering_hint (case-insensitive)
   clarify?: boolean;
+  /** Several separate targets, each a city + niche pair; all must be represented in the goal. */
+  targets?: { city?: string; niche?: string }[];
 }
+
+/**
+ * Tuned cases the rules parser is known to get wrong, because `requests.goal` holds a single
+ * criteria object and can't represent two separate city + niche targets. Scored as failures;
+ * excluded only from the regression test.
+ */
+export const KNOWN_GAPS = ['looking for a stylist in nyc and also a photographer in la'];
 
 export const CASES: [string, Expect][] = [
   // Collabs: criteria
@@ -52,7 +64,7 @@ export const CASES: [string, Expect][] = [
   ['want to meet Lena Park from Cohere', { name: 'Lena Park', clarify: false }],
   ['introduce me to Marcus Lee', { name: 'Marcus Lee' }],
   ['does anyone i know know @sarah.bakes', { handle: 'sarah.bakes' }],
-  ['get me to @noahcooks and @mia.eats for a food collab', { kind: 'collab', handle: 'noahcooks', niche: 'food' }],
+  ['get me to @noahcooks and @mia.eats for a food collab', { kind: 'collab', handle: ['noahcooks', 'mia.eats'], niche: 'food' }],
 
   // Sponsors and roles at companies
   ["Get me in front of Vercel's creator partnerships team", { kind: 'sponsor', org: 'Vercel', role: 'creator partnerships', clarify: false }],
@@ -87,7 +99,7 @@ export const CASES: [string, Expect][] = [
   ['TORONTO MAKEUP CREATOR 20K-100K COLLAB', { kind: 'collab', city: 'Toronto', niche: 'makeup', min: 20000, max: 100000 }],
   ['collab with a toronoto makeup creator', { kind: 'collab', niche: 'makeup' }],
   ['ig creators in sf doing ai stuff', { city: 'San Francisco', niche: 'tech', platform: 'instagram' }],
-  ['looking for a stylist in nyc and also a photographer in la', { niche: 'fashion' }],
+  ['looking for a stylist in nyc and also a photographer in la', { targets: [{ city: 'New York', niche: 'fashion' }, { city: 'Los Angeles', niche: 'photography' }] }],
   ['20k followers is the min, toronto, beauty', { city: 'Toronto', niche: 'beauty', min: 20000 }],
 
   // Vague: should ask a question

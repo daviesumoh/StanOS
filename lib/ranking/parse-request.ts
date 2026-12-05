@@ -97,9 +97,11 @@ export function parseRules(text: string): Goal {
     if (Number.isFinite(lo2) && Number.isFinite(hi)) { c.min_followers = lo2; c.max_followers = hi; }
   } else {
     // A k/m suffix stands in for the word "followers": "50k+", "under 30k".
-    const COUNT = '([\\d.,]+\\s*[km]|[\\d.,]+\\s*(?=followers?))';
+    // The suffix must end the number ("5 more months" and "2 kids" are not follower counts).
+    const COUNT = '([\\d.,]+\\s*[km](?![a-z])|[\\d.,]+\\s*(?=followers?\\b))';
     const over =
       lower.match(new RegExp(`(?:over|more than|at least|above)\\s*${COUNT}`)) ??
+      lower.match(new RegExp(`\\+\\s*${COUNT}`)) ??
       lower.match(new RegExp(`${COUNT}\\s*\\+`)) ??
       lower.match(new RegExp(`${COUNT}\\s*(?:followers?\\s*)?(?:is the |as the |at )?(?:min|minimum)\\b`));
     if (over) c.min_followers = num(over[1].replace(/\s/g, ''));
@@ -140,7 +142,8 @@ export function parseRules(text: string): Goal {
   const off = t.match(/\b(?:for|around|promote|sell|with|feature|launch|share)\s+my\s+([\w\s'-]{3,40}?)(?:[.,!?]|$|\s(?:to|and|in|at|https?:\/\/)\b|\s+https?:\/\/)/i);
   if (off) goal.offering_hint = off[1].trim();
 
-  if (goal.kind !== 'event' && !goal.criteria?.niche && !goal.named?.length) {
+  // Ask only when nothing says who to reach: no niche, person, city, or offer to build around.
+  if (goal.kind !== 'event' && !goal.criteria?.niche && !goal.named?.length && !goal.criteria?.city && !goal.offering_hint) {
     goal.needs_clarification = 'Who are you trying to reach? A type of creator, a named person, or a role at a company?';
   }
   return goal;
