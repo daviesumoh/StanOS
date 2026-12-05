@@ -1,1 +1,2 @@
+# False positive: a doc comment naming LinkedIn's publicIdentifier field (no secret). Reworded since.
 115345417423f37cedc3ac12caaaea0b282ec3b3:lib/ingest/browser/playbooks.ts:linkedin-client-secret:68
