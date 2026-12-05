@@ -117,6 +117,25 @@ describe("isUser and name", () => {
       rollback,
     )
   })
+
+  test("a blank name falls back to the handle, and equal follower counts pick a fixed handle", async () => {
+    const rollback = new Error("rollback")
+    await assert.rejects(
+      sql.begin(async (tx) => {
+        const txReader = postgresNetworkReader(tx as unknown as postgres.Sql)
+        await tx`insert into people (id, name) values (${UNKNOWN}, '   ')`
+        // Same followers, and both unknown: ordered by platform, then handle.
+        await tx`insert into handles (platform, handle, person_id, followers) values
+          ('x', 'aaa_demo', ${UNKNOWN}, 500), ('instagram', 'zzz_demo', ${UNKNOWN}, 500),
+          ('tiktok', 'no_count_demo', ${UNKNOWN}, null)`
+        assert.equal(await txReader.name(UNKNOWN), "@zzz_demo")
+        await tx`update handles set followers = null where person_id = ${UNKNOWN}`
+        assert.equal(await txReader.name(UNKNOWN), "@zzz_demo")
+        throw rollback
+      }),
+      rollback,
+    )
+  })
 })
 
 describe("findPaths over Postgres", () => {
