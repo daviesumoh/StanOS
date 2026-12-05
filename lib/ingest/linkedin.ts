@@ -18,6 +18,7 @@ export function parseLinkedIn(files: Files, selfUrl?: string): Contact[] {
       }))
     }
   }
+  const connected = new Set(out.flatMap((c) => c.handles.map((h) => h.handle)))
   // Messages: count per other participant's profile URL.
   const self = selfUrl ? handleFromUrl(selfUrl)?.handle : undefined
   const tally = new Map<string, { name: string | null; count: number; last: string | null }>()
@@ -32,7 +33,13 @@ export function parseLinkedIn(files: Files, selfUrl?: string): Contact[] {
       const from = handleFromUrl(r["SENDER PROFILE URL"] ?? "")?.handle
       for (const h of [from, ...tosOf(r)]) if (h) (convs.get(h) ?? convs.set(h, new Set()).get(h)!).add(r["CONVERSATION ID"] ?? "")
     }
-    const me = self ?? [...convs].sort((a, b) => b[1].size - a[1].size)[0]?.[0]
+    // Ties (one conversation, say) are broken by Connections.csv: your own profile isn't one
+    // of your connections. Still ambiguous, skip messages rather than guess.
+    const top = Math.max(0, ...[...convs.values()].map((s) => s.size))
+    const tied = [...convs].filter(([, s]) => s.size === top).map(([h]) => h)
+    const notConnection = tied.filter((h) => !connected.has(h))
+    const me = self ?? (tied.length === 1 ? tied[0] : notConnection.length === 1 ? notConnection[0] : undefined)
+    if (!me) continue
     for (const r of rows) {
       const from = handleFromUrl(r["SENDER PROFILE URL"] ?? "")?.handle
       const tos = tosOf(r)

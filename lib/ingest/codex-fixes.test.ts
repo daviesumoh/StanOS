@@ -28,6 +28,22 @@ const LI_HEAD = "CONVERSATION ID,FROM,SENDER PROFILE URL,TO,RECIPIENT PROFILE UR
 const li = (rows: string[]) => parseLinkedIn(memoryFiles({ "messages.csv": LI_HEAD + rows.join("\n") }))
 const U = (h: string) => `https://www.linkedin.com/in/${h}`
 
+test("linkedin: one conversation is settled by Connections.csv, else skipped (Codex on #31)", () => {
+  const msgs = [
+    `c1,Alice,${U("alice")},Me,${U("me")},2026-12-01 10:00:00 UTC,hi`,
+    `c1,Me,${U("me")},Alice,${U("alice")},2026-12-01 10:01:00 UTC,hey`,
+    `c1,Me,${U("me")},Alice,${U("alice")},2026-12-01 10:02:00 UTC,how are you`,
+  ].join("\n")
+  const withConnections = parseLinkedIn(memoryFiles({
+    "Connections.csv": `First Name,Last Name,URL,Email Address,Company,Position,Connected On\nAlice,A,${U("alice")},,,,01 Dec 2026\n`,
+    "messages.csv": LI_HEAD + msgs,
+  }))
+  assert.equal(withConnections.find((c) => c.dm_count)?.handles[0].handle, "alice")
+  assert.equal(withConnections.find((c) => c.dm_count)?.dm_count, 3)
+  assert.equal(li([msgs]).length, 0) // tied and no connections: don't guess
+  assert.equal(parseLinkedIn(memoryFiles({ "messages.csv": LI_HEAD + msgs }), U("me"))[0].handles[0].handle, "alice")
+})
+
 test("linkedin: a chatty contact isn't taken for the account owner", () => {
   const rows = li([
     `c1,Alice,${U("alice")},Me,${U("me")},2026-12-01 10:00:00 UTC,hi`,
@@ -116,6 +132,8 @@ test("mastodon: private hosts and off-host next links are refused", async () => 
   assert.equal(publicHost("10.0.0.5"), false)
   assert.equal(publicHost("printer.local"), false)
   assert.equal(publicHost("mastodon.social"), true)
+  assert.equal(publicHost("127.1"), false) // normalised to 127.0.0.1
+  assert.equal(publicHost("2130706433"), false)
   await assert.rejects(mastodon({ gapMs: 0, fetch: (async () => { throw new Error("should not fetch") }) as Fetch }).following("me@127.0.0.1:8443"))
   const calls: string[] = []
   const f: Fetch = async (url) => {
@@ -123,8 +141,12 @@ test("mastodon: private hosts and off-host next links are refused", async () => 
     const body = url.includes("lookup") ? { id: "1", acct: "me", following_count: 1, followers_count: 0, url: "u" } : [{ acct: "a", url: "ua", display_name: "" }]
     return { ok: true, status: 200, json: async () => body, headers: { get: () => (url.includes("following") ? '<http://127.0.0.1/admin>; rel="next"' : null) } } as Awaited<ReturnType<Fetch>>
   }
-  await mastodon({ gapMs: 0, fetch: f }).following("me@mastodon.social")
+  const list = await mastodon({ gapMs: 0, fetch: f }).following("me@mastodon.social")
   assert.ok(calls.every((u) => u.startsWith("https://mastodon.social/")))
+  assert.equal(list.complete, false) // the refused link means more may exist
+  // A redirect is refused, not followed.
+  const r: Fetch = async () => ({ ok: false, status: 302, json: async () => ({}), headers: { get: () => "http://127.0.0.1/" } }) as Awaited<ReturnType<Fetch>>
+  await assert.rejects(mastodon({ gapMs: 0, fetch: r }).following("me@mastodon.social"))
 })
 
 test("bluesky: a last page cut by the limit is incomplete", async () => {

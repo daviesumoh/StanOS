@@ -12,6 +12,8 @@ import { find } from "./util.ts"
 export interface DetectOptions {
   selfEmails?: string[]
   selfName?: string
+  /** The user's own handles ("linkedin:luke-b"), e.g. to tell their LinkedIn messages apart. */
+  selfHandles?: { platform: string; handle: string }[]
   now?: Date
   defaultCountry?: string
 }
@@ -43,7 +45,10 @@ export function parseAll(files: Files, o: DetectOptions = {}): { kinds: Kind[]; 
   for (const k of kinds) {
     if (k === "instagram") contacts.push(...parseInstagram(files, o.selfName))
     if (k === "facebook") contacts.push(...parseFacebook(files, o.selfName))
-    if (k === "linkedin") contacts.push(...parseLinkedIn(files))
+    if (k === "linkedin") {
+      const me = o.selfHandles?.find((h) => h.platform === "linkedin")?.handle
+      contacts.push(...parseLinkedIn(files, me ? `https://www.linkedin.com/in/${me}` : undefined))
+    }
     if (k === "contacts") for (const p of find(files, ".vcf")) contacts.push(...parseVcf(files.read(p), o.defaultCountry))
     if (k === "calendar") for (const p of find(files, ".ics")) contacts.push(...calendarContacts(parseIcs(files.read(p)), { self: o.selfEmails ?? [], now: o.now }))
     if (k === "mbox") for (const p of find(files, ".mbox")) contacts.push(...parseMbox(files.read(p).split("\n"), o.selfEmails ?? []))
