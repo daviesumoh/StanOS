@@ -5,7 +5,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test": "tsx --test tests/*.test.ts"
+    "test": "tsx --test tests/*.test.ts",
+    "test:db": "tsx --test tests/db/*.test.ts"
   },
   "dependencies": {
     "next": "^15.5.4",
