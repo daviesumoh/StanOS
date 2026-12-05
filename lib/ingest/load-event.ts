@@ -1,6 +1,6 @@
 // load_event over public pages (issue #1 task 9). Fetches the URL, picks the site's parser,
 // and says whether a screenshot (or the user's signed-in browser) would show more guests.
-// Not wired into lib/tools/stubs.ts yet: Rohan's tool layer can call this directly.
+// The load_event tool (lib/tools/live.ts) calls this and ranks paths to the guests.
 
 import type { EventPage } from "./event-types.ts"
 import { parseEventbritePage } from "./eventbrite.ts"
