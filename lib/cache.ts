@@ -35,16 +35,40 @@ function entries(): Map<string, Entry> {
   return m
 }
 
+function saveNow(): void {
+  if (g.__stanosCacheTimer) { clearTimeout(g.__stanosCacheTimer); g.__stanosCacheTimer = null }
+  if (!persistent() || !g.__stanosCache) return
+  mkdirSync(path.dirname(file()), { recursive: true })
+  const tmp = `${file()}.tmp`
+  writeFileSync(tmp, JSON.stringify(Object.fromEntries(entries())))
+  renameSync(tmp, file()) // never leave a half-written cache
+}
+
 function scheduleSave(): void {
   if (!persistent() || g.__stanosCacheTimer) return
-  g.__stanosCacheTimer = setTimeout(() => {
-    g.__stanosCacheTimer = null
-    mkdirSync(path.dirname(file()), { recursive: true })
-    const tmp = `${file()}.tmp`
-    writeFileSync(tmp, JSON.stringify(Object.fromEntries(entries())))
-    renameSync(tmp, file()) // never leave a half-written cache
-  }, 1000)
+  g.__stanosCacheTimer = setTimeout(saveNow, 1000)
   g.__stanosCacheTimer.unref?.()
+  onShutdown(saveNow)
+}
+
+// ---- Shutdown: Railway sends SIGTERM on redeploy. Pending writes (batched for a second) are
+// flushed first, so a job marked done never loses the data it produced.
+const flushers = new Set<() => void>()
+let hooked = false
+export function onShutdown(flush: () => void): void {
+  flushers.add(flush)
+  if (hooked) return
+  hooked = true
+  const run = () => { for (const f of flushers) { try { f() } catch { /* keep flushing the rest */ } } }
+  process.on("beforeExit", run)
+  for (const sig of ["SIGTERM", "SIGINT"] as const) {
+    const handler = () => {
+      run()
+      // If nothing else (Next.js) handles the signal, exit as the default would have.
+      if (process.listenerCount(sig) === 1) process.exit(sig === "SIGTERM" ? 143 : 130)
+    }
+    process.on(sig, handler)
+  }
 }
 
 const k = (ns: string, key: string) => `${ns}\u0000${key}`

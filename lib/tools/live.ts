@@ -51,7 +51,8 @@ export async function runTool<K extends ToolName>(
     const running = await scrapeTargets(ids, deps.scrapeWaitMs ?? Number(process.env.STANOS_APIFY_WAIT_MS ?? 20_000), deps.apify)
     const out = await findPathsTool(store, ctx, ids)
     const scraping = [...running.keys()].filter((t) => !out.intros.some((i) => i.target_id === t))
-    for (const t of scraping) textBackAfterScrape(store, ctx, t, running.get(t)!)
+    const asked = store.listOpenRequests(ctx.userId)[0]?.id ?? null // the request this scrape answers
+    for (const t of scraping) textBackAfterScrape(store, ctx, t, running.get(t)!, asked)
     return (scraping.length ? { ...out, scraping } : out) as ToolOutput[K]
   }
   if (name === "search_people" && (deps.embedder || process.env.STANOS_SEARCH === "hybrid")) {
@@ -75,11 +76,13 @@ const atHandle = (id: string) => {
 }
 
 /** When a target's scrape finishes, rank again and text the user the best path (or that there's none). */
-function textBackAfterScrape(store: Store, ctx: ToolContext, target: string, done: Promise<number>): void {
+function textBackAfterScrape(store: Store, ctx: ToolContext, target: string, done: Promise<number>, requestId: string | null): void {
   void done.then(async () => {
     const { intros } = await findPathsTool(store, ctx, [target])
-    // Intros need a request (#30); the user's text normally opened one, but don't lose a path if not.
-    const request = store.listOpenRequests(ctx.userId)[0] ?? (intros.length ? store.insertRequest({ userId: ctx.userId, text: `meet ${atHandle(target)}` }) : undefined)
+    // The request that asked for this target, even if the user has moved on to a new ask since.
+    // Intros need a request (#30); open one if there was none, rather than lose a path.
+    const request = (requestId ? store.findRequest(requestId) ?? undefined : undefined)
+      ?? (intros.length ? store.insertRequest({ userId: ctx.userId, text: `meet ${atHandle(target)}` }) : undefined)
     const top = intros.length ? saveProposed(store, ctx.userId, request?.id ?? null, intros) : null
     const summary = top && intros[0]
       ? proposal({ user: "you", friend: firstName(intros[0].friend_id) ?? undefined, target: atHandle(target), reason: intros[0].reason, purpose: purposeOf(request?.goal as never), alternatives: intros.length - 1 })

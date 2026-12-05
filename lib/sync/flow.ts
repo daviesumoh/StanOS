@@ -4,6 +4,7 @@
 // reads it and texts who you can meet there, without being asked.
 
 import type { Store, UserRow } from "@/lib/db/memory"
+import type { Goal } from "@/lib/ranking/parse-request.ts"
 import type { Messenger } from "@/lib/intros/flow"
 import { saveProposed, tellUser } from "@/lib/intros/flow"
 import { loadEventTool } from "@/lib/tools/live"
@@ -33,34 +34,44 @@ export async function startGoogleConnect(store: Store, user: UserRow, now: Date,
 /** One run of a Google job: wait for sign-in, sync, text the result, schedule the next run. */
 export async function runGoogleJob(store: Store, user: UserRow, job: GoogleJob, now: Date, messenger: Messenger, o: ComposioOptions = {}): Promise<void> {
   const g = job.google
+  const again = (ms: number, google: GoogleJob["google"] = g) =>
+    store.enqueueJob({ kind: "scrape", userId: user.id, runAt: new Date(now.getTime() + ms).toISOString(), payload: { google } satisfies GoogleJob })
+  const send = async (text: string) => { try { await messenger.send(user.phone, text) } catch { /* a failed text mustn't stop syncing */ } }
+
   const statuses = await Promise.all([g.gmail, g.calendar].map((id) => (id ? accountStatus(id, o).catch(() => "UNKNOWN") : Promise.resolve("NONE"))))
   const [gmailOk, calOk] = statuses.map((s) => s === "ACTIVE")
   if (!gmailOk && !calOk) {
     const ended = statuses.every((s) => ["FAILED", "EXPIRED", "REVOKED", "NONE"].includes(s))
-    if (!ended && g.waitUntil && now.toISOString() < g.waitUntil) {
-      store.enqueueJob({ kind: "scrape", userId: user.id, runAt: new Date(now.getTime() + POLL_MS).toISOString(), payload: job })
-    } else if (!g.synced) {
-      await messenger.send(user.phone, "I didn't get the Google connection. Text \"connect google\" to try again.")
-    }
+    // An established sync rides out a Composio outage (UNKNOWN) and tries again next round.
+    if (g.synced && !ended) return void again(RESYNC_MS)
+    if (!ended && g.waitUntil && now.toISOString() < g.waitUntil) return void again(POLL_MS)
+    await send(g.synced ? "Your Google connection stopped working. Text \"connect google\" to reconnect." : "I didn't get the Google connection. Text \"connect google\" to try again.")
     return
   }
-  if (gmailOk && g.gmail) store.upsertAccount({ userId: user.id, provider: "gmail", externalId: g.gmail })
-  if (calOk && g.calendar) store.upsertAccount({ userId: user.id, provider: "google_calendar", externalId: g.calendar })
-  const r = await syncGoogle(user.id, { gmail: gmailOk ? g.gmail : undefined, calendar: calOk ? g.calendar : undefined }, now, o)
-  if (!g.synced) {
-    const people = (n: number) => `${n} ${n === 1 ? "person" : "people"}`
-    const parts = [gmailOk && `${people(r.emailed)} you've emailed`, gmailOk && `${r.contacts} contact${r.contacts === 1 ? "" : "s"}`, calOk && `${people(r.met)} you've met`].filter(Boolean)
-    await messenger.send(user.phone, `Google is synced: ${parts.join(", ")}. I'll keep it up to date.`)
-  }
-  // An event page coming up: read it and say who's there, once per event.
   const told = new Set(g.told ?? [])
-  for (const ev of r.upcoming.filter((e) => !told.has(e.url)).slice(0, 1)) {
-    told.add(ev.url)
-    const out = await loadEventTool(store, { userId: user.id, now }, ev.url).catch(() => null)
-    if (!out?.title) continue
-    const request = store.listOpenRequests(user.id)[0] ?? store.insertRequest({ userId: user.id, text: `who's at ${ev.url}` })
-    const top = out.intros.length ? saveProposed(store, user.id, request.id, out.intros) : null
-    await tellUser(store, user.id, `You're going to ${out.title} soon. ${out.summary.replace(/^[^:]+: /, "")}`, top?.id ?? null, messenger)
+  try {
+    if (gmailOk && g.gmail) store.upsertAccount({ userId: user.id, provider: "gmail", externalId: g.gmail })
+    if (calOk && g.calendar) store.upsertAccount({ userId: user.id, provider: "google_calendar", externalId: g.calendar })
+    const r = await syncGoogle(user.id, { gmail: gmailOk ? g.gmail : undefined, calendar: calOk ? g.calendar : undefined }, now, o)
+    if (!g.synced) {
+      const people = (n: number) => `${n} ${n === 1 ? "person" : "people"}`
+      const parts = [gmailOk && `${people(r.emailed)} you've emailed`, gmailOk && `${r.contacts} contact${r.contacts === 1 ? "" : "s"}`, calOk && `${people(r.met)} you've met`].filter(Boolean)
+      await send(r.errors.length && !parts.length ? "I connected Google, but couldn't read it yet. I'll try again shortly." : `Google is synced: ${parts.join(", ")}. I'll keep it up to date.`)
+    }
+    // An event page coming up: read it and say who's there, once per event.
+    for (const ev of r.upcoming.filter((e) => !told.has(e.url)).slice(0, 1)) {
+      told.add(ev.url)
+      const out = await loadEventTool(store, { userId: user.id, now }, ev.url).catch(() => null)
+      if (!out?.title) continue
+      // Its own request, so the ask is worded for the event and doesn't touch what the user asked
+      // for; closed at once, so the user's next text isn't read as a follow-up to it.
+      const request = store.insertRequest({ userId: user.id, text: `who's at ${ev.url}`, goal: { kind: "event", event_url: ev.url } as Partial<Goal> })
+      const top = out.intros.length ? saveProposed(store, user.id, request.id, out.intros) : null
+      store.updateRequest(request.id, { status: "done" })
+      try { await tellUser(store, user.id, `You're going to ${out.title} soon. ${out.summary.replace(/^[^:]+: /, "")}`, top?.id ?? null, messenger) } catch { /* next event still gets told */ }
+    }
+  } finally {
+    // Whatever failed above, the next sync is scheduled.
+    again(RESYNC_MS, { ...g, synced: true, told: [...told] })
   }
-  store.enqueueJob({ kind: "scrape", userId: user.id, runAt: new Date(now.getTime() + RESYNC_MS).toISOString(), payload: { google: { ...g, synced: true, told: [...told] } } satisfies GoogleJob })
 }

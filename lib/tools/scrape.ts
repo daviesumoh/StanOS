@@ -36,7 +36,8 @@ function personFor(platform: Platform, handle: string, name: string | null): str
   if (found) return found.id
   const id = personId(`${platform}:${handle}`)
   addPerson(
-    { id, name, bio: null, city: null, followers: null, org: null, role: null, refreshed_at: new Date().toISOString() } as unknown as NetPerson,
+    // Some accounts have no display name; the handle stands in, so drafts always have a name.
+    { id, name: name || handle, bio: null, city: null, followers: null, org: null, role: null, refreshed_at: new Date().toISOString() } as unknown as NetPerson,
     [{ platform, handle, person_id: id, url: URLS[platform](handle) } as unknown as NetHandle],
   )
   return id
@@ -64,7 +65,7 @@ export async function scrapeUserFollowing(
   return n
 }
 
-const targetScrapes = new Map<string, Promise<number>>() // person id → follows added
+const targetScrapes = new Map<string, Promise<{ following: { handle: string }[] }>>() // person id → their list
 
 /** The target's handle we can scrape: Instagram first, then X. */
 function scrapeHandle(target: string): { platform: Platform; handle: string } | null {
@@ -75,26 +76,34 @@ function scrapeHandle(target: string): { platform: Platform; handle: string } | 
   return null
 }
 
-/** Who a target follows, kept only where it's someone in the network. Once per target. */
+/** Adds target → X follows for every account in the target's list that's now in the network. */
+function matchTarget(target: string, platform: Platform, list: { following: { handle: string }[] }): number {
+  let added = 0
+  for (const acct of list.following) {
+    const known = personByHandle(platform, acct.handle)
+    if (!known || known.id === target) continue
+    addFollow(target, known.id, platform)
+    added++
+  }
+  return added
+}
+
+/**
+ * Who a target follows, kept where it's someone in the network. The run happens once per target
+ * (and is cached 7 days); later calls re-match the same list, so a friend who joins the network
+ * after the scrape still shows up as a path.
+ */
 export function scrapeTarget(target: string, o: ApifyOptions & { limit?: number } = {}): Promise<number> | null {
   if (!apifyOn(o)) return null
-  const existing = targetScrapes.get(target)
-  if (existing) return existing
   const h = scrapeHandle(target)
   if (!h) return null
-  const p = following(h.platform, h.handle, o.limit ?? 500, o).then((list) => {
-    let added = 0
-    for (const acct of list.following) {
-      const known = personByHandle(h.platform, acct.handle)
-      if (!known || known.id === target) continue
-      addFollow(target, known.id, h.platform)
-      added++
-    }
-    return added
-  })
-  p.catch(() => targetScrapes.delete(target)) // a failed run can be retried later
-  targetScrapes.set(target, p)
-  return p
+  const existing = targetScrapes.get(target)
+  const list = existing ?? following(h.platform, h.handle, o.limit ?? 500, o)
+  if (!existing) {
+    targetScrapes.set(target, list)
+    list.catch(() => targetScrapes.delete(target)) // a failed run can be retried later
+  }
+  return list.then((l) => matchTarget(target, h.platform, l))
 }
 
 /** Starts scrapes for the targets and waits up to waitMs. Returns the ones still running. */
