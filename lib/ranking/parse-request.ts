@@ -86,7 +86,7 @@ export function parseRules(text: string): Goal {
   for (const city of CITIES) {
     if (new RegExp(`\\b${city}\\b`).test(lower)) { c.city = CITY_NAME[city] ?? title(city); break; }
   }
-  const niche = Object.entries(NICHES).filter(([, words]) => words.some((w) => new RegExp(`\\b${w}\\b`).test(lower))).map(([k]) => k);
+  const niche = Object.entries(NICHES).filter(([, words]) => words.some((w) => new RegExp(`\\b${w}s?\\b`).test(lower))).map(([k]) => k);
   if (niche.length) c.niche = niche;
   const range = lower.match(/([\d.,]+\s*[km]?)\s*(?:to|-|–|and)\s*([\d.,]+\s*[km]?)\s*(?:followers|follower|subs)?/);
   if (range && /follower|[km]\b/.test(range[0])) {
@@ -96,9 +96,16 @@ export function parseRules(text: string): Goal {
     const lo2 = /\d$/.test(range[1].trim()) && /[km]/.test(unit) ? num(range[1].replace(/\s/g, '') + unit) : lo;
     if (Number.isFinite(lo2) && Number.isFinite(hi)) { c.min_followers = lo2; c.max_followers = hi; }
   } else {
-    const over = lower.match(/(?:over|more than|at least|\+|above)\s*([\d.,]+\s*[km]?)\s*followers?|([\d.,]+\s*[km]?)\+\s*followers?/);
-    if (over) c.min_followers = num((over[1] ?? over[2]).replace(/\s/g, ''));
-    const under = lower.match(/(?:under|less than|below)\s*([\d.,]+\s*[km]?)\s*followers?/);
+    // A k/m suffix stands in for the word "followers": "50k+", "under 30k".
+    const COUNT = '([\\d.,]+\\s*[km]|[\\d.,]+\\s*(?=followers?))';
+    const over =
+      lower.match(new RegExp(`(?:over|more than|at least|above)\\s*${COUNT}`)) ??
+      lower.match(new RegExp(`${COUNT}\\s*\\+`)) ??
+      lower.match(new RegExp(`${COUNT}\\s*(?:followers?\\s*)?(?:is the |as the |at )?(?:min|minimum)\\b`));
+    if (over) c.min_followers = num(over[1].replace(/\s/g, ''));
+    const under =
+      lower.match(new RegExp(`(?:under|less than|below|max of|at most)\\s*${COUNT}`)) ??
+      lower.match(new RegExp(`${COUNT}\\s*(?:followers?\\s*)?(?:is the |as the |at )?(?:max|maximum)\\b`));
     if (under) c.max_followers = num(under[1].replace(/\s/g, ''));
   }
   if (/\b(instagram|insta|ig)\b/.test(lower)) c.platform = 'instagram';
@@ -116,7 +123,7 @@ export function parseRules(text: string): Goal {
   const orgRole = t.match(/\b([A-Z][\w&.-]*(?:\s[A-Z][\w&.-]*)*)'s\s+([a-z][\w\s-]*?)\s+(?:team|lead|people|person)\b/)
     ?? null;
   // Company after "at", any case: one word, plus following capitalised words ("Morgan Stanley").
-  const roleAt = t.match(/\b(?:the\s+)?([a-z][\w\s-]*?(?:lead|manager|head|director|founder|recruiter|partnerships)[\w\s-]*?)\s+at\s+([A-Za-z][\w&-]*(?:\.[a-z]{2,})?(?:\s[A-Z][\w&-]*)*)/i);
+  const roleAt = t.match(/\b(?:the\s+)?((?:[a-z][\w\s-]*?)?(?:lead|manager|head|director|founder|recruiter|partnerships)[\w\s-]*?)\s+at\s+([A-Za-z][\w&-]*(?:\.[a-z]{2,})?(?:\s[A-Z][\w&-]*)*)/i);
   if (orgRole) named.push({ org: orgRole[1], role: orgRole[2].trim() });
   else if (roleAt) {
     // Drop lead-in words: "who do I know that knows the head of X" -> "head of X".
@@ -130,7 +137,7 @@ export function parseRules(text: string): Goal {
   if (named.length) goal.named = named;
 
   // Offering hint: "for my <thing>", "around my <thing>"
-  const off = t.match(/\b(?:for|around|promote|sell|with|feature|launch|share)\s+my\s+([\w\s'-]{3,40}?)(?:[.,!?]|$|\s(?:to|and|in|at)\b)/i);
+  const off = t.match(/\b(?:for|around|promote|sell|with|feature|launch|share)\s+my\s+([\w\s'-]{3,40}?)(?:[.,!?]|$|\s(?:to|and|in|at|https?:\/\/)\b|\s+https?:\/\/)/i);
   if (off) goal.offering_hint = off[1].trim();
 
   if (goal.kind !== 'event' && !goal.criteria?.niche && !goal.named?.length) {
