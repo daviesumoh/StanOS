@@ -8,7 +8,6 @@ export type PersonRow = {
   name: string | null
   bio: string | null
   city: string | null
-  followers: number | null
   org: string | null
   role: string | null
   refreshed_at: string | null
@@ -27,8 +26,8 @@ export type ChatRow = {
   id: string
   linq_chat_id: string
   kind: "dm" | "group"
-  user_id: string | null
-  intro_id: string | null
+  /** The user in a dm. For a group, the user whose request it was. */
+  user_id: string
   created_at: string
 }
 
@@ -68,11 +67,11 @@ export type IntroStatus =
 export type IntroRow = {
   id: string
   user_id: string
-  request_id: string | null
+  request_id: string
   friend_id: string | null
   target_id: string
-  score: number | null
-  reason: string | null
+  score: number
+  reason: string
   status: IntroStatus
   channel: "imessage" | "x_dm" | "manual" | null
   user_yes_at: string | null
@@ -109,6 +108,8 @@ export type HandleRow = {
   person_id: string
   platform: string
   handle: string
+  followers: number | null
+  platform_user_id: string | null
 }
 
 export type JobRow = {
@@ -139,7 +140,7 @@ export type Store = {
   createUser(input: { phone: string }): { user: UserRow; person: PersonRow }
   findChatByLinqId(linqChatId: string): ChatRow | null
   findDmByUser(userId: string): ChatRow | null
-  createChat(input: { linqChatId: string; kind: "dm" | "group"; userId: string | null }): ChatRow
+  createChat(input: { linqChatId: string; kind: "dm" | "group"; userId: string }): ChatRow
   findMessageByLinqId(linqMessageId: string): MessageRow | null
   insertMessage(input: {
     chatId: string
@@ -163,7 +164,7 @@ export type Store = {
   findUserById(id: string): UserRow | null
   findUserByPersonId(personId: string): UserRow | null
   adoptUser(input: { phone: string; personId: string; name: string | null; userId?: string }): UserRow
-  setHandles(personId: string, handles: Array<{ platform: string; handle: string }>): void
+  setHandles(personId: string, handles: Array<{ platform: string; handle: string; followers?: number | null; platformUserId?: string | null }>): void
   listHandles(personId: string): HandleRow[]
   upsertAccount(input: { userId: string; provider: string; externalId: string }): AccountRow
   listAccounts(userId: string): AccountRow[]
@@ -240,7 +241,6 @@ export function createMemoryStore(saved?: {
         name: null,
         bio: null,
         city: null,
-        followers: null,
         org: null,
         role: null,
         refreshed_at: null,
@@ -264,6 +264,7 @@ export function createMemoryStore(saved?: {
       return chats.find((chat) => chat.kind === "dm" && chat.user_id === userId) ?? null
     },
     createChat({ linqChatId, kind, userId }) {
+      if (!userId) throw new Error("chat requires user_id")
       const existing = chats.find((chat) => chat.linq_chat_id === linqChatId)
       if (existing) return existing
       const chat: ChatRow = {
@@ -271,7 +272,6 @@ export function createMemoryStore(saved?: {
         linq_chat_id: linqChatId,
         kind,
         user_id: userId,
-        intro_id: null,
         created_at: new Date().toISOString(),
       }
       chats.push(chat)
@@ -332,6 +332,9 @@ export function createMemoryStore(saved?: {
       return intros.filter((intro) => intro.user_id === userId && !CLOSED_INTRO.has(intro.status))
     },
     insertIntro(row) {
+      if (!row.request_id) throw new Error("intro requires request_id")
+      if (typeof row.score !== "number" || row.score < 0) throw new Error("intro requires score")
+      if (typeof row.reason !== "string") throw new Error("intro requires reason")
       const existing = intros.find((intro) => intro.id === row.id)
       if (existing) return existing
       intros.push(row)
@@ -364,7 +367,6 @@ export function createMemoryStore(saved?: {
           name: input.name,
           bio: null,
           city: null,
-          followers: null,
           org: null,
           role: null,
           refreshed_at: null,
@@ -386,7 +388,13 @@ export function createMemoryStore(saved?: {
         if (handles[i]?.person_id === personId) handles.splice(i, 1)
       }
       for (const handle of next) {
-        handles.push({ person_id: personId, platform: handle.platform, handle: handle.handle.replace(/^@/, "").toLowerCase() })
+        handles.push({
+          person_id: personId,
+          platform: handle.platform,
+          handle: handle.handle.replace(/^@/, "").toLowerCase(),
+          followers: handle.followers ?? null,
+          platform_user_id: handle.platformUserId ?? null,
+        })
       }
     },
     listHandles(personId) {

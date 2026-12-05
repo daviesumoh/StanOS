@@ -32,7 +32,9 @@ function harness() {
 }
 
 function intro(store: Store, over: Partial<IntroRow>): IntroRow {
-  return store.insertIntro({ id: over.id ?? `x${Math.random()}`, user_id: seed.demo_user_id, request_id: null, friend_id: P.priya, target_id: P.jess, score: 1, reason: "", status: "declined", channel: "imessage", user_yes_at: "t", friend_asked_at: "2026-12-01T00:00:00Z", friend_answer: "yes", target_asked_at: "2026-12-02T00:00:00Z", target_answer: "no", chat_id: null, draft: null, relay: null, ...over })
+  const user_id = over.user_id ?? seed.demo_user_id
+  const request_id = over.request_id ?? store.insertRequest({ userId: user_id, text: "test" }).id
+  return store.insertIntro({ id: over.id ?? `x${Math.random()}`, user_id, friend_id: P.priya, target_id: P.jess, score: over.score ?? 1, reason: over.reason ?? "", status: "declined", channel: "imessage", user_yes_at: "t", friend_asked_at: "2026-12-01T00:00:00Z", friend_answer: "yes", target_asked_at: "2026-12-02T00:00:00Z", target_answer: "no", chat_id: null, draft: null, relay: null, ...over, request_id })
 }
 
 async function setup() {

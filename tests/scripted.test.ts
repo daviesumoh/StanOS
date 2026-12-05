@@ -12,7 +12,7 @@ import seed from "@/fixtures/network.json"
 type Call = { name: string; input: any }
 function fakeTools(out: Record<string, any> = {}) {
   const calls: Call[] = []
-  const person = (id: string, handle: string) => ({ id, name: handle, bio: null, city: null, followers: null, org: null, role: null, handles: [{ platform: "instagram", handle }], is_user: false })
+  const person = (id: string, handle: string) => ({ id, name: handle, bio: null, city: null, org: null, role: null, handles: [{ platform: "instagram" as const, handle, followers: null, platform_user_id: null }], is_user: false })
   const callTool = async (name: string, input: any) => {
     calls.push({ name, input })
     if (out[name]) return out[name](input)
