@@ -7,15 +7,16 @@ import { rankPaths } from './rank.ts';
 import { newLinkCode } from '../stan/stan.ts';
 import type { Candidate, History, ScoredPath, Uuid } from './rank.ts';
 
-/** One row of the "Paths to a target" query. */
+/** One row of the `paths_to` database function. */
 export interface PathRow {
   friend_id: Uuid;
   i_follow: boolean;
   follows_me: boolean;
   dm_count: number;
   last_dm_at: string | null;
-  target_follows_friend: boolean;
-  friend_follows_target: boolean;
+  // null: unknown, because that following list wasn't scraped completely
+  target_follows_friend: boolean | null;
+  friend_follows_target: boolean | null;
 }
 
 export interface NetworkReader {
