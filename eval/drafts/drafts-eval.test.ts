@@ -60,3 +60,69 @@ test('survey items carry both wordings, and analyze compares them', async () => 
   assert.equal(r.verdict, 'B wins');
   assert.equal(summarise([mk('A', 'yes'), mk('B', 'no')])[0].verdict, 'too few answers');
 });
+
+// Qodo review fixes on #10
+
+test('names are checked as whole words, in their roles, including the user in recipient drafts', () => {
+  const ok = 'Hey Priya, Luke wants to connect with Jess about co-hosting a workshop around the Brand Deals Workshop. You and Jess follow each other. Up for it? YES or NO.';
+  const issues = (t: string, k: Parameters<typeof lint>[0] = 'askFriend', ctx = c) => lint(k, t, ctx);
+  assert.ok(issues(ok.replace(/Jess/g, 'Jessica')).includes('target name missing'), 'Jessica is not Jess');
+  assert.ok(issues(ok.replace('Priya', 'Priyanka')).includes('friend name missing'));
+  assert.ok(issues(ok.replace('Luke', 'Someone')).includes('user name missing'), 'recipient drafts must name the user');
+  assert.ok(!issues(ok.replace('Luke', 'Someone'), 'proposal').includes('user name missing'), 'the user is "you" in their own proposal');
+  const h = { ...c, target: '@glambyjess' };
+  assert.ok(issues(ok.replace(/Jess/g, '@glambyjess2'), 'askFriend', h).includes('target name missing'));
+  assert.ok(!issues(ok.replace(/Jess/g, '@glambyjess'), 'askFriend', h).includes('target name missing'));
+});
+
+test('every link must be the tracked link, with or without a scheme', () => {
+  const blurb = "Hey Jess! Want to introduce you to Luke, Toronto creator, 40K on Instagram. They'd love to talk about co-hosting a workshop. They're thinking the Brand Deals Workshop (https://stanos.app/r/Abc123_xYz). Happy to make a group chat if you're up for it.";
+  assert.deepEqual(lint('forwardBlurb', blurb, c), []);
+  assert.ok(lint('forwardBlurb', blurb + ' Also see https://evil.example/x.', c).includes('untracked link'), 'extra link beside the tracked one');
+  assert.ok(lint('forwardBlurb', blurb + ' More at example.com/x.', c).includes('untracked link'), 'scheme-less link');
+  assert.ok(!lint('forwardBlurb', blurb.replace('Luke,', 'Luke (@luke.makes),'), c).includes('untracked link'), 'an @handle with a dot is not a link');
+});
+
+test('private signals are caught for any friend and as excerpts of the reason', () => {
+  const ctx = { ...c, friend: 'Omar', reason: 'Omar and Jess follow each other, and you DMed Omar last week.' };
+  const base = 'Hey Omar, Luke wants to connect with Jess about co-hosting a workshop around the Brand Deals Workshop. You and Jess follow each other. Up for it? YES or NO.';
+  assert.deepEqual(lint('askFriend', base, ctx), []);
+  assert.ok(lint('askFriend', base.replace('Up for it?', 'Luke direct messages you a lot. Up for it?'), ctx).includes("leaks the user's private signals to someone else"));
+  const excerpt = base.replace('Up for it?', 'Since you DMed Omar, up for it?');
+  assert.ok(lint('askFriend', excerpt, ctx).includes('reason line (for the user only) sent to someone else'), 'excerpt of the reason');
+  const follows = { ...ctx, reason: 'Omar follows Jess, and you follow Omar.' };
+  const leak = 'Hi Jess, Omar wants to introduce you to Luke about co-hosting a workshop around the Brand Deals Workshop, and you follow Omar. Want me to put you in a group chat? YES or NO.';
+  assert.ok(lint('askTarget', leak, follows).includes('reason line (for the user only) sent to someone else'), 'a non-DM private clause, another friend');
+});
+
+test('the matrix covers drafts with and without a user blurb', () => {
+  const m = matrix();
+  assert.ok(m.some((x) => x.c.user_blurb) && m.some((x) => !x.c.user_blurb));
+  assert.ok(m.some((x) => !x.c.user_blurb && x.kinds.includes('forwardBlurb')));
+  assert.ok(m.some((x) => !x.c.user_blurb && !x.c.friend && x.kinds.includes('askTarget')));
+});
+
+test('survey: no presumed friendship, visible storage and copy failures', async () => {
+  const { ITEMS } = await import('./make-survey.ts');
+  const target = ITEMS.find((i) => i.id === 'target-via-friend')!;
+  assert.doesNotMatch(target.role, /friend of yours|friends/i);
+  assert.match(target.role, /follow each other/);
+  const { readFileSync } = await import('node:fs');
+  const html = readFileSync(new URL('./survey.html', import.meta.url), 'utf8');
+  assert.match(html, /NOT saved: copy them before closing/);
+  assert.match(html, /couldn't be saved on this device/);
+  assert.match(html, /Couldn't copy automatically/);
+  assert.match(html, /<textarea id="out"/);
+  assert.doesNotMatch(html, /catch \{\}/, 'no silently swallowed errors');
+});
+
+test("Fisher's exact test: 4/8 vs 8/8 is not a winner; a big gap is", async () => {
+  const { fisherExact, summarise, ALPHA } = await import('./analyze.ts');
+  assert.ok(Math.abs(fisherExact(4, 4, 8, 0) - 0.0769) < 0.001, String(fisherExact(4, 4, 8, 0)));
+  const mk = (variant: 'A' | 'B', yes: 'yes' | 'no') => ({ at: '', answers: [{ item: 'x', variant, yes, clear: 'yes' as const, off: '' }] });
+  const rs = [...Array(4)].map(() => mk('A', 'yes')).concat([...Array(4)].map(() => mk('A', 'no')), [...Array(8)].map(() => mk('B', 'yes')));
+  const [r] = summarise(rs);
+  assert.equal(r.verdict, 'no clear difference');
+  assert.ok(r.p > ALPHA);
+  assert.equal(ALPHA, 0.0125);
+});
