@@ -5,7 +5,8 @@
 -- user_friend and friend_target are whole points from 1 to 4 (paths with 0 are
 -- dropped before they're stored). They're compared as text because jsonb keeps
 -- 4.0 as written, and '4.0'::int fails. availability is 0, 0.5 or 1; yes_rate
--- is (yes + 1) / (answered + 2), rounded, so above 0 and at most 1.
+-- is (yes + 1) / (answered + 2) rounded to three places, so 0 to 1: 0 yes out
+-- of 1999 answers rounds to 0.
 --
 -- Each cast sits behind a case: Postgres doesn't promise to evaluate the type
 -- check before the cast when they're joined with and. A missing key or a JSON
@@ -22,6 +23,6 @@ alter table intros add constraint intros_signals_shape check (
     and case when jsonb_typeof(signals -> 'availability') = 'number'
              then (signals ->> 'availability')::numeric between 0 and 1 else false end
     and case when jsonb_typeof(signals -> 'yes_rate') = 'number'
-             then (signals ->> 'yes_rate')::numeric > 0 and (signals ->> 'yes_rate')::numeric <= 1 else false end
+             then (signals ->> 'yes_rate')::numeric between 0 and 1 else false end
   )
 );
