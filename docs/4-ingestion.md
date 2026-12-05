@@ -52,7 +52,7 @@ STANOS_NETWORK=data/luke.json,data/rohan.json STANOS_SEARCH=hybrid npm run dev
 ```
 
 - **Merging:** people in different files are the same person when they share a handle on a platform or a phone number. `--phone` and `--handle` identify you, so a friend whose export follows you, or has your number, links to you.
-- **Follows:** every user's connections become follows. So Rohan's export says who Rohan follows, and when Luke asks for one of them, Rohan is the path. This is the no-scraping friend → target graph.
+- **Follows:** every user's connections become follows. So Rohan's export says who Rohan follows, and when Luke asks for one of them, Rohan is the path. This is the friend → target graph from friends' own data, alongside Apify's following lists.
 - **search_people:** `STANOS_SEARCH=hybrid` uses the embedding search (`lib/embed`). The first query loads the local model (about 1.6 s), later ones take milliseconds. Without the model it falls back to keyword search.
 - **load_event:** reads the public event page, matches hosts and featured guests to the network by handle, adds the rest as people, ranks paths, and texts back a summary: "Glam Night: I can see 3 of 40 people going. You already know Priya. … Ask Priya to introduce you to @glambyjess? YES or NO." A YES goes to the usual draft review. `STANOS_EVENTS=stub` keeps the fake tool.
 
@@ -131,11 +131,11 @@ Attendee lists are never public, and public event search was shut down in 2019. 
   - Reportedly, **from Dec 20, 2026** the export drops emails, company and title. Export ours before then.
   - Mutual connections with a target come from a screenshot of the target's "mutual connections" page, taken by the user.
 - **Instagram "Followed by …"** on a target's profile is the cheapest friend → target signal there is. The user screenshots it; OCR reads it, then `lib/embed/match.ts` matches names to the user's connections.
-- No automated access to either site: both forbid it in their terms.
+- Kernel (Davies, #1 task 10) reads these logged-in pages in a persistent browser per user. Until it lands, the user's screenshot.
 
 ### Browser agent: fast, and the user's own browser
 
-`lib/ingest/browser/` drives the user's installed Chrome with a persistent profile, so it carries the user's own sign-ins. It only has playbooks for event pages the user sends (Luma); none for Instagram or LinkedIn, which forbid automated access.
+`lib/ingest/browser/` drives the user's installed Chrome with a persistent profile, so it carries the user's own sign-ins. It has playbooks for event pages the user sends (Luma). Instagram "Followed by" and LinkedIn mutuals go through Kernel instead (Davies, #1 task 10).
 
 - **Data first:** it records the JSON responses the page loads for that user (the "network tab"). It takes screenshots too, and falls back to OCR when nothing matches.
 - **Pace:**
@@ -196,6 +196,6 @@ The queries were written after reading the seed bios and mostly use synonyms, so
 - #20 `luke/ingest-exports`: shared types, merge, every export parser, `npm run ingest`, this doc.
 - #21 `luke/ingest-events`: event pages, RSS, screenshots and OCR, browser agent.
 - #22 `luke/embeddings`: embeddings, search eval, pgvector, Bluesky, GitHub and Mastodon.
-- #23 `luke/ingest-apify`: the Apify client. Closed unmerged: no scraping.
+- #23 `luke/ingest-apify`: the Apify client. Closed, then brought back and wired in by #37 (cached by #39).
 - #24 `luke/schema-ingest`: the `connections` columns and new source, platform and provider values.
 - #25 `luke/ranking-real-world-ties`: meetings, emails and contacts in ranking.

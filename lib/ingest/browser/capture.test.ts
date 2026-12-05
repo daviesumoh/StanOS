@@ -78,7 +78,7 @@ test("the Luma extractor finds user-shaped objects anywhere in a response", () =
 
 test("playbooks match the pages they read", () => {
   assert.equal(playbookFor("https://luma.com/abc12345")?.site, "luma_guests")
-  assert.equal(playbookFor("https://www.instagram.com/some.creator/following/"), null) // no automated Instagram
-  assert.equal(playbookFor("https://www.linkedin.com/search/results/people/?connectionOf=%5B%22abc%22%5D"), null) // no automated LinkedIn
+  assert.equal(playbookFor("https://www.instagram.com/some.creator/following/"), null) // Instagram goes through Kernel, not the local agent
+  assert.equal(playbookFor("https://www.linkedin.com/search/results/people/?connectionOf=%5B%22abc%22%5D"), null) // LinkedIn goes through Kernel, not the local agent
   assert.equal(playbookFor("https://example.com"), null)
 })

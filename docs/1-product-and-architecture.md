@@ -82,7 +82,7 @@ Group intros happen only when everyone in the group is a StanOS user. Otherwise 
 | Instagram profiles | SocialCrawl (backup: ScrapeCreators) | Public followers, bio, posts, comments |
 | Following lists | Apify following scraper | Who a target follows, to find friends they follow back |
 | User's network | Public scrape, Instagram export, LinkedIn CSV, contacts | Parsed into the user's connections |
-| Logged-in pages | The user's own Chrome (`lib/ingest/browser/`), event pages only | Signed-in Luma guest lists; LinkedIn mutuals and Instagram "Followed by" come from the user's screenshots, never automated |
+| Logged-in pages | Kernel (persistent browser per user; Davies, #1 task 10), plus the local browser agent (`lib/ingest/browser/`) for Luma pages | Instagram "Followed by", LinkedIn mutuals, signed-in Luma guest lists; the user's screenshots as a fallback |
 | Stan store | Stan connector | The creator's offerings; credits the friend whose intro led to a sale |
 
 ## Stan store
