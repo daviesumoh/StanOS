@@ -4,6 +4,7 @@ import { targetAskText } from "@/lib/intros/wording"
 import { fixturePerson } from "@/lib/directory"
 import type { Store, UserRow } from "@/lib/db/memory"
 import { apifyOn, scrapeUserFollowing } from "@/lib/tools/scrape"
+import { isGoogleJob, runGoogleJob } from "@/lib/sync/flow"
 
 let running: Promise<void> | null = null
 
@@ -43,6 +44,12 @@ async function runDueOnce(store: Store, messenger: Messenger, now: Date): Promis
     const user = store.findUserById(job.user_id)
     if (!user) {
       store.completeJob(job.id, now.toISOString())
+      continue
+    }
+    // Google sync (lib/sync/flow.ts) texts its own results and schedules its next run.
+    if (job.kind === "scrape" && isGoogleJob(job.payload)) {
+      store.completeJob(job.id, now.toISOString())
+      await runGoogleJob(store, user, job.payload, now, messenger).catch(() => undefined)
       continue
     }
     const payload = job.payload as { instagram?: string; x?: string; summary?: string; body?: string; intro_id?: string | null }

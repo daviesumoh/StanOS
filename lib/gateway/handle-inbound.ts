@@ -1,6 +1,7 @@
 import { runAgent } from "@/lib/agent/run"
 import { parseRules, type Goal } from "@/lib/ranking/parse-request.ts"
 import { isNewAsk, mergeGoal } from "@/lib/agent/goal"
+import { CONNECT_GOOGLE, startGoogleConnect } from "@/lib/sync/flow"
 import { parseHandles, shortReply } from "@/lib/approval"
 import { fixtureUserByPhone } from "@/lib/directory"
 import type { Store, UserRow } from "@/lib/db/memory"
@@ -127,6 +128,9 @@ async function decideReply(input: {
     })
     return { text: "On it.", introId: null }
   }
+
+  // "connect google": Gmail, Calendar and Contacts sync through Composio (lib/sync).
+  if (CONNECT_GOOGLE.test(input.text)) return { text: await startGoogleConnect(input.store, input.user, input.now), introId: null }
 
   if (input.text.trim()) {
     // A new ask closes the open request; a follow-up ("make it 50k+") refines it.

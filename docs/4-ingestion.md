@@ -26,7 +26,7 @@ Who a *target* follows comes from people who joined: when a friend uploads their
 | Browser agent | **Built**, tested on a local page only | `lib/ingest/browser/` | event pages the user sends (Luma), from the user's own Chrome; no Instagram or LinkedIn | free, runs locally |
 | Embeddings | **Working** | `lib/embed/` | niche search over bios; fuzzy name matching | free, local model |
 | Apify | **Wired** (needs `APIFY_TOKEN`) | `apify.ts`, `lib/tools/scrape.ts` | who a user follows at sign-up; who a target follows in `find_paths` | $5/month free credit, $0.50 cap per run |
-| Google Calendar / Gmail live sync | Spec | below | the same as the .ics and .mbox imports, kept fresh | free (Google app in testing mode) |
+| Google Calendar / Gmail / Contacts live sync | **Built** (needs `COMPOSIO_API_KEY`) | `lib/sync/` | people emailed, met, and contacts with phone numbers, every 30 min; proactive event texts | Composio free tier |
 | Luma host API | Spec | below | full guest lists for events the user hosts | Luma Plus |
 | Eventbrite organizer API | Spec | below | attendees of the user's own events | free |
 | Spotify | Spec: skip | below | top and followed artists only, no friends | free, 5 users |
@@ -96,21 +96,19 @@ Back on for the hackathon. `lib/tools/scrape.ts`, only when `APIFY_TOKEN` is set
 
 Friends' own exports and the Bluesky, GitHub and Mastodon APIs still add follows for free.
 
-### Google Calendar and Gmail live sync
+### Google live sync (Gmail, Calendar, Contacts) — built
 
-The `.ics` and `.mbox` imports already work. Live sync only keeps them fresh.
+`lib/sync/`, through Composio (`COMPOSIO_API_KEY`). Composio hosts Google's sign-in and holds the tokens; our code calls Google's APIs through its proxy and reuses the `.mbox` and `.ics` parsers.
 
-- **Auth:**
-  - OAuth with `calendar.readonly`, plus `gmail.metadata` (headers only).
-  - In testing mode, a Google Cloud app takes up to 100 named test users with no verification. That's enough for the demo. `gmail.metadata` is a restricted scope and needs Google's security review before public launch.
-  - Store the tokens as an `accounts` row with provider `google_calendar` or `gmail`.
-- **Calendar:**
-  - `events.list` with `singleEvents=true`, `timeMin` a year back, then `syncToken` for increments.
-  - Map each event to `IcsEvent` and reuse `calendarContacts` and `upcomingEventLinks`.
-- **Proactive hook:** for each upcoming event with a Luma or Partiful link in the next 48 hours, text the user: "You're at *X* tomorrow. Want me to see who's going?" This runs `load_event` and `find_paths` on the hosts and featured guests.
-- **Gmail:**
-  - `users.messages.list` with `q=in:sent newer_than:1y`, then `messages.get(format=metadata, metadataHeaders=[From,To,Cc,Date])`.
-  - Reuse `parseMbox`'s rules: people the user wrote to, 5 recipients or fewer, bulk senders dropped.
+- **Connect:** the user texts "connect google" (or "sync my calendar"). StanOS replies with two Connect Links, Gmail and Calendar. Asks like "connect me with someone at Google" don't trigger it.
+- **Sync:** a background `scrape` job with a `google` payload polls until the user signs in, then syncs:
+  - **Gmail:** headers only (From, To, Cc, Date) of messages sent in the last year, up to 300, through `parseMbox`. People the user wrote to, 5 recipients or fewer.
+  - **Google Contacts:** names, emails and **phone numbers**, through the People API (in the Gmail connection's default scopes).
+  - **Calendar:** a year back to two weeks ahead, through `calendarContacts` (meetings of 8 or fewer).
+- **Matching:** each synced person is matched by email, then phone, then full name, or added. The counts land on the user's connections (`email_count`, `met_count`, `phone`), which ranking already scores.
+- **Re-sync:** every 30 minutes.
+- **Proactive:** when the calendar has an event page in the next 48 hours, StanOS reads it with `load_event` and texts "You're going to X soon. … Ask Priya to introduce you to @y? YES or NO", once per event.
+- **Scopes:** Composio's managed Google app. Gmail's default config asks for full mail access; we only read headers. Use a custom auth config with `gmail.metadata` for production.
 
 ### Luma beyond the public page
 

@@ -1,0 +1,156 @@
+// Live Google sync through Composio: Gmail (headers only), Calendar and Google Contacts become
+// the user's connections, through the same parsers as the .mbox and .ics imports.
+//
+// - Gmail: messages the user sent in the last year (up to 300), From/To/Cc/Date only, turned
+//   into mbox headers for parseMbox: people the user wrote to, 5 recipients or fewer.
+// - Calendar: primary calendar, a year back to two weeks ahead, through calendarContacts
+//   (meetings of 8 or fewer) and upcomingEventLinks (event pages for "see who's going?").
+// - Contacts: Google People API (in the Gmail connection's default scopes): names, emails and
+//   phone numbers, which is how StanOS can text a friend.
+
+import { calendarContacts, upcomingEventLinks, type IcsEvent, type IcsPerson } from "@/lib/ingest/calendar.ts"
+import { parseMbox } from "@/lib/ingest/mbox.ts"
+import { personId } from "@/lib/ingest/merge.ts"
+import type { Contact } from "@/lib/ingest/types.ts"
+import { e164, normName } from "@/lib/ingest/util.ts"
+import { addConnection, addPerson, network, personByHandle, type NetHandle, type NetPerson } from "@/lib/tools/network-data"
+import { proxyGet, type ComposioOptions } from "./composio"
+
+const GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me"
+const CAL = "https://www.googleapis.com/calendar/v3"
+const PEOPLE = "https://people.googleapis.com/v1"
+
+export interface GoogleAccounts { gmail?: string; calendar?: string }
+export interface SyncResult { emailed: number; met: number; contacts: number; upcoming: { summary: string | null; start: string; url: string }[]; errors: string[] }
+
+/** Runs `fn` over items, `n` at a time. */
+async function pool<T, R>(items: T[], n: number, fn: (x: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = []
+  let i = 0
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => { while (i < items.length) { const k = i++; out[k] = await fn(items[k]) } }))
+  return out
+}
+
+export async function gmailContacts(userId: string, account: string, o: ComposioOptions & { max?: number } = {}): Promise<{ self: string; contacts: Contact[] }> {
+  const profile = await proxyGet<{ emailAddress: string }>(userId, account, `${GMAIL}/profile`, {}, o)
+  const ids: string[] = []
+  let pageToken: string | undefined
+  do {
+    const page = await proxyGet<{ messages?: { id: string }[]; nextPageToken?: string }>(userId, account, `${GMAIL}/messages`, { q: "in:sent newer_than:1y", maxResults: 100, pageToken }, o)
+    ids.push(...(page.messages ?? []).map((m) => m.id))
+    pageToken = page.nextPageToken
+  } while (pageToken && ids.length < (o.max ?? 300))
+  const msgs = await pool(ids.slice(0, o.max ?? 300), 8, (id) =>
+    proxyGet<{ payload?: { headers?: { name: string; value: string }[] } }>(userId, account, `${GMAIL}/messages/${id}`, { format: "metadata" }, o).catch(() => null))
+  // Headers only, as mbox entries, so the .mbox import's rules apply unchanged.
+  const lines: string[] = []
+  for (const m of msgs) {
+    const hs = (m?.payload?.headers ?? []).filter((h) => /^(from|to|cc|date)$/i.test(h.name))
+    if (!hs.length) continue
+    lines.push("From gmail-sync", ...hs.map((h) => `${h.name}: ${h.value.replace(/\r?\n/g, " ")}`), "")
+  }
+  return { self: profile.emailAddress.toLowerCase(), contacts: parseMbox(lines, [profile.emailAddress]) }
+}
+
+type GEvent = {
+  id?: string; status?: string; summary?: string; location?: string; description?: string; htmlLink?: string
+  start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string }
+  organizer?: { email?: string; displayName?: string; self?: boolean }
+  attendees?: { email?: string; displayName?: string; responseStatus?: string; self?: boolean; resource?: boolean }[]
+}
+const PARTSTAT: Record<string, string> = { accepted: "ACCEPTED", declined: "DECLINED", tentative: "TENTATIVE", needsAction: "NEEDS-ACTION" }
+const when = (t?: { dateTime?: string; date?: string }) => (t?.dateTime ? new Date(t.dateTime).toISOString() : t?.date ? new Date(`${t.date}T00:00:00Z`).toISOString() : null)
+
+/** Google Calendar events as the .ics parser's events. */
+export function toIcsEvents(items: GEvent[]): { events: IcsEvent[]; self: string[] } {
+  const self = new Set<string>()
+  const events = items.map((e) => {
+    const person = (p: { email?: string; displayName?: string; responseStatus?: string; self?: boolean }): IcsPerson | null => {
+      if (!p.email) return null
+      if (p.self) self.add(p.email.toLowerCase())
+      return { email: p.email.toLowerCase(), name: p.displayName ?? null, partstat: p.responseStatus ? PARTSTAT[p.responseStatus] ?? null : null }
+    }
+    return {
+      uid: e.id ?? null, summary: e.summary ?? null, start: when(e.start), end: when(e.end), location: e.location ?? null,
+      description: e.description ?? null, url: null, status: e.status === "cancelled" ? "CANCELLED" : (e.status ?? "").toUpperCase() || null,
+      organizer: e.organizer ? person(e.organizer) : null,
+      attendees: (e.attendees ?? []).filter((a) => !a.resource).map(person).filter((p): p is IcsPerson => Boolean(p)),
+    }
+  })
+  return { events, self: [...self] }
+}
+
+export async function calendarSync(userId: string, account: string, now: Date, o: ComposioOptions = {}) {
+  const items: GEvent[] = []
+  let pageToken: string | undefined
+  do {
+    const page = await proxyGet<{ items?: GEvent[]; nextPageToken?: string }>(userId, account, `${CAL}/calendars/primary/events`, {
+      timeMin: new Date(now.getTime() - 365 * 86_400_000).toISOString(), timeMax: new Date(now.getTime() + 14 * 86_400_000).toISOString(),
+      singleEvents: "true", orderBy: "startTime", maxResults: 2500, pageToken,
+    }, o)
+    items.push(...(page.items ?? []))
+    pageToken = page.nextPageToken
+  } while (pageToken && items.length < 5000)
+  const { events, self } = toIcsEvents(items)
+  return { contacts: calendarContacts(events, { self, now }), upcoming: upcomingEventLinks(events, now, 2), self }
+}
+
+export async function googleContacts(userId: string, account: string, o: ComposioOptions = {}): Promise<Contact[]> {
+  type P = { names?: { displayName?: string }[]; emailAddresses?: { value?: string }[]; phoneNumbers?: { value?: string; canonicalForm?: string }[] }
+  const out: Contact[] = []
+  let pageToken: string | undefined
+  do {
+    const page = await proxyGet<{ connections?: P[]; nextPageToken?: string }>(userId, account, `${PEOPLE}/people/me/connections`, { personFields: "names,emailAddresses,phoneNumbers", pageSize: 1000, pageToken }, o)
+    for (const p of page.connections ?? []) {
+      const phones = (p.phoneNumbers ?? []).map((x) => e164(x.canonicalForm ?? x.value ?? "")).filter((x): x is string => Boolean(x))
+      const emails = (p.emailAddresses ?? []).map((x) => x.value?.toLowerCase()).filter((x): x is string => Boolean(x))
+      const name = p.names?.[0]?.displayName ?? null
+      if (name || phones.length || emails.length) out.push({ source: "contacts", name, handles: [], emails, phones })
+    }
+    pageToken = page.nextPageToken
+  } while (pageToken && out.length < 5000)
+  return out
+}
+
+/** A synced contact as a network person: by email, then phone, then full name; else added. */
+function personFor(c: Contact): string {
+  for (const e of c.emails) { const p = personByHandle("email", e); if (p) return p.id }
+  for (const ph of c.phones) {
+    const hit = network.connections.find((x) => x.phone === ph) ?? network.users.find((u) => u.phone === ph)
+    if (hit) return hit.person_id
+  }
+  const full = normName(c.name ?? "")
+  if (full.split(" ").length >= 2) { const p = network.people.find((x) => normName(x.name ?? "") === full); if (p) return p.id }
+  const key = c.emails[0] ? `email:${c.emails[0]}` : c.phones[0] ? `phone:${c.phones[0]}` : `name:${full}`
+  const id = personId(key)
+  addPerson({ id, name: c.name, bio: null, city: null, followers: null, org: c.org ?? null, role: c.role ?? null, refreshed_at: new Date().toISOString() } as unknown as NetPerson,
+    c.emails.map((e) => ({ platform: "email", handle: e, person_id: id, url: null }) as unknown as NetHandle))
+  return id
+}
+
+function write(userId: string, self: Set<string>, rows: Contact[], source: string): number {
+  let n = 0
+  for (const c of rows) {
+    if (c.emails.some((e) => self.has(e))) continue
+    addConnection({
+      user_id: userId, person_id: personFor(c), source, phone: c.phones[0] ?? null,
+      email_count: c.email_count, last_email_at: c.last_email_at, met_count: c.met_count, last_met_at: c.last_met_at,
+    })
+    n++
+  }
+  return n
+}
+
+/** One full sync for a user. Each part fails on its own, so a missing scope doesn't stop the rest. */
+export async function syncGoogle(userId: string, accounts: GoogleAccounts, now = new Date(), o: ComposioOptions = {}): Promise<SyncResult> {
+  const r: SyncResult = { emailed: 0, met: 0, contacts: 0, upcoming: [], errors: [] }
+  const self = new Set<string>()
+  if (accounts.gmail) {
+    try { const g = await gmailContacts(userId, accounts.gmail, o); self.add(g.self); r.emailed = write(userId, self, g.contacts, "gmail") } catch (e) { r.errors.push(`gmail: ${(e as Error).message}`) }
+    try { r.contacts = write(userId, self, await googleContacts(userId, accounts.gmail, o), "contacts") } catch (e) { r.errors.push(`contacts: ${(e as Error).message}`) }
+  }
+  if (accounts.calendar) {
+    try { const c = await calendarSync(userId, accounts.calendar, now, o); c.self.forEach((s) => self.add(s)); r.met = write(userId, self, c.contacts, "calendar"); r.upcoming = c.upcoming } catch (e) { r.errors.push(`calendar: ${(e as Error).message}`) }
+  }
+  return r
+}
