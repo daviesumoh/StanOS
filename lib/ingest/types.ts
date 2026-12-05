@@ -12,7 +12,7 @@ export type Platform =
 export type Source =
   | "ig_export" | "fb_export" | "linkedin" | "contacts" | "calendar" | "gmail" | "x_export"
   | "tiktok_export" | "snapchat_export" | "telegram_export" | "whatsapp_export"
-  | "discord_export" | "bluesky" | "github" | "mastodon" | "event" | "screenshot" | "manual"
+  | "discord_export" | "bluesky" | "github" | "mastodon" | "event" | "screenshot" | "browser" | "manual"
 
 export interface Handle { platform: Platform; handle: string }
 
