@@ -172,7 +172,7 @@ Primary key `(user_id, person_id)`. Index on `person_id`.
 | link_code | text, unique | Tracked link for Stan sales |
 | link_clicks | int | Clicks on the tracked link |
 | awaiting_id | uuid, generated | Who the intro is waiting on; see below |
-| signals | jsonb | Ranking factors at proposal time: `user_friend`, `friend_target`, `availability`, `yes_rate`. Used to fit the point values to outcomes |
+| signals | jsonb, null | Ranking factors at proposal time: `user_friend` and `friend_target` (whole points, 1 to 4), `availability` (0 to 1) and `yes_rate` (0 to 1). Used to fit the point values to outcomes. Null for intros not proposed by ranking |
 | relay | text, null | `queued`, `pending`, `told`, `kept`: the friend's choice about telling the requester after the target declined or went quiet (one hop) |
 | relay_reason | text, null | `declined`, `expired`, `never_sent`, so a retried prompt says the right thing |
 | waiting_since | timestamptz, null | When a `waiting_target` intro started waiting; its expiry counts from here |
