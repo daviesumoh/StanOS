@@ -5,6 +5,7 @@
 
 import { rankPaths } from './rank.ts';
 import { newLinkCode } from '../stan/stan.ts';
+import { safeFirstName, safePhrase } from './safe-text.ts';
 import type { Candidate, History, ScoredPath, Uuid } from './rank.ts';
 
 /** One row of the "Paths to a target" query. */
@@ -70,7 +71,7 @@ export async function findPaths(
 ): Promise<FindPathsResult> {
   const now = opts.now ?? new Date();
   const perTarget = opts.perTarget ?? 3;
-  const firstName = (n: string) => n.split(' ')[0];
+  const firstName = (n: string) => safeFirstName(n);
   const historyCache = new Map<Uuid, Promise<History>>();
   const history = (id: Uuid) => {
     if (!historyCache.has(id)) historyCache.set(id, net.history(id));
@@ -86,7 +87,7 @@ export async function findPaths(
     if (target === self || target === input.user_id) continue;
     await net.ensureFollowing(target);
     const targetName = firstName(await net.name(target));
-    const ctx = input.context?.[target];
+    const ctx = input.context?.[target] ? safePhrase(input.context[target]) : undefined;
     const candidates: Candidate[] = [];
 
     for (const row of await net.pathsTo(input.user_id, target)) {
