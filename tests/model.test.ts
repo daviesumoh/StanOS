@@ -3,6 +3,7 @@ import { afterEach, describe, it } from "node:test"
 import { modelFromEnv, openAIModel } from "@/lib/agent/model"
 import { runAgent } from "@/lib/agent/run"
 import { scriptedModel } from "@/lib/agent/scripted"
+import type { ToolOutput } from "@/lib/tools/types"
 import { createMemoryStore } from "@/lib/db/memory"
 
 const saved = { model: process.env.STANOS_MODEL, key: process.env.OPENAI_API_KEY }
@@ -41,7 +42,7 @@ describe("swappable model", { concurrency: 1 }, () => {
       goal: { kind: "collab" },
       async callTool(name) {
         calls.push(name)
-        return { people: [{ id: "jess", name: "Jess", bio: null, city: null, org: null, role: null, handles: [], is_user: true }] }
+        return { people: [{ id: "jess", name: "Jess", bio: null, city: null, org: null, role: null, handles: [], is_user: true }] } as unknown as ToolOutput[typeof name]
       },
     })
     assert.deepEqual(calls, ["search_people"])

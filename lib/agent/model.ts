@@ -1,6 +1,6 @@
 import type { AgentModel } from "@/lib/agent/run"
 import { scriptedModel } from "@/lib/agent/scripted"
-import { TOOL_NAMES, type ToolName } from "@/lib/tools/types"
+import { TOOL_NAMES } from "@/lib/tools/types"
 
 /** The gateway sends these after a YES. The model must not call them. */
 const MODEL_TOOLS = TOOL_NAMES.filter((name) => name !== "send_ask" && name !== "open_intro")
@@ -103,6 +103,10 @@ type OpenAIToolCall = {
 
 const MAX_ROUNDS = 8
 
+function isModelTool(name: string): name is (typeof MODEL_TOOLS)[number] {
+  return (MODEL_TOOLS as readonly string[]).includes(name)
+}
+
 /**
  * OpenAI-compatible tool calling. `STANOS_MODEL=openai:gpt-4.1-mini` selects it.
  * `OPENAI_BASE_URL` overrides the host for any compatible endpoint.
@@ -140,11 +144,11 @@ export function openAIModel(model: string, apiKey: string | undefined, baseUrl =
           messages.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify({ error: "arguments were not valid json" }) })
           continue
         }
-        if (!MODEL_TOOLS.includes(name as ToolName)) {
+        if (!isModelTool(name)) {
           messages.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify({ error: `unknown tool ${name}` }) })
           continue
         }
-        const output = await input.callTool(name as ToolName, args as never)
+        const output = await input.callTool(name, args as never)
         messages.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify(output) })
       }
     }
