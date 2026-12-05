@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto"
 import { fixturePerson } from "@/lib/directory"
+import { friendAskText, proposalText } from "@/lib/intros/wording"
 import type { IntroRow, Store } from "@/lib/db/memory"
 import type { PathIntro } from "@/lib/tools/types"
 import type { SentMessage } from "@/lib/linq/send"
@@ -132,11 +133,8 @@ export async function sendAsk(input: {
   return { waiting: false, channel, text: `${via} to ${name}:\n${input.draft}` }
 }
 
-export function askDraft(intro: IntroRow, requesterName: string): string {
-  const friend = person(intro.friend_id)
-  const target = person(intro.target_id)
-  const targetName = target?.handles[0] ? `@${target.handles[0].handle}` : (target?.name ?? "them")
-  return `Hey ${friend?.name ?? "there"} — ${requesterName} wants an intro to ${targetName}. ${intro.reason ?? ""} Reply YES and I'll connect you.`.replace(/\s+/g, " ").trim()
+export function askDraft(store: Store, intro: IntroRow, requesterName: string): string {
+  return friendAskText(store, intro, requesterName)
 }
 
 export async function openIntro(input: {
@@ -150,7 +148,8 @@ export async function openIntro(input: {
   const target = person(intro.target_id)
   const everyone = Boolean(requester?.phone && (!intro.friend_id || friend?.isUser) && target?.isUser && target.phone && (intro.friend_id ? friend?.phone : true))
   const names = [requester?.name, friend?.name, target?.name].filter(Boolean).join(", ")
-  const blurb = `${requester?.name ?? "A friend"} meet ${target?.name ?? "them"}. ${friend?.name ?? "Someone"} offered the intro. ${intro.reason ?? ""}`.replace(/\s+/g, " ").trim()
+  // No reason line here: it carries the requester's private signals ("you DMed Priya").
+  const blurb = `${requester?.name ?? "A friend"}, meet ${target?.name ?? "them"}. ${friend?.name ? `${friend.name} made the intro.` : "StanOS made the intro."}`
   if (everyone && requester?.phone && target?.phone) {
     const phones = [requester.phone, friend?.phone, target.phone].filter((phone): phone is string => Boolean(phone))
     const sent = await input.messenger.group([...new Set(phones)], blurb)
@@ -170,11 +169,7 @@ export function offerNext(store: Store, requestId: string | null, userId: string
     .filter((intro) => intro.user_id === userId && intro.request_id === requestId && intro.status === "proposed")
     .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))[0]
   if (!next) return null
-  const friend = person(next.friend_id)
-  const target = person(next.target_id)
-  const handle = target?.handles[0]?.handle
-  const text = `${friend?.name ?? "Someone"} knows ${handle ? `@${handle}` : (target?.name ?? "them")}. ${next.reason ?? ""} Ask ${friend?.name ?? "them"}?`
-  return { text, introId: next.id }
+  return { text: proposalText(store, next), introId: next.id }
 }
 
 export async function expireDue(store: Store, now: Date, messenger: Messenger): Promise<number> {

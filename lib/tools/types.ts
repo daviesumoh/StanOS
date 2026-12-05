@@ -16,6 +16,8 @@ export type Person = {
 
 export type ToolContext = {
   userId: string
+  /** Clock for time-dependent tools (DM recency, cooldowns). Defaults to now. */
+  now?: Date
 }
 
 export type SearchPeopleInput = {
@@ -25,6 +27,7 @@ export type SearchPeopleInput = {
     followers_min?: number
     followers_max?: number
     posted_within_days?: number
+    platform?: Platform
   }
 }
 

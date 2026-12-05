@@ -25,3 +25,5 @@ data
 
 # Eval data (private networks and labels)
 eval/**/data/
+demo-trace.json
+.claude/worktrees/

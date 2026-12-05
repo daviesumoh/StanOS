@@ -1,5 +1,6 @@
 import type { Messenger } from "@/lib/intros/flow"
 import { askDraft, expireDue, sendAsk } from "@/lib/intros/flow"
+import { targetAskText } from "@/lib/intros/wording"
 import type { Store } from "@/lib/db/memory"
 
 let running: Promise<void> | null = null
@@ -23,7 +24,7 @@ async function runDueOnce(store: Store, messenger: Messenger, now: Date): Promis
       store,
       intro,
       to,
-      draft: intro.draft ?? askDraft(intro, user.name ?? "Someone"),
+      draft: intro.draft ?? (to === "friend" ? askDraft(store, intro, user.name ?? "Someone") : targetAskText(store, intro, user.name ?? "Someone")),
       messenger,
       now,
     })

@@ -1,11 +1,10 @@
 import { fixturePerson } from "@/lib/directory"
 import type { IntroRow, Store, UserRow } from "@/lib/db/memory"
+import { targetAskText } from "@/lib/intros/wording"
 import { askDraft, offerNext, openAskFor, openIntro, sendAsk, tellUser, type Messenger } from "@/lib/intros/flow"
 
-function targetDraft(intro: IntroRow, requesterName: string): string {
-  const friend = intro.friend_id ? fixturePerson(intro.friend_id) : null
-  const from = friend?.name ?? requesterName
-  return `${from} wants to introduce you to ${requesterName}. Reply YES and I'll start the group text.`
+function targetDraft(store: Store, intro: IntroRow, requesterName: string): string {
+  return targetAskText(store, intro, requesterName)
 }
 
 export async function routeShortReply(input: {
@@ -29,7 +28,7 @@ export async function routeShortReply(input: {
     const target = fixturePerson(ask.target_id)
     const requester = store.findUserById(ask.user_id)
     if (target?.isUser) {
-      const draft = targetDraft(ask, requester?.name ?? "a friend")
+      const draft = targetDraft(store, ask, requester?.name ?? "a friend")
       const result = await sendAsk({
         store,
         intro: store.findIntro(ask.id) as IntroRow,
@@ -78,7 +77,7 @@ export async function routeShortReply(input: {
   store.updateIntro(proposal.id, { status: "approved", user_yes_at: now.toISOString() })
   const requesterName = user.name ?? "Someone"
   const to = proposal.friend_id ? "friend" : "target"
-  const draft = to === "friend" ? askDraft(proposal, requesterName) : targetDraft(proposal, requesterName)
+  const draft = to === "friend" ? askDraft(store, proposal, requesterName) : targetDraft(store, proposal, requesterName)
   const result = await sendAsk({
     store,
     intro: store.findIntro(proposal.id) as IntroRow,
