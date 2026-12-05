@@ -8,8 +8,9 @@ export type SentMessage = {
  * numbers. Anyone else (seed people have made-up numbers that may be real) is never contacted.
  */
 export function sendAllowed(phones: string[]): boolean {
-  const only = (process.env.STANOS_SEND_ONLY_TO ?? "").split(",").map((p) => p.trim()).filter(Boolean)
-  return only.length === 0 || phones.every((p) => only.includes(p))
+  // Numbers or iMessage emails; emails compare without case.
+  const only = (process.env.STANOS_SEND_ONLY_TO ?? "").split(",").map((p) => p.trim().toLowerCase()).filter(Boolean)
+  return only.length === 0 || phones.every((p) => only.includes(p.toLowerCase()))
 }
 
 /**

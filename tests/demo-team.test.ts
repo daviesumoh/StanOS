@@ -9,7 +9,7 @@ import { after, describe, it } from "node:test"
 const dir = mkdtempSync(join(tmpdir(), "stanos-team-"))
 after(() => rmSync(dir, { recursive: true, force: true }))
 const file = join(dir, "team.json")
-const [LUKE, ROHAN, DAVIES] = ["+14165550001", "+14165550002", "+14165550003"]
+const [LUKE, ROHAN, DAVIES] = ["luke@example.com", "+14165550002", "+14165550003"] // an iMessage email works as a handle
 execFileSync("npx", ["tsx", "scripts/demo-team.ts", "--luke", LUKE, "--rohan", ROHAN, "--davies", DAVIES, "--davies-ig", "davies.u", "--out", file])
 process.env.STANOS_NETWORK = file
 process.env.STANOS_SEND_ONLY_TO = [LUKE, ROHAN, DAVIES].join(",")
@@ -44,8 +44,8 @@ describe("live team demo", () => {
     assert.ok(log.some((l) => l.startsWith(`${DAVIES}: `) && /Rohan/.test(l)), log.join("\n"))
     await say(DAVIES, "yes")
     assert.ok(log.some((l) => l.startsWith("group ")), log.join("\n"))
-    const texted = new Set(log.filter((l) => /^\+\d+: /.test(l)).map((l) => l.split(":")[0]))
-    assert.ok([...texted].every((p) => [LUKE, ROHAN, DAVIES].includes(p)))
+    const texted = new Set(log.filter((l) => /^(\+\d+|[^\s:]+@[^\s:]+): /.test(l)).map((l) => l.split(": ")[0]))
+    assert.deepEqual([...texted].sort(), [LUKE, ROHAN, DAVIES].sort())
     console.log(log.join("\n"))
   })
 })
