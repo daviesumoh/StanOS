@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path to public, extensions;
 
-select plan(17);
+select plan(18);
 
 insert into people (id, name) values
   ('bbbbbbbb-0000-4000-8000-000000000001', 'User'),
@@ -106,6 +106,11 @@ select throws_ok(
   $$insert into chats (linq_chat_id, kind, user_id) values ('test-dm-2', 'dm', 'cccccccc-0000-4000-8000-000000000001')$$,
   '23505', null, 'a user has one private thread');
 
+insert into chats (id, linq_chat_id, kind, user_id)
+  values ('eeeeeeee-0000-4000-8000-000000000002', 'test-group', 'group', 'cccccccc-0000-4000-8000-000000000001');
+insert into messages (chat_id, direction, body, linq_message_id)
+  values ('eeeeeeee-0000-4000-8000-000000000002', 'out', 'intro', 'test-msg-2');
+
 insert into sales (user_id, order_id, amount_cents, currency, sold_at)
   values ('cccccccc-0000-4000-8000-000000000001', 'order-1', 4900, 'USD', now());
 
@@ -124,6 +129,12 @@ select ok(
   and not exists (select 1 from messages where chat_id = 'eeeeeeee-0000-4000-8000-000000000001')
   and exists (select 1 from people where id = 'bbbbbbbb-0000-4000-8000-000000000001'),
   'deleting a user removes their requests, intros and messages and keeps their person row'
+);
+
+select ok(
+  not exists (select 1 from chats where id = 'eeeeeeee-0000-4000-8000-000000000002')
+  and not exists (select 1 from messages where chat_id = 'eeeeeeee-0000-4000-8000-000000000002'),
+  'deleting a user removes the group chats from their intros and those messages'
 );
 
 select * from finish();

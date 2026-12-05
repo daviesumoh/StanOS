@@ -119,7 +119,7 @@ insert into chats (id, linq_chat_id, kind, user_id) values
   ('50000000-0000-4000-8000-000000000002', 'seed-dm-priya', 'dm',    '20000000-0000-4000-8000-000000000002'),
   ('50000000-0000-4000-8000-000000000003', 'seed-dm-sam',   'dm',    '20000000-0000-4000-8000-000000000003'),
   ('50000000-0000-4000-8000-000000000004', 'seed-dm-lena',  'dm',    '20000000-0000-4000-8000-000000000004'),
-  ('50000000-0000-4000-8000-000000000005', 'seed-group-1',  'group', null);
+  ('50000000-0000-4000-8000-000000000005', 'seed-group-1',  'group', '20000000-0000-4000-8000-000000000004');
 
 insert into intros (id, request_id, user_id, friend_id, target_id, score, reason, channel, status,
                     user_yes_at, friend_asked_at, friend_answer, target_asked_at, target_answer,

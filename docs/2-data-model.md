@@ -175,7 +175,7 @@ A person can have only one intro in `asking_friend` as the friend, and only one 
 | id | uuid pk | |
 | linq_chat_id | text, unique | |
 | kind | text | `dm` (one user and StanOS) or `group` |
-| user_id | uuid fk → users, null | Set for `dm`; one per user |
+| user_id | uuid fk → users | The user in a `dm` (one per user); for a `group`, the user whose request it was, so deleting that user deletes the group record |
 | created_at | timestamptz | |
 
 A group chat is found from its intro through `intros.chat_id`.

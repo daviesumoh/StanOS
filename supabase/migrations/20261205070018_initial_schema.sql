@@ -112,9 +112,9 @@ create table chats (
   id           uuid primary key default gen_random_uuid(),
   linq_chat_id text not null unique,
   kind         text not null check (kind in ('dm', 'group')),
-  user_id      uuid references users (id) on delete cascade,
-  created_at   timestamptz not null default now(),
-  check ((kind = 'dm') = (user_id is not null))
+  -- The user in a private thread; for a group, the user whose request it was.
+  user_id      uuid not null references users (id) on delete cascade,
+  created_at   timestamptz not null default now()
 );
 
 create unique index chats_one_dm_per_user on chats (user_id) where kind = 'dm';
@@ -137,7 +137,7 @@ create table intros (
   friend_answer   text check (friend_answer in ('yes', 'no')),
   target_asked_at timestamptz,
   target_answer   text check (target_answer in ('yes', 'no')),
-  chat_id         uuid references chats (id),
+  chat_id         uuid references chats (id) on delete set null,
   link_code       text unique,
   link_clicks     int not null default 0 check (link_clicks >= 0),
   created_at      timestamptz not null default now(),
