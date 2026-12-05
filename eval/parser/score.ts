@@ -94,12 +94,12 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   for (const f of held.failures) console.log(`  ✗ ${f.text}  [${f.wrong.join(', ')}]`);
   if (process.argv.includes('--verbose')) for (const f of rules.failures) console.log(`\n  ✗ ${f.text}\n    wrong: ${f.wrong.join(', ')}\n    got: ${JSON.stringify({ ...f.got, purpose: undefined })}`);
   if (process.argv.includes('--llm')) {
-    const { modelParser } = await import('./llm.ts');
+    const { claudeComplete, modelParser } = await import('./llm.ts');
     const i = process.argv.indexOf('--model');
     const model = i > 0 && process.argv[i + 1] ? process.argv[i + 1] : 'claude-opus-5-5';
     const all = [...CASES, ...HELD_OUT];
     const t0 = Date.now();
-    const m = modelParser(model);
+    const m = modelParser(claudeComplete(model));
     // Scored only on the model's own valid answers; errors, refusals and invalid output are
     // counted separately and never replaced with rules-parser output.
     const llm = await score(m.parse, all);
