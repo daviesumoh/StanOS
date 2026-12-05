@@ -1,0 +1,133 @@
+// find_paths (issue #3, task 3): read signals, rank, insert `proposed` intros.
+//
+// Reads through NetworkReader so it runs on the in-memory seed now and on Davies's
+// lib/network later. The method names map to the key queries in docs/2-data-model.md.
+
+import { rankPaths } from './rank.ts';
+import type { Candidate, History, ScoredPath, Uuid } from './rank.ts';
+
+/** One row of the "Paths to a target" query. */
+export interface PathRow {
+  friend_id: Uuid;
+  i_follow: boolean;
+  follows_me: boolean;
+  dm_count: number;
+  last_dm_at: string | null;
+  target_follows_friend: boolean;
+  friend_follows_target: boolean;
+}
+
+export interface NetworkReader {
+  /** Make sure the target's following list is in `follows` (Davies's task 5 job). */
+  ensureFollowing(target: Uuid): Promise<void>;
+  pathsTo(user: Uuid, target: Uuid): Promise<PathRow[]>;
+  /** An earlier intro with this friend and target reached `connected`. */
+  connectedBefore(friend: Uuid, target: Uuid): Promise<boolean>;
+  /** "Friend availability" query, across all users. */
+  history(person: Uuid): Promise<History>;
+  /** The person has a `users` row. */
+  isUser(person: Uuid): Promise<boolean>;
+  name(person: Uuid): Promise<string>;
+}
+
+export interface ProposedIntro {
+  request_id: Uuid;
+  user_id: Uuid;
+  friend_id: Uuid | null;
+  target_id: Uuid;
+  score: number;
+  reason: string;
+  status: 'proposed';
+}
+
+export interface IntroWriter {
+  insertProposed(rows: ProposedIntro[]): Promise<void>;
+}
+
+export interface FindPathsInput {
+  user_id: Uuid; // added by the tool layer, never by the model
+  request_id: Uuid;
+  target_ids: Uuid[];
+  /** Per-target extra clause for the reason line, e.g. { [lena]: "Sam is going tonight" }. */
+  context?: Record<Uuid, string>;
+}
+
+export interface FindPathsResult {
+  paths: ScoredPath[];
+  targets_without_path: Uuid[];
+}
+
+export async function findPaths(
+  input: FindPathsInput,
+  net: NetworkReader,
+  intros: IntroWriter,
+  opts: { now?: Date; perTarget?: number } = {},
+): Promise<FindPathsResult> {
+  const now = opts.now ?? new Date();
+  const perTarget = opts.perTarget ?? 3;
+  const firstName = (n: string) => n.split(' ')[0];
+  const historyCache = new Map<Uuid, Promise<History>>();
+  const history = (id: Uuid) => {
+    if (!historyCache.has(id)) historyCache.set(id, net.history(id));
+    return historyCache.get(id)!;
+  };
+
+  const all: ScoredPath[] = [];
+  const without: Uuid[] = [];
+
+  for (const target of input.target_ids) {
+    if (target === input.user_id) continue;
+    await net.ensureFollowing(target);
+    const targetName = firstName(await net.name(target));
+    const ctx = input.context?.[target];
+    const candidates: Candidate[] = [];
+
+    for (const row of await net.pathsTo(input.user_id, target)) {
+      if (row.friend_id === target || row.friend_id === input.user_id) continue;
+      candidates.push({
+        kind: 'friend',
+        friend_id: row.friend_id,
+        target_id: target,
+        user_friend: {
+          i_follow: row.i_follow,
+          follows_me: row.follows_me,
+          dm_count: row.dm_count,
+          last_dm_at: row.last_dm_at,
+          friend_is_user: await net.isUser(row.friend_id),
+        },
+        friend_target: {
+          connected_before: await net.connectedBefore(row.friend_id, target),
+          target_follows_friend: row.target_follows_friend,
+          friend_follows_target: row.friend_follows_target,
+        },
+        history: await history(row.friend_id),
+        names: { friend: firstName(await net.name(row.friend_id)), target: targetName },
+        context: ctx,
+      });
+    }
+
+    if (await net.isUser(target)) {
+      candidates.push({ kind: 'direct', target_id: target, history: await history(target), names: { target: targetName }, context: ctx });
+    }
+
+    const ranked = rankPaths(candidates, now).slice(0, perTarget);
+    if (!ranked.length) without.push(target);
+    all.push(...ranked);
+  }
+
+  all.sort((a, b) => b.score - a.score);
+  if (all.length) {
+    await intros.insertProposed(
+      all.map((p) => ({
+        request_id: input.request_id,
+        user_id: input.user_id,
+        friend_id: p.friend_id,
+        target_id: p.target_id,
+        score: p.score,
+        reason: p.reason,
+        status: 'proposed' as const,
+      })),
+    );
+  }
+  return { paths: all, targets_without_path: without };
+}
