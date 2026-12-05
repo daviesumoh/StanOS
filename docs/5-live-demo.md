@@ -27,7 +27,7 @@ Environment:
 - A handle is a phone number or the Apple ID email someone's iMessage sends from.
 - `STANOS_DEMO_TEAM` builds the team network in memory (`lib/demo/team.ts`), with no file to deploy.
 - With `STANOS_DEMO_TEAM` set, StanOS only texts those three handles. `STANOS_SEND_ONLY_TO` overrides the list.
-- `data/store.json` holds the conversation state. A redeploy starts it fresh, which is fine for a demo.
+- **Saved data:** conversations (`store.json`), the cache (`cache.json`: Apify lists 7 days, Gmail headers 60 days, event pages 1 hour) and runtime network writes (`network-overlay.json`: sign-up scrapes, Google sync, event guests) live in `STANOS_DATA_DIR`, default `./data`. Mount a Railway volume and set `STANOS_DATA_DIR` to it, so a redeploy doesn't lose users or pay Apify again. Without a volume, a redeploy starts fresh.
 
 ## Run it
 
@@ -36,7 +36,7 @@ Environment:
 3. Rohan: `yes`.
 4. Davies: `yes`. The group opens.
 
-To rehearse again, redeploy or restart, which clears the in-memory store.
+To rehearse again, delete `store.json` in `STANOS_DATA_DIR` and restart. That clears conversations but keeps the cache and the network.
 
 Check: on an iPhone, Settings → Messages → Send & Receive → "Start New Conversations From" decides whether you text from your number or your email. It has to match your handle in `STANOS_DEMO_TEAM`.
 

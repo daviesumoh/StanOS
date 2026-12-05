@@ -2,6 +2,7 @@
 // text-back when a scrape is slow. No credits are spent.
 import assert from "node:assert/strict"
 import { beforeEach, describe, it } from "node:test"
+import { clearCache } from "@/lib/cache"
 import seed from "@/fixtures/network.json"
 import { createMemoryStore } from "@/lib/db/memory"
 import { runDue } from "@/lib/jobs/runner"
@@ -29,7 +30,7 @@ function fakeApify(byAccount: Record<string, string[]>, delayMs = 0) {
   return { calls, apify: { token: "test", fetch: fetch as never } }
 }
 
-beforeEach(() => resetScrapes())
+beforeEach(() => { resetScrapes(); clearCache() })
 
 describe("Apify in the app", () => {
   it("sign-up: who the user follows becomes their connections", async () => {

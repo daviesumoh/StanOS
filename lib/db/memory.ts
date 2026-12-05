@@ -460,7 +460,8 @@ export function createMemoryStore(saved?: {
 }
 
 const globalStore = globalThis as unknown as { __stanosStore?: Store }
-const storePath = path.join(process.cwd(), "data", "store.json")
+// STANOS_DATA_DIR keeps conversations, the cache and network writes on one volume (lib/cache.ts).
+const storePath = path.join(process.env.STANOS_DATA_DIR || path.join(process.cwd(), "data"), "store.json")
 
 function shouldPersist(): boolean {
   return process.env.npm_lifecycle_event !== "test" && process.env.STANOS_PERSIST !== "0"

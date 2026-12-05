@@ -1,7 +1,8 @@
 // Live Google sync with fake Composio and Google responses: "connect google" → links → sign-in →
 // sync into the network → a proactive "who's going" text for an event on the calendar.
 import assert from "node:assert/strict"
-import { describe, it } from "node:test"
+import { beforeEach, describe, it } from "node:test"
+import { clearCache } from "@/lib/cache"
 import seed from "@/fixtures/network.json"
 import { createMemoryStore } from "@/lib/db/memory"
 import { CONNECT_GOOGLE, runGoogleJob, startGoogleConnect, type GoogleJob } from "@/lib/sync/flow"
@@ -42,6 +43,8 @@ const lumaPage = `<script id="__NEXT_DATA__" type="application/json">${JSON.stri
 } } } } })}</script>`
 
 describe("live Google sync", () => {
+  beforeEach(() => clearCache())
+
   it("only plain commands trigger it", () => {
     for (const t of ["connect google", "sync my calendar", "please link my gmail", "Connect Google"]) assert.ok(CONNECT_GOOGLE.test(t), t)
     for (const t of ["connect me with someone at Google", "I want to meet the Google calendar PM", "who should I email"]) assert.ok(!CONNECT_GOOGLE.test(t), t)

@@ -8,6 +8,7 @@
 // - Contacts: Google People API (in the Gmail connection's default scopes): names, emails and
 //   phone numbers, which is how StanOS can text a friend.
 
+import { DAY, remember } from "@/lib/cache"
 import { calendarContacts, upcomingEventLinks, type IcsEvent, type IcsPerson } from "@/lib/ingest/calendar.ts"
 import { parseMbox } from "@/lib/ingest/mbox.ts"
 import { personId } from "@/lib/ingest/merge.ts"
@@ -40,8 +41,15 @@ export async function gmailContacts(userId: string, account: string, o: Composio
     ids.push(...(page.messages ?? []).map((m) => m.id))
     pageToken = page.nextPageToken
   } while (pageToken && ids.length < (o.max ?? 300))
+  // A message's headers never change, so each is fetched once (cached 60 days): a re-sync only
+  // fetches mail sent since the last one.
+  type Msg = { payload?: { headers?: { name: string; value: string }[] } }
   const msgs = await pool(ids.slice(0, o.max ?? 300), 8, (id) =>
-    proxyGet<{ payload?: { headers?: { name: string; value: string }[] } }>(userId, account, `${GMAIL}/messages/${id}`, { format: "metadata" }, o).catch(() => null))
+    remember<Msg>("gmail:headers", `${account}:${id}`, 60 * DAY, async () => {
+      const m = await proxyGet<Msg>(userId, account, `${GMAIL}/messages/${id}`, { format: "metadata" }, o)
+      // Keep only the four headers we use; nothing else is stored.
+      return { payload: { headers: (m.payload?.headers ?? []).filter((h) => /^(from|to|cc|date)$/i.test(h.name)) } }
+    }).catch(() => null))
   // Headers only, as mbox entries, so the .mbox import's rules apply unchanged.
   const lines: string[] = []
   for (const m of msgs) {
