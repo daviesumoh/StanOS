@@ -13,12 +13,14 @@ after(() => sql.end())
 
 const seedPerson = (n: number) => `10000000-0000-4000-8000-${String(n).padStart(12, "0")}`
 const seedUser = (n: number) => `20000000-0000-4000-8000-${String(n).padStart(12, "0")}`
-const AVERY = 1, PRIYA = 2, LENA = 4, NOOR = 5, MIA = 7, JESS = 9
+const AVERY = 1, PRIYA = 2, SAM = 3, LENA = 4, NOOR = 5, MIA = 7, JESS = 9
 const id = (n: number) => `a0000000-0000-4000-8000-${String(n).padStart(12, "0")}`
 
 type Contact = {
   id: string
   name?: string
+  org?: string
+  role?: string
   handles?: Array<[platform: string, handle: string]>
   phone?: string
   i_follow?: boolean
@@ -34,7 +36,7 @@ function importFile(user: { n: number; phone: string; handles?: Array<[string, s
   const self = id(2000 + user.n)
   return parseImport({
     users: [{ id: userId, person_id: self, phone: user.phone, name: `User ${user.n}` }],
-    people: [{ id: self, name: `User ${user.n}` }, ...contacts.map((c) => ({ id: c.id, name: c.name ?? null }))],
+    people: [{ id: self, name: `User ${user.n}` }, ...contacts.map((c) => ({ id: c.id, name: c.name ?? null, org: c.org ?? null, role: c.role ?? null }))],
     handles: [
       ...(user.handles ?? []).map(([platform, handle]) => ({ platform, handle, person_id: self })),
       ...contacts.flatMap((c) => (c.handles ?? []).map(([platform, handle]) => ({ platform, handle, person_id: c.id }))),
@@ -205,6 +207,66 @@ describe("saveImport", () => {
         /already a StanOS user with another phone/,
       )
       assert.equal(await count(tx, "people"), people)
+    })
+  })
+
+  test("two rows that are one existing person fill its empty fields from both", async () => {
+    await inRollback(async (tx) => {
+      await saveImport(tx, importFile({ n: 13, phone: "+14165550183" }, [
+        { id: id(111), name: "Someone else's label", org: "Okafor Events", handles: [["instagram", "sam_okafor_demo"]] },
+        { id: id(112), role: "Founder", handles: [["x", "sam_okafor_demo"]] },
+      ]))
+      const [sam] = await tx<{ name: string; org: string; role: string }[]>`select name, org, role from people where id = ${seedPerson(SAM)}`
+      assert.deepEqual(sam, { name: "Sam Okafor", org: "Okafor Events", role: "Founder" })
+    })
+  })
+
+  test("an existing user with no name gets the import's name; their person keeps its own", async () => {
+    await inRollback(async (tx) => {
+      await tx`update users set name = null where id = ${seedUser(AVERY)}`
+      await saveImport(tx, importFile({ n: 14, phone: "+14165550101" }, []))
+      const [avery] = await tx<{ user_name: string; person_name: string }[]>`
+        select u.name as user_name, p.name as person_name from users u join people p on p.id = u.person_id where u.id = ${seedUser(AVERY)}`
+      assert.deepEqual(avery, { user_name: "User 14", person_name: "Avery Lin" })
+    })
+  })
+
+  test("a new user whose id is taken by another user is refused with a clear error", async () => {
+    await inRollback(async (tx) => {
+      const file = importFile({ n: 15, phone: "+14165550185" }, [])
+      await assert.rejects(saveImport(tx, { ...file, user: { ...file.user, id: seedUser(PRIYA) } }), /users\[0\]\.id belongs to another StanOS user/)
+    })
+  })
+
+  test("a new user already in someone's contacts by phone becomes that person", async () => {
+    await inRollback(async (tx) => {
+      await tx`update connections set phone = '+14165550186' where user_id = ${seedUser(AVERY)} and person_id = ${seedPerson(MIA)}`
+      const summary = await saveImport(tx, importFile({ n: 16, phone: "+14165550186" }, []))
+      assert.equal(summary.people_created, 0)
+      const [user] = await tx<{ person_id: string }[]>`select person_id from users where phone = '+14165550186'`
+      assert.equal(user.person_id, seedPerson(MIA))
+    })
+  })
+
+  test("follow flags become follows on the source's platform, without marking any list complete", async () => {
+    await inRollback(async (tx) => {
+      const summary = await saveImport(tx, importFile({ n: 17, phone: "+14165550187" }, [
+        { id: id(121), handles: [["instagram", "priya_shah_demo"]], i_follow: true, follows_me: true },
+        { id: id(122), handles: [["x", "lena_ortiz_demo"]], i_follow: true, sources: ["x_export"] },
+        { id: id(123), name: "Phone only", phone: "+14165550188", i_follow: true, sources: ["contacts"] },
+      ]))
+      assert.equal(summary.follows, 3)
+      const me = (await tx<{ person_id: string }[]>`select person_id from users where phone = '+14165550187'`)[0].person_id
+      const rows = await tx<{ follower_id: string; followed_id: string; platform: string }[]>`
+        select follower_id, followed_id, platform from follows where ${me} in (follower_id, followed_id)
+        order by platform, follower_id = ${me}`
+      assert.deepEqual(rows.map((r) => [r.follower_id === me ? "me" : r.follower_id, r.followed_id === me ? "me" : r.followed_id, r.platform]), [
+        [seedPerson(PRIYA), "me", "instagram"],
+        ["me", seedPerson(PRIYA), "instagram"],
+        ["me", seedPerson(LENA), "x"],
+      ])
+      const scrapes = await tx`select 1 from following_scrapes where person_id = ${me}`
+      assert.equal(scrapes.length, 0, "an export's follows are not a complete following list")
     })
   })
 
