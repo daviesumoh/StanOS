@@ -327,13 +327,16 @@ async function save(tx: postgres.TransactionSql, file: NetworkImport): Promise<I
         updated_at = now()`
   }
 
+  // A connection's follow flags are merged across its sources, so the platform is unknown: the
+  // follow is saved on each platform it was seen on. A complete following list from one platform
+  // then removes only that platform's copy. paths_to ignores the platform, so an extra copy
+  // doesn't change ranking, and that platform's own complete list clears it.
   const follows = connections.flatMap((c) => {
-    const platform = FOLLOW_PLATFORM.find(([source]) => c.sources.includes(source))?.[1]
-    if (!platform) return []
-    return [
+    const platforms = new Set(FOLLOW_PLATFORM.filter(([source]) => c.sources.includes(source)).map(([, platform]) => platform))
+    return [...platforms].flatMap((platform) => [
       ...(c.i_follow ? [{ follower_id: me, followed_id: c.person_id, platform }] : []),
       ...(c.follows_me ? [{ follower_id: c.person_id, followed_id: me, platform }] : []),
-    ]
+    ])
   })
   if (follows.length) {
     await tx`
