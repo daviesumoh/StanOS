@@ -7,8 +7,10 @@ const MODEL_TOOLS = TOOL_NAMES.filter((name) => name !== "send_ask" && name !== 
 
 const PLATFORM = { type: "string", enum: ["instagram", "x", "linkedin", "tiktok"] }
 
-const TOOL_PARAMETERS: Record<(typeof MODEL_TOOLS)[number], Record<string, unknown>> = {
+const TOOL_PARAMETERS: Record<(typeof MODEL_TOOLS)[number], { description: string; parameters: Record<string, unknown> }> = {
   search_people: {
+    description: "Find people who match a niche. Filters are optional.",
+    parameters: {
     type: "object",
     properties: {
       query: { type: "string" },
@@ -24,8 +26,11 @@ const TOOL_PARAMETERS: Record<(typeof MODEL_TOOLS)[number], Record<string, unkno
       },
     },
     required: ["query"],
+    },
   },
   lookup_person: {
+    description: "Find a person by name, handle, org, or role.",
+    parameters: {
     type: "object",
     properties: {
       name: { type: "string" },
@@ -33,34 +38,53 @@ const TOOL_PARAMETERS: Record<(typeof MODEL_TOOLS)[number], Record<string, unkno
       org: { type: "string" },
       role: { type: "string" },
     },
+    },
   },
   my_network: {
+    description: "List people the sender already knows.",
+    parameters: {
     type: "object",
     properties: {
       filter: { type: "object", properties: { city: { type: "string" }, platform: PLATFORM } },
     },
+    },
   },
-  find_paths: { type: "object", properties: { target_ids: { type: "array", items: { type: "string" } } }, required: ["target_ids"] },
+  find_paths: {
+    description: "Rank intro paths to these people. The server stores the proposals.",
+    parameters: { type: "object", properties: { target_ids: { type: "array", items: { type: "string" } } }, required: ["target_ids"] },
+  },
   load_event: {
+    description: "Read a public event page or guest-list screenshots. This can take a minute.",
+    parameters: {
     type: "object",
     properties: { url: { type: "string" }, images: { type: "array", items: { type: "string" } } },
+    },
   },
   read_logged_in_page: {
+    description: "Read a page on a site the sender has connected.",
+    parameters: {
     type: "object",
     properties: {
       site: { type: "string" },
       playbook: { type: "string", enum: ["get_mutuals_linkedin", "read_guest_list", "followed_by"] },
     },
     required: ["site", "playbook"],
+    },
   },
-  get_offerings: { type: "object", properties: {} },
+  get_offerings: {
+    description: "List the sender's Stan offerings.",
+    parameters: { type: "object", properties: {} },
+  },
   record_outcome: {
+    description: "Record that the sender already connected or was declined, for a message they sent themselves.",
+    parameters: {
     type: "object",
     properties: {
       intro_id: { type: "string" },
       outcome: { type: "string", enum: ["connected", "declined"] },
     },
     required: ["intro_id", "outcome"],
+    },
   },
 }
 
@@ -90,7 +114,7 @@ export function openAIModel(model: string, apiKey: string | undefined, baseUrl =
       { role: "system", content: input.goal === undefined ? input.system : `${input.system}\n\nParsed goal: ${JSON.stringify(input.goal)}` },
       ...input.messages.map((message) => ({ role: message.role, content: message.content })),
     ]
-    const tools = MODEL_TOOLS.map((name) => ({ type: "function", function: { name, description: name, parameters: TOOL_PARAMETERS[name] } }))
+    const tools = MODEL_TOOLS.map((name) => ({ type: "function", function: { name, description: TOOL_PARAMETERS[name].description, parameters: TOOL_PARAMETERS[name].parameters } }))
     for (let round = 0; round < MAX_ROUNDS; round += 1) {
       const response = await fetchImpl(`${baseUrl.replace(/\/$/, "")}/chat/completions`, {
         method: "POST",
