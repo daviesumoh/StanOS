@@ -13,18 +13,39 @@ import type { Messenger } from "@/lib/intros/flow"
 import { e164 } from "@/lib/ingest/util.ts"
 import { safeFirstName } from "@/lib/ranking/safe-text.ts"
 import { network } from "@/lib/tools/network-data"
-import { acceptCard, cardOwner, findCard, offer } from "./cards"
+import { acceptCard, cardOwner, findCard, groupLink, joinGroup, offer } from "./cards"
 
-type Session = { token: string; code: string; userId: string; typedPhone: string | null; answered: "yes" | "no" | null; offer: string }
+type Session = { token: string; code: string; userId: string; typedPhone: string | null; answered: "yes" | "no" | null; offer: string; group?: { link: string | null; with: string } }
 const DAY = 86_400_000
 const getSession = (token: string) => cacheGet<Session>("card-web", token) ?? null
 const save = (s: Session) => cacheSet("card-web", s.token, s, 7 * DAY)
 
-export type JoinResult = { ok: true; token: string; offer: string } | { ok: false; error: string }
+export type JoinResult = { ok: true; token: string; offer: string; group?: { link: string | null; with: string } } | { ok: false; error: string }
+
+/** A group card (lib/cards/cards.ts): the scanner joins and gets the link that starts the group from their phone. */
+export async function joinGroupCard(store: Store, code: string, input: { name?: string; phone?: string }, messenger: Messenger, now = new Date()): Promise<JoinResult> {
+  const card = findCard(code)
+  if (!card || !cardOwner(card) || card.kind !== "group") return { ok: false, error: "This code isn't active." }
+  if (!card.armed) return { ok: false, error: "They haven't said yes yet. Try again in a minute." }
+  const name = safeFirstName((input.name ?? "").trim(), "")
+  if (!name || name.length > 30) return { ok: false, error: "What's your first name?" }
+  const typedPhone = input.phone ? e164(input.phone) : null
+  if (input.phone && !typedPhone) return { ok: false, error: "That number doesn't look right." }
+  const token = randomBytes(16).toString("hex")
+  const { user } = store.createUser({ phone: `web:${token}` })
+  store.renameUser(user.id, name)
+  const g = await joinGroup({ store, user: { ...user, name }, card, now, messenger })
+  const owner = cardOwner(card)?.name?.split(/\s+/)[0] ?? "them"
+  const other = network.people.find((p) => p.id === card.introTo)?.name?.split(/\s+/)[0] ?? "them"
+  const group = { link: groupLink(card, name), with: `${owner} and ${other}` }
+  save({ token, code: card.code, userId: user.id, typedPhone, answered: "yes", offer: g.text, group })
+  return { ok: true, token, offer: g.text, group }
+}
 
 export function joinCard(store: Store, code: string, input: { name?: string; phone?: string }, now = new Date()): JoinResult {
   const card = findCard(code)
   if (!card || !cardOwner(card)) return { ok: false, error: "This card isn't active." }
+  if (card.kind === "group") return { ok: false, error: "This is a group code." }
   const name = safeFirstName((input.name ?? "").trim(), "")
   if (!name || name.length > 30) return { ok: false, error: "What's your first name?" }
   const typedPhone = input.phone ? e164(input.phone) : null

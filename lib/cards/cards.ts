@@ -18,15 +18,20 @@ import { targetAskText } from "@/lib/intros/wording"
 import { safeFirstName, safePhrase } from "@/lib/ranking/safe-text.ts"
 import { addConnection, addFollow, addUser, network, personByHandle } from "@/lib/tools/network-data"
 
-export type Card = { code: string; owner: string; introTo: string | null }
+/**
+ * kind "intro" (default): the scanner is offered a chat with the owner, or with introTo after
+ * StanOS asks them. kind "group": a mutual intro made on the spot. introTo agreed in advance
+ * (armed), and a scan starts a group of the owner, introTo and the scanner at once.
+ */
+export type Card = { code: string; owner: string; introTo: string | null; kind?: "intro" | "group"; armed?: boolean }
 type Onboarding = { code: string; step: "name" | "offer"; introId?: string }
 
 export const stanosNumber = () => process.env.STANOS_NUMBER || "+12055030476"
 export const publicUrl = () => (process.env.STANOS_PUBLIC_URL || "https://stanos-production.up.railway.app").replace(/\/$/, "")
 
 const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789" // no 0/O, 1/I/L
-function codeFor(owner: string, introTo: string | null): string {
-  const h = createHash("sha256").update(`${owner}|${introTo ?? ""}`).digest()
+function codeFor(owner: string, introTo: string | null, kind: "intro" | "group" = "intro"): string {
+  const h = createHash("sha256").update(`${owner}|${introTo ?? ""}${kind === "group" ? "|group" : ""}`).digest()
   return Array.from(h.subarray(0, 6), (b) => ALPHABET[b % ALPHABET.length]).join("")
 }
 
@@ -34,10 +39,10 @@ const personName = (personId: string | null) => network.people.find((p) => p.id 
 const first = (personId: string | null, fallback = "them") => safeFirstName(personName(personId), fallback)
 
 /** The owner's card (stable per owner and intro target), saved so the code works after a restart. */
-export function makeCard(store: Store, owner: UserRow, introTo: string | null = null): Card {
+export function makeCard(store: Store, owner: UserRow, introTo: string | null = null, kind: "intro" | "group" = "intro"): Card {
   // The owner must be in the network, so texts and group chats know their name and number.
   addUser({ id: owner.id, person_id: owner.person_id, phone: owner.phone, name: owner.name })
-  const card = { code: codeFor(owner.id, introTo), owner: owner.id, introTo }
+  const card: Card = { code: codeFor(owner.id, introTo, kind), owner: owner.id, introTo, ...(kind === "group" ? { kind, armed: false } : {}) }
   cacheSet("card", card.code, card, null)
   return card
 }
@@ -61,7 +66,7 @@ export function cardOwner(card: Card) {
 
 /** The text a scan types in for the newcomer. */
 export function cardText(card: Card): string {
-  return `Hi StanOS! ${first(cardOwner(card)?.personId ?? null, "A friend")}'s card: ${card.code}`
+  return `Hi StanOS! ${first(cardOwner(card)?.personId ?? null, "A friend")}'s ${card.kind === "group" ? "group code" : "card"}: ${card.code}`
 }
 /** sms: link with the text prefilled (iOS reads `&body=`). This is what the QR code holds. */
 export const smsLink = (card: Card) => `sms:${stanosNumber()}&body=${encodeURIComponent(cardText(card))}`
@@ -70,7 +75,95 @@ export const cardUrl = (card: Card) => `${publicUrl()}/c/${card.code}`
 export const joinUrl = (card: Card) => `${publicUrl()}/c/${card.code}/join`
 
 export const CARD_COMMAND = /^\s*(my\s+)?(stanos\s+)?card\b(?:\s+(?:for|to)\s+(.+))?$/i
-const CODE_IN_TEXT = /\bcard[:\s]+([A-HJ-NP-Z2-9]{6})\b/i
+const CODE_IN_TEXT = /\b(?:card|group code|group)[:\s]+([A-HJ-NP-Z2-9]{6})\b/i
+// "group with @davies", "chat with me and Davies", "mutual intro with @davies"
+export const GROUP_COMMAND = /^\s*(?:make\s+(?:a\s+)?)?(?:(?:group(?:\s+chat)?|mutual(?:\s+intro)?)\s+(?:with\s+)?(?:me\s+and\s+)?|chat\s+with\s+me\s+and\s+)(@?[\w.\-]+(?:\s+[\w.\-]+)?)\s*$/i
+
+/** A StanOS user by @handle or name, for commands. */
+function findUserPerson(who: string): string | null {
+  const handle = who.replace(/^@/, "").toLowerCase()
+  const byHandle = network.handles.find((h) => h.handle.toLowerCase() === handle)?.person_id
+  const byName = network.people.find((p) => p.name?.toLowerCase() === who.toLowerCase() || p.name?.split(/\s+/)[0].toLowerCase() === who.toLowerCase())?.id
+  return byHandle ?? personByHandle("instagram", handle)?.id ?? byName ?? null
+}
+
+/** The group text, and the sms: link that starts it from the scanner's own phone. */
+export function groupBlurb(card: Card, newcomer: string): string {
+  return `${first(cardOwner(card)?.personId ?? null, "Hey")}, ${first(card.introTo)}, meet ${safeFirstName(newcomer)}! ${first(cardOwner(card)?.personId ?? null, "A friend")} started this chat on StanOS.`
+}
+export function groupLink(card: Card, newcomer: string): string | null {
+  const owner = network.users.find((u) => u.id === card.owner)
+  const other = network.users.find((u) => u.person_id === card.introTo)
+  if (!owner?.phone || !other?.phone) return null
+  // iOS reads sms:/open?addresses=a,b&body=; it opens one new group thread to both.
+  return `sms:/open?addresses=${[owner.phone, other.phone].map(encodeURIComponent).join(",")}&body=${encodeURIComponent(`Hi ${first(owner.person_id)} and ${first(other.person_id)}! It's ${safeFirstName(newcomer)} 👋 (via StanOS)`)}`
+}
+
+const consentKey = (userId: string) => userId
+/**
+ * "group with @davies": StanOS checks with Davies once ("OK to share your number with someone
+ * Luke's meeting?"); his yes arms the card, and Luke gets the QR.
+ */
+export async function groupCommand(store: Store, owner: UserRow, text: string, messenger: Messenger): Promise<string> {
+  const who = text.match(GROUP_COMMAND)?.[1]?.trim() ?? ""
+  const introTo = findUserPerson(who)
+  if (!introTo) return `I don't know ${safePhrase(who, 40)} yet. Try their @handle.`
+  const other = network.users.find((u) => u.person_id === introTo)
+  if (!other?.phone || other.phone.startsWith("web:")) return `${first(introTo)} isn't on StanOS yet, so I can't add them to a chat.`
+  if (other.id === owner.id) return "That's you! Name a friend to make the group with."
+  const card = makeCard(store, owner, introTo, "group")
+  cacheSet("group-consent", consentKey(other.id), { code: card.code }, 2 * 86_400_000)
+  await messenger.send(other.phone, `Hi ${first(introTo)}, ${safeFirstName(owner.name)} wants to start a group chat with you and someone they're meeting in person. OK if I share your number with them when they scan ${safeFirstName(owner.name)}'s StanOS code? YES or NO.`)
+  return `Asking ${first(introTo)} first. Once they're in, I'll send you the QR code to show.`
+}
+
+/** The named person's YES or NO to a group card. Null if they have no pending group question. */
+export async function routeGroupConsent(input: { store: Store; user: UserRow; text: string; messenger: Messenger }): Promise<{ text: string; introId: string | null } | null> {
+  const pending = cacheGet<{ code: string }>("group-consent", consentKey(input.user.id))
+  if (!pending) return null
+  const yes = /^\s*(y|yes|yeah|yep|sure|ok|okay|down)\b/i.test(input.text)
+  const no = /^\s*(n|no|nope|nah|not now)\b/i.test(input.text)
+  if (!yes && !no) return null
+  cacheSet("group-consent", consentKey(input.user.id), null, 1)
+  const card = findCard(pending.code)
+  const owner = card && network.users.find((u) => u.id === card.owner)
+  if (!card || !owner) return { text: "That request expired.", introId: null }
+  if (no) {
+    await input.messenger.send(owner.phone, `${safeFirstName(input.user.name)} would rather not this time.`).catch(() => undefined)
+    return { text: "No problem. I won't share your number.", introId: null }
+  }
+  cacheSet("card", card.code, { ...card, armed: true }, null)
+  await input.messenger.send(owner.phone, `${safeFirstName(input.user.name)} is in. Show this QR code to the person you're with: ${cardUrl(card)}`).catch(() => undefined)
+  return { text: `Thanks! When they scan ${safeFirstName(owner.name)}'s code, I'll put the three of you in a group.`, introId: null }
+}
+
+/**
+ * A scan of an armed group card, once the scanner's name is known: they join the network (met the
+ * owner in person, introduced to the other), and the group starts. StanOS creates it when it can
+ * text everyone; otherwise the scanner starts it from their own phone (groupLink).
+ */
+export async function joinGroup(input: { store: Store; user: UserRow; card: Card; now: Date; messenger: Messenger }): Promise<{ text: string; created: boolean }> {
+  const { store, user, card, now, messenger } = input
+  offer(store, user, card, now) // adds them to the network: met the owner in person
+  const other = network.users.find((u) => u.person_id === card.introTo)
+  const owner = network.users.find((u) => u.id === card.owner)
+  if (other) {
+    const intro = { source: "manual", met_count: 1, last_met_at: now.toISOString() }
+    addConnection({ user_id: user.id, person_id: other.person_id, ...intro })
+    addConnection({ user_id: other.id, person_id: user.person_id, ...intro })
+  }
+  setState(user.id, null)
+  const name = safeFirstName(user.name)
+  const blurb = groupBlurb(card, name)
+  if (owner?.phone && other?.phone && !user.phone.startsWith("web:")) {
+    try {
+      await messenger.group([user.phone, owner.phone, other.phone], blurb)
+      return { text: `Done! You're in a group with ${first(owner.person_id)} and ${first(other.person_id)}.`, created: true }
+    } catch { /* fall through: they start it themselves */ }
+  }
+  for (const p of [owner, other]) if (p?.phone) await messenger.send(p.phone, `${name} just scanned ${first(owner?.person_id ?? null)}'s StanOS code. Watch for a group text from them.`).catch(() => undefined)
+  return { text: `Tap below to start the group with ${first(owner?.person_id ?? null)} and ${first(card.introTo)}.`, created: false }
+}
 
 /** "my card" / "card for @davies": the owner's card link, or why it can't be made. */
 export function cardCommand(store: Store, owner: UserRow, text: string): string {
@@ -104,9 +197,15 @@ export async function routeCard(input: { store: Store; user: UserRow; text: stri
   if (code && !card) return { text: "I don't recognise that card. Ask them to show it again?", introId: null }
   if (card) {
     if (card.owner === user.id) return { text: "That's your own card. Show it to someone you meet!", introId: null }
+    if (card.kind === "group" && !card.armed) return { text: `${first(card.introTo)} hasn't said yes yet. Try again in a minute.`, introId: null }
     setState(user.id, { code: card.code, step: user.name ? "offer" : "name" })
     const owner = first(cardOwner(card)?.personId ?? null, "A friend")
-    if (!user.name) return { text: `Hey! ${owner} shared their StanOS card with you. What's your first name?`, introId: null }
+    if (!user.name) return { text: card.kind === "group" ? `Hey! ${owner} wants to put you in a group chat with ${first(card.introTo)}. What's your first name?` : `Hey! ${owner} shared their StanOS card with you. What's your first name?`, introId: null }
+    if (card.kind === "group") {
+      const g = await joinGroup({ store, user, card, now, messenger })
+      const link = g.created ? null : groupLink(card, user.name)
+      return { text: link ? `${g.text}\n${link}` : g.text, introId: null }
+    }
     return { text: offer(store, user, card, now), introId: null }
   }
 
@@ -119,6 +218,11 @@ export async function routeCard(input: { store: Store; user: UserRow; text: stri
     const name = safeFirstName(text.replace(/^(i'?m|my name is|it'?s|this is)\s+/i, "").trim(), "")
     if (!name || name.length > 30) return { text: "What's your first name?", introId: null }
     store.renameUser(user.id, name)
+    if (saved.kind === "group") {
+      const g = await joinGroup({ store, user: { ...user, name }, card: saved, now, messenger })
+      const link = g.created ? null : groupLink(saved, name)
+      return { text: link ? `${g.text}\n${link}` : g.text, introId: null }
+    }
     return { text: offer(store, { ...user, name }, saved, now), introId: null }
   }
 

@@ -4,7 +4,8 @@ import { useEffect, useState } from "react"
 
 type View = { name: string | null; offer: string; answered: "yes" | "no" | null; status: "asking" | "connected" | "declined" | null; contact: { name: string; phone: string } | null }
 
-export function JoinForm({ code, ownerName }: { code: string; ownerName: string | null }) {
+export function JoinForm({ code, ownerName, groupWith }: { code: string; ownerName: string | null; groupWith: string | null }) {
+  const [group, setGroup] = useState<{ link: string | null; with: string } | null>(null)
   const [name, setName] = useState("")
   const [phone, setPhone] = useState("")
   const [token, setToken] = useState<string | null>(null)
@@ -32,7 +33,8 @@ export function JoinForm({ code, ownerName }: { code: string; ownerName: string 
     setBusy(false)
     if (!j.ok) return setError(j.error)
     setToken(j.token)
-    setV({ name, offer: j.offer, answered: null, status: null, contact: null })
+    if (j.group) setGroup(j.group)
+    setV({ name, offer: j.offer, answered: j.group ? "yes" : null, status: null, contact: null })
   }
 
   async function answer(yes: boolean) {
@@ -47,8 +49,8 @@ export function JoinForm({ code, ownerName }: { code: string; ownerName: string 
     return (
       <Shell>
         <p style={eyebrow}>StanOS</p>
-        <h1 style={h1}>{ownerName} shared their card</h1>
-        <p style={muted}>StanOS sets up the intro for you. No app, no LinkedIn.</p>
+        <h1 style={h1}>{groupWith ? `${ownerName} wants to put you in a chat with ${groupWith}` : `${ownerName} shared their card`}</h1>
+        <p style={muted}>{groupWith ? "StanOS starts the group. No app, no LinkedIn." : "StanOS sets up the intro for you. No app, no LinkedIn."}</p>
         <form onSubmit={join} style={{ marginTop: 20, textAlign: "left" }}>
           <label style={label}>First name<input style={input} value={name} onChange={(e) => setName(e.target.value)} autoComplete="given-name" required /></label>
           <label style={label}>Phone number <span style={{ color: "#a1a1aa" }}>(optional)</span><input style={input} value={phone} onChange={(e) => setPhone(e.target.value)} type="tel" autoComplete="tel" placeholder="+1 416 555 0123" /></label>
@@ -63,6 +65,8 @@ export function JoinForm({ code, ownerName }: { code: string; ownerName: string 
     <Shell>
       <p style={eyebrow}>StanOS</p>
       <p style={bubble}>{v.offer}</p>
+      {group?.link ? <a style={button} href={group.link}>Start the group chat</a> : null}
+      {group && !group.link ? <p style={muted}>You're in! Watch for the group text.</p> : null}
       {v.answered === null ? (
         <div style={{ display: "flex", gap: 10, marginTop: 16 }}>
           <button style={{ ...button, flex: 1 }} disabled={busy} onClick={() => answer(true)}>Yes</button>
