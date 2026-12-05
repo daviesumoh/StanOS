@@ -79,10 +79,11 @@ export function postgresNetworkReader(sql: postgres.Sql): NetworkReader {
       const [row] = await sql<{ name: string | null; handle: string | null }[]>`
         select p.name,
                (select h.handle from handles h where h.person_id = p.id
-                order by h.followers desc nulls last limit 1) as handle
+                order by h.followers desc nulls last, h.platform, h.handle limit 1) as handle
         from people p
         where p.id = ${person}`
-      if (row?.name) return row.name
+      const name = row?.name?.trim()
+      if (name) return name
       if (row?.handle) return `@${row.handle}`
       return "Someone"
     },
