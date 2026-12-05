@@ -199,9 +199,9 @@ The queries were written after reading the seed bios and mostly use synonyms, so
 
 ## PRs
 
-- #A `luke/ingest-exports`: shared types, merge, every export parser, `npm run ingest`, this doc.
-- #B `luke/ingest-events`: event pages, RSS, screenshots and OCR, browser agent.
-- #C `luke/embeddings`: embeddings, search eval, pgvector, Bluesky, GitHub and Mastodon.
-- #D `luke/ingest-apify`: the Apify client.
-- #E `luke/schema-ingest`: the `connections` columns and new source, platform and provider values.
-- #F `luke/ranking-real-world-ties`: meetings, emails and contacts in ranking.
+- #20 `luke/ingest-exports`: shared types, merge, every export parser, `npm run ingest`, this doc.
+- #21 `luke/ingest-events`: event pages, RSS, screenshots and OCR, browser agent.
+- #22 `luke/embeddings`: embeddings, search eval, pgvector, Bluesky, GitHub and Mastodon.
+- #23 `luke/ingest-apify`: the Apify client.
+- #24 `luke/schema-ingest`: the `connections` columns and new source, platform and provider values.
+- #25 `luke/ranking-real-world-ties`: meetings, emails and contacts in ranking.
