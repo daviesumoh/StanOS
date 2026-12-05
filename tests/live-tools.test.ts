@@ -136,6 +136,13 @@ describe("merging several people's exports", () => {
     assert.deepEqual(c.sources, ["contacts", "ig_export"])
   })
 
+  it("two snapshots of one user's export don't double-count (Codex on #31)", () => {
+    const older = { ...luke, connections: [{ ...luke.connections[0], dm_count: 10 }] }
+    const newer = { ...luke, connections: [{ ...luke.connections[0], dm_count: 12 }] }
+    const net = mergeNetworks([older, newer])
+    assert.equal(net.connections.filter((c) => c.user_id === "u-luke")[0].dm_count, 12)
+  })
+
   it("unifies by phone when there's no shared handle", () => {
     const noHandle = { ...rohan, handles: [{ platform: "instagram", handle: "tara.makes", person_id: "p-tara" }] }
     const net = mergeNetworks([luke, noHandle])

@@ -19,9 +19,13 @@ const stripHtml = (s?: string) => (s ?? "").replace(/<br\s*\/?>/g, "\n").replace
 
 /** Rejects localhost, private and link-local addresses and internal names. */
 export function publicHost(host: string): boolean {
+  // A bare host[:port] only: no path, query or userinfo smuggled in through the handle.
+  if (!/^[a-z0-9.-]+(:\d{1,5})?$/i.test(host)) return false
   // Let the URL parser normalise first, as fetch will: "127.1" and "2130706433" are 127.0.0.1.
   let h: string
-  try { h = new URL(`https://${host}`).hostname.toLowerCase().replace(/^\[|\]$/g, "") } catch { return false }
+  try { h = new URL(`https://${host}`).hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "") } catch { return false }
+  // Names that resolve to private addresses (DNS) aren't caught here. This adapter runs in the
+  // local import CLI on the user's own handles, not on input from texts.
   if (!h.includes(".") || /\.(local|internal|localhost|lan|home|corp)$/.test(h) || h === "localhost") return false
   if (/^\d+\.\d+\.\d+\.\d+$/.test(h)) {
     const [a, b] = h.split(".").map(Number)

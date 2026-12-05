@@ -134,6 +134,9 @@ test("mastodon: private hosts and off-host next links are refused", async () => 
   assert.equal(publicHost("mastodon.social"), true)
   assert.equal(publicHost("127.1"), false) // normalised to 127.0.0.1
   assert.equal(publicHost("2130706433"), false)
+  assert.equal(publicHost("localhost."), false)
+  assert.equal(publicHost("localhost.:8443/admin?"), false)
+  assert.equal(publicHost("user:pw@mastodon.social"), false)
   await assert.rejects(mastodon({ gapMs: 0, fetch: (async () => { throw new Error("should not fetch") }) as Fetch }).following("me@127.0.0.1:8443"))
   const calls: string[] = []
   const f: Fetch = async (url) => {
