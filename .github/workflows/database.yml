@@ -3,9 +3,9 @@ name: Database
 on:
   push:
     branches: [main]
-    paths: ['supabase/**', '.github/workflows/database.yml']
+    paths: ['supabase/**', 'lib/db/**', 'lib/network/**', 'lib/ranking/**', 'tests/db/**', 'package.json', 'package-lock.json', '.github/workflows/database.yml']
   pull_request:
-    paths: ['supabase/**', '.github/workflows/database.yml']
+    paths: ['supabase/**', 'lib/db/**', 'lib/network/**', 'lib/ranking/**', 'tests/db/**', 'package.json', 'package-lock.json', '.github/workflows/database.yml']
 
 permissions:
   contents: read
@@ -25,3 +25,12 @@ jobs:
         run: supabase db reset
       - name: Run database tests
         run: supabase test db
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Run Postgres integration tests
+        run: npm run test:db
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:54322/postgres

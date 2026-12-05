@@ -8,21 +8,22 @@ import { newLinkCode } from '../stan/stan.ts';
 import { safeFirstName, safePhrase } from './safe-text.ts';
 import type { Candidate, History, ScoredPath, Uuid } from './rank.ts';
 
-/** One row of the "Paths to a target" query. */
+/** One row of the `paths_to` database function. */
 export interface PathRow {
   friend_id: Uuid;
   i_follow: boolean;
   follows_me: boolean;
   dm_count: number;
   last_dm_at: string | null;
-  /** From imports (calendar, email, contacts); optional until the columns land (#1). */
+  /** From imports (calendar, email, contacts). Optional: the in-memory network may not have them. */
   met_count?: number;
   last_met_at?: string | null;
   email_count?: number;
   last_email_at?: string | null;
   in_contacts?: boolean;
-  target_follows_friend: boolean;
-  friend_follows_target: boolean;
+  // null: unknown, because that following list wasn't scraped completely
+  target_follows_friend: boolean | null;
+  friend_follows_target: boolean | null;
 }
 
 export interface NetworkReader {

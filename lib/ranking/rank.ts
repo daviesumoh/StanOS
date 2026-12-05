@@ -25,8 +25,9 @@ export interface UserFriendSignals {
 /** friend → target, from `follows` and past `intros`. */
 export interface FriendTargetSignals {
   connected_before: boolean; // an earlier intro between them reached `connected`
-  target_follows_friend: boolean;
-  friend_follows_target: boolean;
+  // null: unknown, because that following list wasn't scraped completely
+  target_follows_friend: boolean | null;
+  friend_follows_target: boolean | null;
 }
 
 /** From the friend-availability query in docs/2-data-model.md, counted across all users. */

@@ -310,6 +310,8 @@ A `declined` or `expired` intro prompts StanOS to offer the next `proposed` intr
 | --- | --- |
 | friend_id | A person the user knows |
 | i_follow, follows_me, dm_count, last_dm_at | The user's tie to them, from `connections` |
+| met_count, last_met_at, email_count, last_email_at | Meetings and emails with them, from `connections` |
+| in_contacts | True when `contacts` is one of the connection's `sources` |
 | target_follows_friend | True if a follow row exists; false only if the target's following list was scraped completely; otherwise null (unknown) |
 | friend_follows_target | Same, using the friend's following list |
 
