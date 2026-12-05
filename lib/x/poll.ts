@@ -1,0 +1,54 @@
+// Inbound X DMs: every X_POLL_MS (20 s), read @StanOS's recent DM events and hand new ones to the
+// gateway, exactly like a Linq webhook. The newest handled event id is saved, so a restart
+// doesn't answer old messages. Group DMs are skipped: StanOS takes asks in 1:1 DMs.
+
+import { cacheGet, cacheSet } from "@/lib/cache"
+import type { Store } from "@/lib/db/memory"
+import { handleInbound } from "@/lib/gateway/handle-inbound"
+import { createLinqGroup, sendLinqMessage } from "@/lib/linq/send"
+import { xAccount, xApi, xConnected, xUser } from "./client"
+
+type DmEvent = { id: string; event_type: string; text?: string; sender_id?: string; dm_conversation_id?: string; created_at?: string }
+
+/** One pass. Returns how many messages were handled. */
+export async function pollOnce(store: Store, f: typeof fetch = fetch): Promise<number> {
+  if (!xConnected()) return 0
+  const me = xAccount()!
+  const r = await xApi<{ data?: DmEvent[] }>(`/dm_events?event_types=MessageCreate&max_results=50&dm_event.fields=id,text,sender_id,dm_conversation_id,created_at,event_type`, {}, f)
+  const events = (r.data ?? []).filter((e) => e.event_type === "MessageCreate" && e.sender_id && e.sender_id !== me.id && e.text)
+  const last = cacheGet<string>("x-poll", "last") ?? null
+  // First run: start from now, don't answer the inbox's history.
+  if (!last) { cacheSet("x-poll", "last", events[0]?.id ?? "0", null); return 0 }
+  const fresh = events.filter((e) => BigInt(e.id) > BigInt(last)).sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1))
+  let n = 0
+  for (const e of fresh) {
+    const convo = e.dm_conversation_id ?? ""
+    cacheSet("x-poll", "last", e.id, null)
+    if (!/^\d+-\d+$/.test(convo)) continue // 1:1 conversations are "<id>-<id>"; groups aren't
+    const from = `x:${e.sender_id}`
+    const known = store.findUserByPhone(from)
+    await handleInbound({
+      store, deliveryId: `x:${e.id}`, send: sendLinqMessage, group: createLinqGroup, now: new Date(),
+      message: { eventId: `x:${e.id}`, messageId: `x:${e.id}`, chatId: `x:${convo}`, isGroup: false, from, text: e.text!, sentAt: e.created_at ?? new Date().toISOString() },
+    }).catch((err) => console.warn(`[x] couldn't handle ${e.id}: ${(err as Error).message}`))
+    // A new X user gets their display name and @username, so drafts and handles are right.
+    if (!known) {
+      const u = await xUser(e.sender_id!, f)
+      const user = store.findUserByPhone(from)
+      if (u && user) {
+        if (!user.name) store.renameUser(user.id, u.name.split(/\s+/)[0])
+        if (!store.listHandles(user.person_id).some((h) => h.platform === "x")) store.setHandles(user.person_id, [...store.listHandles(user.person_id), { platform: "x", handle: u.username.toLowerCase() }])
+      }
+    }
+    n++
+  }
+  return n
+}
+
+const g = globalThis as unknown as { __stanosXPoll?: ReturnType<typeof setInterval> }
+export function startXPolling(store: Store): void {
+  if (g.__stanosXPoll) return
+  const every = Number(process.env.X_POLL_MS ?? 20_000)
+  g.__stanosXPoll = setInterval(() => { void pollOnce(store).catch((e) => console.warn(`[x] poll failed: ${(e as Error).message}`)) }, every)
+  g.__stanosXPoll.unref?.()
+}
