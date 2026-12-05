@@ -2,6 +2,7 @@
 // text typed in, and the same as a button for whoever opens the link on their phone.
 import QRCode from "qrcode"
 import { cardOwner, findCard, smsLink } from "@/lib/cards/cards"
+import { appleWalletOn, googleWalletOn } from "@/lib/cards/wallet"
 
 export const dynamic = "force-dynamic"
 
@@ -24,6 +25,8 @@ export default async function CardPage({ params }: { params: Promise<{ code: str
         <div style={qr} dangerouslySetInnerHTML={{ __html: svg }} />
         <p style={muted}>Scan to text StanOS. {card.introTo ? `${firstName} wants to introduce you to someone.` : `It'll set up a chat with ${firstName}.`}</p>
         <a href={link} style={button}>Text StanOS</a>
+        {appleWalletOn() ? <a href={`/c/${card.code}/apple`} style={wallet}>Add to Apple Wallet</a> : null}
+        {googleWalletOn() ? <a href={`/c/${card.code}/google`} style={wallet}>Save to Google Wallet</a> : null}
         <p style={tiny}>Card {card.code}</p>
       </div>
     </main>
@@ -37,4 +40,5 @@ const h1 = { margin: "6px 0 4px", fontSize: 26, fontWeight: 650, color: "#111" }
 const muted = { margin: "8px 0", fontSize: 15, lineHeight: 1.4, color: "#52525b" } as const
 const qr = { margin: "20px auto 12px", width: 260, height: 260 } as const
 const button = { display: "block", marginTop: 16, padding: "14px 0", borderRadius: 12, background: "#0a84ff", color: "#fff", fontSize: 17, fontWeight: 600, textDecoration: "none" } as const
+const wallet = { display: "block", marginTop: 10, padding: "12px 0", borderRadius: 12, background: "#111", color: "#fff", fontSize: 15, fontWeight: 600, textDecoration: "none" } as const
 const tiny = { margin: "14px 0 0", fontSize: 12, color: "#a1a1aa" } as const

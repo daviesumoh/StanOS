@@ -42,7 +42,17 @@ export function makeCard(store: Store, owner: UserRow, introTo: string | null = 
   return card
 }
 
-export const findCard = (code: string): Card | null => cacheGet<Card>("card", code.toUpperCase()) ?? null
+export function findCard(code: string): Card | null {
+  const c = code.toUpperCase()
+  const saved = cacheGet<Card>("card", c)
+  if (saved) return saved
+  // A plain card is derived from its owner, so it works even if the saved code was lost.
+  const owner = network.users.find((u) => codeFor(u.id, null) === c)
+  return owner ? { code: c, owner: owner.id, introTo: null } : null
+}
+
+/** A network user's plain card code, without texting StanOS (for printing or the demo). */
+export const plainCardCode = (userId: string) => codeFor(userId, null)
 
 export function cardOwner(card: Card) {
   const u = network.users.find((x) => x.id === card.owner)
