@@ -1,6 +1,7 @@
 import { fixturePerson } from "@/lib/directory"
 import type { IntroRow, Store, UserRow } from "@/lib/db/memory"
 import { targetAskText } from "@/lib/intros/wording"
+import { isCancel, isSend, reviseDraft, type Reviser } from "@/lib/intros/revise"
 import { askDraft, offerNext, openAskFor, openIntro, sendAsk, tellUser, type Messenger } from "@/lib/intros/flow"
 
 function targetDraft(store: Store, intro: IntroRow, requesterName: string): string {
@@ -74,17 +75,73 @@ export async function routeShortReply(input: {
     return { reply: next?.text ?? "Okay. I won't ask them.", introId: next?.introId ?? null }
   }
 
-  store.updateIntro(proposal.id, { status: "approved", user_yes_at: now.toISOString() })
+  // YES to the path: show the exact ask first. Nothing is sent until the user replies SEND.
   const requesterName = user.name ?? "Someone"
   const to = proposal.friend_id ? "friend" : "target"
   const draft = to === "friend" ? askDraft(store, proposal, requesterName) : targetDraft(store, proposal, requesterName)
-  const result = await sendAsk({
-    store,
-    intro: store.findIntro(proposal.id) as IntroRow,
-    to,
-    draft,
-    messenger,
-    now,
-  })
-  return { reply: result.text, introId: proposal.id }
+  store.updateIntro(proposal.id, { status: "reviewing", draft })
+  return { reply: reviewPrompt(proposal, draft), introId: proposal.id }
+}
+
+function recipientName(intro: IntroRow): string {
+  const id = intro.friend_id ?? intro.target_id
+  return fixturePerson(id)?.name ?? "them"
+}
+
+function reviewPrompt(intro: IntroRow, draft: string): string {
+  return `Here's what I'll send ${recipientName(intro)}:\n\n"${draft}"\n\nReply SEND to send it, or tell me what to change.`
+}
+
+/**
+ * The user's reply while an ask is in review (any text, not only YES/NO): SEND sends it,
+ * cancel skips the path, anything else is feedback that revises the draft.
+ * Returns null when the user has no ask in review.
+ */
+export async function routeReview(input: {
+  store: Store
+  user: UserRow
+  text: string
+  messenger: Messenger
+  now: Date
+  reviser?: Reviser
+}): Promise<{ reply: string; introId: string | null } | null> {
+  const { store, user, text, messenger, now } = input
+  const chat = store.findDmByUser(user.id)
+  const lastId = chat
+    ? [...store.listMessages(chat.id, 20)].reverse().find((message) => message.direction === "out" && message.intro_id)?.intro_id
+    : null
+  const intro = lastId ? store.findIntro(lastId) : null
+  if (!intro || intro.status !== "reviewing" || intro.user_id !== user.id || !intro.draft) return null
+
+  if (isSend(text)) {
+    store.updateIntro(intro.id, { status: "approved", user_yes_at: now.toISOString() })
+    const result = await sendAsk({
+      store,
+      intro: store.findIntro(intro.id) as IntroRow,
+      to: intro.friend_id ? "friend" : "target",
+      draft: intro.draft,
+      messenger,
+      now,
+    })
+    return { reply: result.text, introId: intro.id }
+  }
+
+  if (isCancel(text)) {
+    store.updateIntro(intro.id, { status: "skipped" })
+    const next = offerNext(store, intro.request_id, user.id)
+    return { reply: next ? `Okay, I won't send it. ${next.text}` : "Okay, I won't send it.", introId: next?.introId ?? null }
+  }
+
+  const revised = await reviseDraft(
+    { draft: intro.draft, feedback: text, requester: user.name ?? "Your friend", recipient: recipientName(intro) },
+    input.reviser,
+  )
+  if (!revised) {
+    return {
+      reply: `I couldn't work out that change. Send me the exact message in quotes, tell me what to add or cut, or reply SEND to send it as is.`,
+      introId: intro.id,
+    }
+  }
+  store.updateIntro(intro.id, { draft: revised })
+  return { reply: reviewPrompt(intro, revised), introId: intro.id }
 }

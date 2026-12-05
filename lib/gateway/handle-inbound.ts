@@ -4,7 +4,7 @@ import { parseHandles, shortReply } from "@/lib/approval"
 import { fixtureUserByPhone } from "@/lib/directory"
 import type { Store, UserRow } from "@/lib/db/memory"
 import { runDue } from "@/lib/jobs/runner"
-import { routeShortReply } from "@/lib/gateway/route-reply"
+import { routeReview, routeShortReply } from "@/lib/gateway/route-reply"
 import type { InboundMessage } from "@/lib/linq/parse"
 import { createLinqGroup, sendLinqMessage, type SentMessage } from "@/lib/linq/send"
 
@@ -81,6 +81,9 @@ async function decideReply(input: {
   messenger: { send: (to: string, text: string) => Promise<SentMessage>; group: (phones: string[], text: string) => Promise<SentMessage> }
   now: Date
 }): Promise<{ text: string; introId: string | null }> {
+  const reviewed = await routeReview({ store: input.store, user: input.user, text: input.text, messenger: input.messenger, now: input.now })
+  if (reviewed) return { text: reviewed.reply, introId: reviewed.introId }
+
   const answer = shortReply(input.text)
   if (answer) {
     const routed = await routeShortReply({

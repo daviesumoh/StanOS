@@ -217,7 +217,10 @@ Index on `(friend_id, status)` and `(target_id, status)`.
 ```mermaid
 stateDiagram-v2
     [*] --> proposed: find_paths
-    proposed --> approved: user YES
+    proposed --> reviewing: user YES (draft shown)
+    reviewing --> reviewing: user feedback (draft revised)
+    reviewing --> approved: user SEND
+    reviewing --> skipped: user cancels
     proposed --> skipped: user picks another
     approved --> asking_friend: send_ask (friend)
     approved --> asking_target: send_ask (direct path)
