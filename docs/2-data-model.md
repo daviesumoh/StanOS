@@ -164,9 +164,10 @@ Primary key `(user_id, person_id)`. Index on `person_id`.
 | chat_id | uuid fk → chats, null | The group, once opened |
 | link_code | text, unique | Tracked link for Stan sales |
 | link_clicks | int | Clicks on the tracked link |
+| awaiting_id | uuid, generated | Who the intro is waiting on; see below |
 | created_at | timestamptz | |
 
-A person can have only one intro in `asking_friend` as the friend, and only one in `asking_target` as the target, enforced by partial unique indexes. Being open as friend and as target at the same time spans two columns and is checked when sending.
+`awaiting_id` is generated from the status: the friend while `asking_friend`, the target while `asking_target`, otherwise null. A unique index on it means a person has at most one open ask across both roles, even when two senders race.
 
 **`chats`**
 
@@ -290,9 +291,7 @@ where c.user_id = :user
 
 ```sql
 select * from intros
-where (status = 'asking_friend' and friend_id = :sender and friend_answer is null)
-   or (status = 'asking_target' and target_id = :sender and target_answer is null)
-limit 1;
+where awaiting_id = :sender;
 ```
 
 A user's YES to a proposal applies to the `intro_id` on the latest outbound message in their thread.

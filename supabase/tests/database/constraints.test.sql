@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path to public, extensions;
 
-select plan(18);
+select plan(20);
 
 insert into people (id, name) values
   ('bbbbbbbb-0000-4000-8000-000000000001', 'User'),
@@ -89,6 +89,22 @@ select lives_ok(
     values ('dddddddd-0000-4000-8000-000000000004', 'cccccccc-0000-4000-8000-000000000004',
             'bbbbbbbb-0000-4000-8000-000000000002', 'bbbbbbbb-0000-4000-8000-000000000001', 2, 'x', 'proposed')$$,
   'a friend with an open ask can still appear in proposed intros');
+
+select throws_ok(
+  $$insert into intros (request_id, user_id, target_id, score, reason, status, target_asked_at)
+    values ('dddddddd-0000-4000-8000-000000000004', 'cccccccc-0000-4000-8000-000000000004',
+            'bbbbbbbb-0000-4000-8000-000000000002', 1, 'x', 'asking_target', now())$$,
+  '23505', null, 'a person open as a friend cannot also be asked as a target');
+
+insert into intros (request_id, user_id, target_id, score, reason, status)
+  values ('dddddddd-0000-4000-8000-000000000004', 'cccccccc-0000-4000-8000-000000000004',
+          'bbbbbbbb-0000-4000-8000-000000000002', 1, 'x', 'proposed');
+
+select throws_ok(
+  $$update intros set status = 'asking_target', target_asked_at = now()
+    where user_id = 'cccccccc-0000-4000-8000-000000000004' and status = 'proposed'
+      and target_id = 'bbbbbbbb-0000-4000-8000-000000000002'$$,
+  '23505', null, 'moving an intro to asking_target fails if its target already has an open ask');
 
 -- Messages, chats and sales
 

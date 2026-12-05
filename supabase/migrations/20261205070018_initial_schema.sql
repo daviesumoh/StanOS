@@ -140,16 +140,20 @@ create table intros (
   chat_id         uuid references chats (id) on delete set null,
   link_code       text unique,
   link_clicks     int not null default 0 check (link_clicks >= 0),
+  -- The person this intro is waiting on, if any. Unique below, so a person has
+  -- one open ask across both roles and a reply from them maps to one intro.
+  awaiting_id     uuid generated always as (
+    case status
+      when 'asking_friend' then friend_id
+      when 'asking_target' then target_id
+    end
+  ) stored,
   created_at      timestamptz not null default now(),
   check (friend_id is null or friend_id <> target_id),
   check (friend_id is not null or friend_asked_at is null)
 );
 
--- At most one open ask per person in each role, so a reply from them maps to
--- one intro even when two senders race. Being open as friend and as target at
--- the same time spans two columns, so it is not enforced here.
-create unique index intros_one_open_ask_as_friend on intros (friend_id) where status = 'asking_friend';
-create unique index intros_one_open_ask_as_target on intros (target_id) where status = 'asking_target';
+create unique index intros_one_open_ask_per_person on intros (awaiting_id) where awaiting_id is not null;
 create index intros_request_id_idx on intros (request_id);
 create index intros_user_status_idx on intros (user_id, status);
 create index intros_friend_id_idx on intros (friend_id) where friend_id is not null;
