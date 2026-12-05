@@ -39,7 +39,7 @@ select
   round((percentile_cont(0.9) within group (order by extract(epoch from c.created_at - r.created_at) / 3600))::numeric, 1) as p90_hours
 from intros i
 join requests r on r.id = i.request_id
-join chats c on c.intro_id = i.id and c.kind = 'group'
+join chats c on c.id = i.chat_id and c.kind = 'group'
 where i.status = 'connected' and i.created_at >= :since;
 
 -- name: by_tier

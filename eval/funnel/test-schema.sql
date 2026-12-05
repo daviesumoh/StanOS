@@ -32,4 +32,4 @@ create table intros (
   signals jsonb,
   created_at timestamptz not null
 );
-create table chats (id text primary key, kind text, user_id text, intro_id text references intros (id), created_at timestamptz not null);
+create table chats (id text primary key, kind text, user_id text, created_at timestamptz not null);
