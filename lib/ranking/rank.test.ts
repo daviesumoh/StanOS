@@ -105,3 +105,8 @@ test('tie-break uses the latest one-to-one contact of any kind', () => {
   ], NOW);
   assert.deepEqual(r.map((p) => p.friend_id), ['met_new', 'dm_old']);
 });
+
+test('a stored yes rate never rounds to 0 (Codex on #26)', () => {
+  const p = score({ kind: 'direct', target_id: 't', history: { open_asks: 0, last_asked_at: null, yes_count: 0, answered_count: 5000 }, names: { target: 'T' } });
+  assert.ok(p.breakdown.yes_rate > 0);
+});

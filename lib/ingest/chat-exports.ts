@@ -3,7 +3,7 @@
 
 import type { Contact, Files } from "./types.ts"
 import { contact } from "./types.ts"
-import { e164, find, handle, iso, later, parseJson } from "./util.ts"
+import { e164, find, handle, iso, later, parseJson, csvObjects } from "./util.ts"
 
 // ---- X (Twitter) archive: data/following.js, follower.js, direct-messages.js, account.js ----
 
@@ -140,10 +140,16 @@ export function parseWhatsAppChat(text: string, title: string, selfName?: string
     c.n++; c.last = later(c.last, waDate(m[1], m[2]))
     counts.set(who, c)
   }
-  const chatWith = title.replace(/\.txt$/i, "").replace(/^WhatsApp Chat (with|-) /i, "").trim()
   const senders = [...counts.keys()].filter((s) => s !== selfName)
   // 1:1 chats only: the other side is named in the title (a contact name or a phone number).
   if (senders.length > 2 || !counts.size) return []
+  // iOS exports are "_chat.txt" inside "WhatsApp Chat - Name/": the folder names the chat.
+  // Without a usable title, the other person is the one sender who isn't the user.
+  let chatWith = title.replace(/\.txt$/i, "").replace(/^WhatsApp Chat (with|-) /i, "").trim()
+  if (!chatWith || /^_?chat$/i.test(chatWith)) {
+    if (!selfName || senders.length !== 1) return []
+    chatWith = senders[0]
+  }
   const total = [...counts.values()].reduce((s, c) => s + c.n, 0)
   const last = [...counts.values()].reduce<string | null>((m, c) => later(m, c.last), null)
   const phone = e164(chatWith)
@@ -152,7 +158,12 @@ export function parseWhatsAppChat(text: string, title: string, selfName?: string
 
 export function parseWhatsApp(files: Files, selfName?: string): Contact[] {
   return find(files, ".txt").filter((p) => /whatsapp chat/i.test(p) || /_chat\.txt$/i.test(p))
-    .flatMap((p) => parseWhatsAppChat(files.read(p), p.split("/").pop()!, selfName))
+    .flatMap((p) => {
+      const parts = p.split("/")
+      const file = parts.pop()!
+      const title = /^_chat\.txt$/i.test(file) && parts.length ? parts.pop()! : file
+      return parseWhatsAppChat(files.read(p), title, selfName)
+    })
 }
 
 // ---- Discord data package: messages/index.json + messages/c<id>/channel.json + messages.json ----
@@ -169,11 +180,12 @@ export function parseDiscord(files: Files): Contact[] {
     const dir = p.replace(/channel\.json$/i, "")
     const msgFile = files.list().find((f) => f === dir + "messages.json" || f === dir + "messages.csv")
     let count = 0, last: string | null = null
-    if (msgFile?.endsWith(".json")) {
-      const msgs = parseJson<{ Timestamp?: string }[]>(files.read(msgFile)) ?? []
-      count = msgs.length
-      for (const m of msgs) last = later(last, m.Timestamp ? iso(m.Timestamp.replace(" ", "T")) : null)
-    }
+    // Newer packages have messages.json; older ones messages.csv (ID,Timestamp,Contents,Attachments).
+    const msgs: { Timestamp?: string }[] = msgFile?.endsWith(".json")
+      ? parseJson<{ Timestamp?: string }[]>(files.read(msgFile)) ?? []
+      : msgFile ? csvObjects(files.read(msgFile), "Timestamp") : []
+    count = msgs.length
+    for (const m of msgs) last = later(last, m.Timestamp ? iso(m.Timestamp.replace(" ", "T")) : null)
     // The package has only the user's own messages, so this is "messages sent to them".
     out.push(contact("discord_export", { name, handles: [{ platform: "discord", handle: handle(name) }], dm_count: count, last_dm_at: last }))
   }

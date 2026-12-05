@@ -3,7 +3,7 @@
 
 import type { Contact } from "./types.ts"
 import { contact } from "./types.ts"
-import { email, later } from "./util.ts"
+import { email, later, zonedToUtc } from "./util.ts"
 
 export interface IcsPerson { email: string; name: string | null; partstat: string | null }
 export interface IcsEvent {
@@ -19,10 +19,15 @@ export interface IcsEvent {
   attendees: IcsPerson[]
 }
 
-/** 20261120T150000Z, 20261120T150000 (floating, read as UTC), or a date 20261120. */
-function icsDate(v: string | undefined): string | null {
+/**
+ * 20261120T150000Z (UTC), 20261120T150000 with a TZID param (local time in that zone),
+ * 20261120T150000 floating (read as UTC), or a date 20261120.
+ */
+function icsDate(v: string | undefined, params = ""): string | null {
   const m = v?.match(/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z)?)?$/)
   if (!m) return null
+  const tz = params.match(/;TZID=("?)([^;:"]+)\1/i)?.[2]
+  if (tz && m[4] && !m[7]) return zonedToUtc(+m[1], +m[2], +m[3], +m[4], +m[5], +m[6], tz)
   return new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] ?? 0), +(m[5] ?? 0), +(m[6] ?? 0))).toISOString()
 }
 
@@ -62,8 +67,8 @@ export function parseIcs(ics: string): IcsEvent[] {
     if (!ev || depth > 0) continue
     if (key === "UID") ev.uid = value
     else if (key === "SUMMARY") ev.summary = text(value)
-    else if (key === "DTSTART") ev.start = icsDate(value)
-    else if (key === "DTEND") ev.end = icsDate(value)
+    else if (key === "DTSTART") ev.start = icsDate(value, head)
+    else if (key === "DTEND") ev.end = icsDate(value, head)
     else if (key === "LOCATION") ev.location = text(value)
     else if (key === "DESCRIPTION") ev.description = text(value)
     else if (key === "URL") ev.url = value

@@ -29,6 +29,20 @@ type Partial = {
   connections?: Array<Record<string, unknown> & { user_id: string; person_id: string; phone?: string | null; i_follow?: boolean; follows_me?: boolean }>
 }
 
+const later = (a: unknown, b: unknown) => (typeof a === "string" && (typeof b !== "string" || a > b) ? a : (b ?? a ?? null))
+const num = (v: unknown) => (typeof v === "number" ? v : 0)
+
+/** One user's two rows for the same person: flags OR'd, counts added, latest dates, all sources. */
+function combine(a: Record<string, unknown>, b: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...a }
+  for (const k of ["i_follow", "follows_me"]) out[k] = Boolean(a[k]) || Boolean(b[k])
+  for (const k of ["dm_count", "comment_count", "like_count", "met_count", "email_count"]) if (k in a || k in b) out[k] = num(a[k]) + num(b[k])
+  for (const k of ["last_dm_at", "last_met_at", "last_email_at", "updated_at"]) if (k in a || k in b) out[k] = later(a[k], b[k])
+  out.phone = a.phone ?? b.phone ?? null
+  out.sources = [...new Set([...((a.sources as string[]) ?? []), ...((b.sources as string[]) ?? [])])].sort()
+  return out
+}
+
 /** Merge networks into one, unifying people who share a handle or a phone number. */
 export function mergeNetworks(parts: Partial[], now = new Date()): Network {
   const at = now.toISOString()
@@ -81,7 +95,10 @@ export function mergeNetworks(parts: Partial[], now = new Date()): Network {
     for (const c of p.connections ?? []) {
       const person = root(c.person_id)
       const k = `${c.user_id}>${person}`
-      if (!connections.has(k)) connections.set(k, { ...c, person_id: person } as unknown as NetConnection)
+      const prev = connections.get(k) as Record<string, unknown> | undefined
+      // Two of a user's rows can turn out to be one person (an Instagram handle and a phone
+      // contact, linked by a friend's file): combine them rather than keep only the first.
+      connections.set(k, (prev ? combine(prev, c) : { ...c, person_id: person }) as unknown as NetConnection)
       // The user's own follows, from their export, are public facts others can route through.
       const me = userPerson.get(c.user_id)
       if (me && c.i_follow) follow(me, person)

@@ -17,6 +17,27 @@ export function splitAcct(handle: string): { user: string; host: string } {
 
 const stripHtml = (s?: string) => (s ?? "").replace(/<br\s*\/?>/g, "\n").replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").trim()
 
+/** Rejects localhost, private and link-local addresses and internal names. */
+export function publicHost(host: string): boolean {
+  const h = host.toLowerCase().replace(/:\d+$/, "").replace(/^\[|\]$/g, "")
+  if (!h.includes(".") || /\.(local|internal|localhost|lan|home|corp)$/.test(h) || h === "localhost") return false
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(h)) {
+    const [a, b] = h.split(".").map(Number)
+    if (a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127)) return false
+  }
+  if (h.includes(":")) return false // IPv6 literals: not needed for Mastodon instances
+  return true
+}
+
+function sameHttpsHost(url: string, host: string): boolean {
+  try {
+    const u = new URL(url)
+    return u.protocol === "https:" && u.host.toLowerCase() === host.toLowerCase()
+  } catch {
+    return false
+  }
+}
+
 export function mastodon(opts: GraphOptions = {}) {
   const f: Fetch = opts.fetch ?? (globalThis.fetch as unknown as Fetch)
   const wait = pacer(opts.gapMs ?? 300)
@@ -30,6 +51,7 @@ export function mastodon(opts: GraphOptions = {}) {
 
   async function lookup(handle: string) {
     const { user, host } = splitAcct(handle)
+    if (!publicHost(host)) throw new GraphError(400, `not a public Mastodon host: ${host}`)
     const a = (await (await get(`https://${host}/api/v1/accounts/lookup?acct=${encodeURIComponent(user)}`)).json()) as Account
     return { a, host }
   }
@@ -42,11 +64,14 @@ export function mastodon(opts: GraphOptions = {}) {
     while (url && out.length < limit) {
       const res = await get(url)
       for (const x of (await res.json()) as Account[]) out.push({ handle: full(x, host), platform_user_id: x.url, name: x.display_name || null })
-      url = res.headers?.get("link")?.match(/<([^>]+)>;\s*rel="next"/)?.[1] ?? null
+      // Follow the server's next link only on the same host over https: a hostile instance
+      // could otherwise point us at internal addresses.
+      const next = res.headers?.get("link")?.match(/<([^>]+)>;\s*rel="next"/)?.[1] ?? null
+      url = next && sameHttpsHost(next, host) ? next : null
     }
     const expected = kind === "following" ? a.following_count : a.followers_count
     const hidden = out.length === 0 && (expected ?? 0) > 0
-    return { platform: "mastodon", follower: full(a, host), following: out.slice(0, limit), complete: !url && !hidden }
+    return { platform: "mastodon", follower: full(a, host), following: out.slice(0, limit), complete: !url && !hidden && out.length <= limit }
   }
 
   return {

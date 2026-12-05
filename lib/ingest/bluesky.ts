@@ -35,7 +35,7 @@ export function bluesky(opts: GraphOptions = {}) {
       for (const a of page[key] ?? []) out.push({ handle: a.handle.toLowerCase(), platform_user_id: a.did, name: a.displayName || null })
       cursor = page.cursor
     } while (cursor && out.length < limit)
-    return { platform: "bluesky", follower: clean(handle), following: out.slice(0, limit), complete: !cursor }
+    return { platform: "bluesky", follower: clean(handle), following: out.slice(0, limit), complete: !cursor && out.length <= limit }
   }
 
   const profile = (a: Actor): Profile => ({

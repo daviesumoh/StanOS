@@ -8,7 +8,7 @@
 import type { EventPage } from "./event-types.ts"
 import { isoOrNull, nextData } from "./html.ts"
 import type { Contact, Handle } from "./types.ts"
-import { handle, handleFromUrl } from "./util.ts"
+import { handle, handleFromUrl, zonedToUtc } from "./util.ts"
 import { contact } from "./types.ts"
 
 interface LumaUser {
@@ -57,7 +57,12 @@ export function parseLumaPage(html: string, url: string | null = null): EventPag
   if (!ev?.name) return null
   const users = (xs: unknown): LumaUser[] => (Array.isArray(xs) ? xs : [])
   const hosts = users(data.hosts).map(lumaContact)
-  const hostKeys = new Set(hosts.map((h) => h.name))
+  // A featured guest who is also a host is listed twice; match on Luma's user id, and only fall
+  // back to the name when there's no id (two different people can share a name).
+  const idOf = (u: LumaUser) => (u as { api_id?: string }).api_id
+  const hostIds = new Set(users(data.hosts).map(idOf).filter(Boolean))
+  const hostNames = new Set(hosts.map((h) => h.name))
+  const isHost = (u: LumaUser) => (idOf(u) && hostIds.size ? hostIds.has(idOf(u)) : hostNames.has(lumaContact(u).name))
   return {
     site: "luma",
     id: ev.api_id ?? null,
@@ -68,7 +73,7 @@ export function parseLumaPage(html: string, url: string | null = null): EventPag
     timezone: ev.timezone ?? null,
     place: ev.geo_address_info?.full_address ?? ev.geo_address_info?.city_state ?? null,
     hosts,
-    guests: users(data.featured_guests).map(lumaContact).filter((g) => !hostKeys.has(g.name)),
+    guests: users(data.featured_guests).filter((u) => !isHost(u)).map(lumaContact),
     guest_count: typeof data.guest_count === "number" ? data.guest_count : null,
     show_guest_list: typeof ev.show_guest_list === "boolean" ? ev.show_guest_list : null,
   }
@@ -86,11 +91,13 @@ export interface IcsEvent {
   description: string | null
 }
 
-/** "20261205T160000Z" or "20261205" (or with TZID, read as UTC) → ISO. */
-function icsDate(v: string | undefined): string | null {
+/** "20261205T160000Z", "20261205" or, with a TZID param, local time in that zone → ISO. */
+function icsDate(v: string | undefined, params = ""): string | null {
   const m = v?.match(/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z)?)?$/)
   if (!m) return null
-  const [, y, mo, d, h = "00", mi = "00", s = "00"] = m
+  const [, y, mo, d, h = "00", mi = "00", s = "00", z] = m
+  const tz = params.match(/;TZID=("?)([^;:"]+)\1/i)?.[2]
+  if (tz && m[4] && !z) return zonedToUtc(+y, +mo, +d, +h, +mi, +s, tz)
   return new Date(`${y}-${mo}-${d}T${h}:${mi}:${s}Z`).toISOString()
 }
 
@@ -107,8 +114,8 @@ export function parseIcsFeed(text: string): IcsEvent[] {
       out.push({
         uid: cur.UID ?? null,
         summary: unescape(cur.SUMMARY ?? ""),
-        start_at: icsDate(cur.DTSTART),
-        end_at: icsDate(cur.DTEND),
+        start_at: icsDate(cur.DTSTART, cur["DTSTART;PARAMS"]),
+        end_at: icsDate(cur.DTEND, cur["DTEND;PARAMS"]),
         url: cur.URL ?? unescape(cur.DESCRIPTION ?? "").match(/https?:\/\/(?:lu\.ma|luma\.com)\/[A-Za-z0-9-]+/)?.[0] ?? null,
         location: cur.LOCATION ? unescape(cur.LOCATION) : null,
         description: cur.DESCRIPTION ? unescape(cur.DESCRIPTION) : null,
@@ -116,7 +123,11 @@ export function parseIcsFeed(text: string): IcsEvent[] {
       cur = null
     } else if (cur) {
       const i = line.indexOf(":")
-      if (i > 0) cur[line.slice(0, i).split(";")[0].toUpperCase()] = line.slice(i + 1)
+      if (i > 0) {
+        const head = line.slice(0, i), key = head.split(";")[0].toUpperCase()
+        cur[key] = line.slice(i + 1)
+        cur[`${key};PARAMS`] = head.slice(key.length)
+      }
     }
   }
   return out
