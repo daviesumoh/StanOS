@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { test } from "node:test"
+import { describe, it, test } from "node:test"
 import { createLinqGroup, sendLinqMessage } from "@/lib/linq/send"
 
 test("group intros use automatic line selection and retain the delivered message ids", async () => {
@@ -48,4 +48,27 @@ test("a person who already texted in can be replied to while the allowlist is on
     if (previousPersist === undefined) delete process.env.STANOS_PERSIST
     else process.env.STANOS_PERSIST = previousPersist
   }
+})
+
+describe("LINQ_FROM", () => {
+  it("sends from the configured line, and cards text that number", async () => {
+    const { sendLinqMessage } = await import("@/lib/linq/send")
+    const { stanosNumber } = await import("@/lib/cards/cards")
+    const saved = { key: process.env.LINQ_API_KEY, from: process.env.LINQ_FROM, only: process.env.STANOS_SEND_ONLY_TO, num: process.env.STANOS_NUMBER }
+    process.env.LINQ_API_KEY = "k"
+    process.env.LINQ_FROM = "+14165559999"
+    process.env.STANOS_SEND_ONLY_TO = "+14165551111"
+    delete process.env.STANOS_NUMBER
+    const realFetch = globalThis.fetch
+    let body: Record<string, unknown> = {}
+    globalThis.fetch = (async (_u: string, init: { body: string }) => { body = JSON.parse(init.body); return new Response(JSON.stringify({ message: { id: "m" }, chat: { id: "c" } }), { status: 200 }) }) as unknown as typeof fetch
+    try {
+      await sendLinqMessage("+14165551111", "hi")
+      assert.equal(body.from, "+14165559999")
+      assert.equal(stanosNumber(), "+14165559999")
+    } finally {
+      globalThis.fetch = realFetch
+      for (const [k, v] of [["LINQ_API_KEY", saved.key], ["LINQ_FROM", saved.from], ["STANOS_SEND_ONLY_TO", saved.only], ["STANOS_NUMBER", saved.num]] as const) { if (v === undefined) delete process.env[k]; else process.env[k] = v }
+    }
+  })
 })

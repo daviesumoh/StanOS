@@ -26,7 +26,8 @@ import { addConnection, addFollow, addUser, network, personByHandle } from "@/li
 export type Card = { code: string; owner: string; introTo: string | null; kind?: "intro" | "group"; armed?: boolean }
 type Onboarding = { code: string; step: "name" | "offer"; introId?: string }
 
-export const stanosNumber = () => process.env.STANOS_NUMBER || "+12055030476"
+// The number cards text: STANOS_NUMBER, else the line StanOS sends from, else the original line.
+export const stanosNumber = () => process.env.STANOS_NUMBER || process.env.LINQ_FROM || "+12055030476"
 export const publicUrl = () => (process.env.STANOS_PUBLIC_URL || "https://stanos-production.up.railway.app").replace(/\/$/, "")
 
 const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789" // no 0/O, 1/I/L
