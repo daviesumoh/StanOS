@@ -6,9 +6,11 @@ import type postgres from "postgres"
 import { db } from "@/lib/db/client"
 import { postgresNetworkReader } from "@/lib/network/reader"
 import { FOLLOW_PLATFORMS, MAX_FOLLOWING, saveFollowingList } from "@/lib/network/save-import"
+import { blockedOnLock } from "./locks.ts"
 
 const sql = db()
 after(() => sql.end())
+
 
 const person = (n: number) => `10000000-0000-4000-8000-${String(n).padStart(12, "0")}`
 const user = (n: number) => `20000000-0000-4000-8000-${String(n).padStart(12, "0")}`
@@ -183,9 +185,10 @@ describe("saveFollowingList", () => {
     const gate = new Promise<void>((r) => (release = r))
     let locked!: () => void
     const holding = new Promise<void>((r) => (locked = r))
+    let holder: Promise<unknown> = Promise.resolve()
     try {
       // Another save holds the lock and is about to add @race_new_demo.
-      const holder = sql.begin(async (tx) => {
+      holder = sql.begin(async (tx) => {
         await tx`select pg_advisory_xact_lock(hashtext('stanos:save_import'))`
         locked()
         await gate
@@ -196,8 +199,7 @@ describe("saveFollowingList", () => {
       const saving = saveFollowingList(sql, {
         owner_id: person(JESS), platform: "instagram", accounts: [{ handle: "race_new_demo", name: null }], complete: false,
       })
-      // Long enough for the save to reach the lock; without it, the save reads before the insert.
-      await new Promise((r) => setTimeout(r, 300))
+      await blockedOnLock(sql)
       release()
       await holder
       const summary = await saving
@@ -207,6 +209,7 @@ describe("saveFollowingList", () => {
       assert.equal(jess.length, 1)
     } finally {
       release()
+      await holder.catch(() => {})
       await sql`delete from people where id = ${raced}`
       await sql`delete from people p where exists (select 1 from handles h where h.person_id = p.id and h.handle = 'race_new_demo')`
       await sql`update following_scrapes set complete = true, row_count = 2 where person_id = ${person(JESS)} and platform = 'instagram'`

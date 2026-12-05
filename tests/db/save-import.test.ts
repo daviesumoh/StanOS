@@ -7,9 +7,11 @@ import { db } from "@/lib/db/client"
 import { postgresNetworkReader } from "@/lib/network/reader"
 import { CONNECTION_SOURCES, HANDLE_PLATFORMS, parseImport, saveImport } from "@/lib/network/save-import"
 import { findPaths } from "@/lib/ranking/find-paths.ts"
+import { blockedOnLock } from "./locks.ts"
 
 const sql = db()
 after(() => sql.end())
+
 
 const seedPerson = (n: number) => `10000000-0000-4000-8000-${String(n).padStart(12, "0")}`
 const seedUser = (n: number) => `20000000-0000-4000-8000-${String(n).padStart(12, "0")}`
@@ -301,9 +303,10 @@ describe("saveImport", () => {
     const gate = new Promise<void>((r) => (release = r))
     let locked!: () => void
     const holding = new Promise<void>((r) => (locked = r))
+    let holder: Promise<unknown> = Promise.resolve()
     try {
       // Another save holds the lock and is about to add @shared_new_demo.
-      const holder = sql.begin(async (tx) => {
+      holder = sql.begin(async (tx) => {
         await tx`select pg_advisory_xact_lock(hashtext('stanos:save_import'))`
         locked()
         await gate
@@ -314,8 +317,7 @@ describe("saveImport", () => {
       const saving = saveImport(sql, importFile({ n: 11, phone }, [
         { id: id(102), handles: [["instagram", "shared_new_demo"]], i_follow: true },
       ]))
-      // Long enough for the save to reach the lock; without it, the save reads before the insert.
-      await new Promise((r) => setTimeout(r, 300))
+      await blockedOnLock(sql)
       release()
       await holder
       const summary = await saving
@@ -325,6 +327,7 @@ describe("saveImport", () => {
       assert.deepEqual(rows.map((r) => r.person_id), [raced])
     } finally {
       release()
+      await holder.catch(() => {})
       await sql`delete from users where phone = ${phone}`
       await sql`delete from people where id = any(${[raced, id(102), id(2011)]}::uuid[])`
     }
