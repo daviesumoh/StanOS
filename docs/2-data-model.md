@@ -271,21 +271,16 @@ A `declined` or `expired` intro prompts StanOS to offer the next `proposed` intr
 
 ## Key queries
 
-**Paths to a target.** Which of the user's connections are linked to the target, and how strongly:
+**Paths to a target.** The database function `paths_to(user_id, target_id)` (in `supabase/migrations/`) returns each of the user's connections with a known tie to the target, with their tie signals:
 
-```sql
-select c.person_id as friend_id,
-       c.i_follow, c.follows_me, c.dm_count, c.last_dm_at,
-       exists (select 1 from follows f
-               where f.follower_id = :target and f.followed_id = c.person_id) as target_follows_friend,
-       exists (select 1 from follows f
-               where f.follower_id = c.person_id and f.followed_id = :target) as friend_follows_target
-from connections c
-where c.user_id = :user
-  and exists (select 1 from follows f
-              where (f.follower_id = :target and f.followed_id = c.person_id)
-                 or (f.follower_id = c.person_id and f.followed_id = :target));
-```
+| Column | Meaning |
+| --- | --- |
+| friend_id | A person the user knows |
+| i_follow, follows_me, dm_count, last_dm_at | The user's tie to them, from `connections` |
+| target_follows_friend | True if a follow row exists; false only if the target's following list was scraped completely; otherwise null (unknown) |
+| friend_follows_target | Same, using the friend's following list |
+
+A scrape that stopped early proves nothing about the rows it didn't reach, so ranking should treat null as unknown, not as no tie. The user's own person is never returned. Only the server can call it.
 
 **Routing a reply.** A person has at most one open ask at a time, so a reply from them matches exactly one intro:
 
