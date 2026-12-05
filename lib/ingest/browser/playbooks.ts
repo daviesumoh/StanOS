@@ -1,9 +1,9 @@
 // Per-site playbooks for the local web agent: which page to open, which of its own network
 // responses carry the people, how to read them, and the screenshot fallback.
 //
-// Only event pages the user sends us. Instagram and LinkedIn forbid automated access in their
-// terms, so there are no playbooks for them: those come from the user's own exports, or from
-// a screenshot the user takes (lib/ingest/screenshot.ts).
+// Event pages the user sends us (Luma). Instagram "Followed by" and LinkedIn mutuals are read by
+// Kernel's hosted browser instead (Davies, #1 task 10), not by this local agent; until then they
+// come from exports or a screenshot the user takes (lib/ingest/screenshot.ts).
 //
 // The response patterns and extractors are structural (they look for user-shaped objects
 // anywhere in the JSON) because they have not been checked against live signed-in responses.
