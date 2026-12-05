@@ -81,6 +81,11 @@ export type IntroRow = {
   target_answer: "yes" | "no" | null
   chat_id: string | null
   draft: string | null
+  /**
+   * After the target declines or goes quiet, the friend chooses whether the requester hears
+   * about it: "pending" = friend has been asked, "told" = friend said to tell them.
+   */
+  relay?: "pending" | "told" | null
 }
 
 export type AccountRow = {

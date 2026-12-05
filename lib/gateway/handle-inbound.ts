@@ -4,7 +4,8 @@ import { parseHandles, shortReply } from "@/lib/approval"
 import { fixtureUserByPhone } from "@/lib/directory"
 import type { Store, UserRow } from "@/lib/db/memory"
 import { runDue } from "@/lib/jobs/runner"
-import { routeReview, routeShortReply } from "@/lib/gateway/route-reply"
+import { routeRelay, routeReview, routeShortReply } from "@/lib/gateway/route-reply"
+import { openAskFor } from "@/lib/intros/flow"
 import type { InboundMessage } from "@/lib/linq/parse"
 import { createLinqGroup, sendLinqMessage, type SentMessage } from "@/lib/linq/send"
 
@@ -84,6 +85,9 @@ async function decideReply(input: {
   const reviewed = await routeReview({ store: input.store, user: input.user, text: input.text, messenger: input.messenger, now: input.now })
   if (reviewed) return { text: reviewed.reply, introId: reviewed.introId }
 
+  const relayed = await routeRelay({ store: input.store, user: input.user, text: input.text, messenger: input.messenger })
+  if (relayed) return { text: relayed.reply, introId: relayed.introId }
+
   const answer = shortReply(input.text)
   if (answer) {
     const routed = await routeShortReply({
@@ -96,6 +100,10 @@ async function decideReply(input: {
     })
     if (routed) return { text: routed.reply, introId: routed.introId }
   }
+
+  // Someone answering an ask (a friend or a target) is never sent into sign-up.
+  const pending = openAskFor(input.store, input.user.person_id)
+  if (pending) return { text: "Just reply YES or NO.", introId: null }
 
   const handles = input.store.listHandles(input.user.person_id)
   const ready = handles.some((handle) => handle.platform === "instagram") && handles.some((handle) => handle.platform === "x")

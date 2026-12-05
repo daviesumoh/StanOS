@@ -41,6 +41,8 @@ A YES in someone's own iMessage thread is their approval. The gateway parses sho
 | Send an X DM from the user's account | The user's YES to that specific message |
 | Read a logged-in page | The site connected in `accounts` |
 
+**One hop at a time.** When A asks B to introduce them to C, A hears only B's answer. Everything on C's side (being asked, already busy, declining, not answering) goes to B, never A. If C declines or goes quiet, B is told and can reply TELL to let A know it won't happen; otherwise A hears nothing. The agent's context shows A's intros past B's YES as `friend_said_yes`, so a model can't repeat C's stage either.
+
 A person has at most one open ask at a time. If StanOS would ask someone who already has one, the new ask waits. This keeps reply routing unambiguous and protects friends from too many asks.
 
 ## Ranking

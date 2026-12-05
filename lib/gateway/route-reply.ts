@@ -2,7 +2,7 @@ import { fixturePerson } from "@/lib/directory"
 import type { IntroRow, Store, UserRow } from "@/lib/db/memory"
 import { targetAskText } from "@/lib/intros/wording"
 import { isCancel, isSend, reviseDraft, type Reviser } from "@/lib/intros/revise"
-import { askDraft, offerNext, openAskFor, openIntro, sendAsk, tellUser, type Messenger } from "@/lib/intros/flow"
+import { askDraft, offerNext, openAskFor, openIntro, relayToFriend, sendAsk, tellRequester, tellUser, type Messenger } from "@/lib/intros/flow"
 
 function targetDraft(store: Store, intro: IntroRow, requesterName: string): string {
   return targetAskText(store, intro, requesterName)
@@ -41,8 +41,9 @@ export async function routeShortReply(input: {
       if (result.waiting) {
         store.updateIntro(ask.id, { status: "waiting_target", friend_answer: "yes", draft })
       }
-      if (requester) await messenger.send(requester.phone, result.text)
-      return { reply: result.waiting ? result.text : "Thanks. I'll ask them.", introId: null }
+      // One hop: the requester hears that the friend said yes, nothing about the target's side.
+      if (requester) await tellUser(store, requester.id, `${user.name ?? "Your friend"}'s on it. I'll let you know if it comes together.`, null, messenger)
+      return { reply: result.waiting ? `Thanks. ${target.name ?? "They"} has another ask open, so I'll send yours when it clears.` : `Thanks. I'll ask ${target.name ?? "them"}.`, introId: null }
     }
     const opened = await openIntro({ store, intro: store.findIntro(ask.id) as IntroRow, messenger })
     if (requester) await messenger.send(requester.phone, opened)
@@ -53,8 +54,13 @@ export async function routeShortReply(input: {
     const requester = store.findUserById(ask.user_id)
     if (answer === "no") {
       store.updateIntro(ask.id, { target_answer: "no", status: "declined" })
+      // Through a friend, the friend decides whether the requester hears about this.
+      if (ask.friend_id) {
+        await relayToFriend(store, store.findIntro(ask.id) as IntroRow, "declined", messenger)
+        return { reply: "No problem. I won't pass on your answer.", introId: null }
+      }
       const next = offerNext(store, ask.request_id, ask.user_id)
-      await tellUser(store, ask.user_id, next?.text ?? "They said no, and I don't have another path.", next?.introId ?? null, messenger)
+      await tellUser(store, ask.user_id, next?.text ?? "They passed, and I don't have another path.", next?.introId ?? null, messenger)
       return { reply: "No problem.", introId: null }
     }
     store.updateIntro(ask.id, { target_answer: "yes" })
@@ -144,4 +150,22 @@ export async function routeReview(input: {
   }
   store.updateIntro(intro.id, { draft: revised })
   return { reply: reviewPrompt(intro, revised), introId: intro.id }
+}
+
+const TELL = /^(tell|tell (him|her|them|\w+)|let (him|her|them|\w+) know|yes,? tell (him|her|them|\w+)|ok tell (him|her|them|\w+)|you can tell (him|her|them|\w+))[.!]?$/i
+
+/**
+ * The friend's TELL after the target declined or went quiet. Returns null unless this person
+ * has an intro waiting on that choice.
+ */
+export async function routeRelay(input: {
+  store: Store
+  user: UserRow
+  text: string
+  messenger: Messenger
+}): Promise<{ reply: string; introId: string | null } | null> {
+  if (!TELL.test(input.text.trim())) return null
+  const intro = input.store.listIntros().find((i) => i.friend_id === input.user.person_id && i.relay === "pending")
+  if (!intro) return null
+  return { reply: await tellRequester(input.store, intro, input.messenger), introId: null }
 }

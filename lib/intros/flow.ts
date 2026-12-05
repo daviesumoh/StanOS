@@ -36,6 +36,7 @@ export function blankIntro(input: {
     target_answer: null,
     chat_id: null,
     draft: null,
+    relay: null,
   }
 }
 
@@ -172,6 +173,37 @@ export function offerNext(store: Store, requestId: string | null, userId: string
   return { text: proposalText(store, next), introId: next.id }
 }
 
+/**
+ * One hop at a time: the requester (A) asked the friend (B); B asked the target (C). A hears
+ * nothing about C's side (being asked, busy, declining, going quiet) unless B chooses to tell
+ * them. When C declines or goes quiet, B is told and gets the choice; A is told nothing yet.
+ */
+export async function relayToFriend(store: Store, intro: IntroRow, why: "declined" | "expired", messenger: Messenger): Promise<boolean> {
+  const friend = person(intro.friend_id)
+  const target = person(intro.target_id)
+  const requester = store.findUserById(intro.user_id)
+  if (!friend?.phone || !requester) return false
+  const t = target?.name ?? "They"
+  const a = requester.name ?? "your friend"
+  const what = why === "declined" ? `${t} passed on the intro to ${a}.` : `${t} hasn't answered about the intro to ${a}, so I've closed it.`
+  store.updateIntro(intro.id, { relay: "pending" })
+  await messenger.send(friend.phone, `${what} I haven't told ${a} anything about ${t}. Reply TELL to let ${a} know it won't happen, or ignore this and I won't say anything.`)
+  return true
+}
+
+/** B's "TELL" after C declined or went quiet: A hears it won't happen, and nothing else. */
+export async function tellRequester(store: Store, intro: IntroRow, messenger: Messenger): Promise<string> {
+  const friend = person(intro.friend_id)
+  const target = person(intro.target_id)
+  const requester = store.findUserById(intro.user_id)
+  store.updateIntro(intro.id, { relay: "told" })
+  const handle = target?.handles[0]?.handle ? `@${target.handles[0].handle}` : (target?.name ?? "them")
+  const next = offerNext(store, intro.request_id, intro.user_id)
+  const text = `${friend?.name ?? "Your friend"} says the intro to ${handle} won't happen this time.${next ? ` ${next.text}` : ""}`
+  await tellUser(store, intro.user_id, text, next?.introId ?? null, messenger)
+  return `Done. I told ${requester?.name ?? "them"} it won't happen, and nothing else.`
+}
+
 export async function expireDue(store: Store, now: Date, messenger: Messenger): Promise<number> {
   let count = 0
   for (const intro of store.listIntros()) {
@@ -179,8 +211,14 @@ export async function expireDue(store: Store, now: Date, messenger: Messenger): 
     const unanswered = intro.status === "asking_friend" ? intro.friend_answer == null : intro.status === "asking_target" || intro.status === "waiting_target" ? intro.target_answer == null : false
     if (!askedAt || !unanswered) continue
     if (now.getTime() - Date.parse(askedAt) < THREE_DAYS_MS) continue
+    const targetLeg = intro.status === "asking_target" || intro.status === "waiting_target"
     store.updateIntro(intro.id, { status: "expired" })
     count += 1
+    // The target's silence is the friend's to share, not ours.
+    if (targetLeg && intro.friend_id) {
+      await relayToFriend(store, intro, "expired", messenger)
+      continue
+    }
     const next = offerNext(store, intro.request_id, intro.user_id)
     if (next) await tellUser(store, intro.user_id, next.text, next.introId, messenger)
   }

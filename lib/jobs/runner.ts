@@ -1,6 +1,7 @@
 import type { Messenger } from "@/lib/intros/flow"
 import { askDraft, expireDue, sendAsk } from "@/lib/intros/flow"
 import { targetAskText } from "@/lib/intros/wording"
+import { fixturePerson } from "@/lib/directory"
 import type { Store } from "@/lib/db/memory"
 
 let running: Promise<void> | null = null
@@ -28,7 +29,12 @@ async function runDueOnce(store: Store, messenger: Messenger, now: Date): Promis
       messenger,
       now,
     })
-    if (!result.waiting) await messenger.send(user.phone, result.text)
+    if (!result.waiting && to === "friend") await messenger.send(user.phone, result.text)
+    // A delayed ask to the target is the friend's business: tell the friend, not the requester.
+    if (!result.waiting && to === "target" && intro.friend_id) {
+      const friend = fixturePerson(intro.friend_id)
+      if (friend?.phone) await messenger.send(friend.phone, result.text)
+    }
   }
   for (const job of store.listDueJobs(now.toISOString())) {
     const user = store.findUserById(job.user_id)
