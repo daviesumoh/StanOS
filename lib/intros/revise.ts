@@ -35,11 +35,18 @@ function sentences(s: string): string[] {
   return parts
 }
 
+const CLOSING = "Up for it? YES or NO."
+
+/** One line, ends in a real question (a "?" optionally followed by "YES or NO."), at most MAX characters. */
 export function finish(text: string): string {
   let t = text.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim()
-  if (t.length > MAX) t = t.slice(0, MAX).replace(/\s+\S*$/, "") + "…"
-  if (!/\?\s*(YES or NO\.?)?$|YES or NO\.?$/i.test(t)) t = `${t.replace(/[.!]*$/, ".")} Up for it? YES or NO.`
-  return t
+  const hasQuestion = /\?\s*(YES or NO\.?)?$/i.test(t)
+  const ending = hasQuestion ? "" : ` ${CLOSING}`
+  // Strip a dangling "YES or NO." that has no question in front of it before adding ours.
+  if (!hasQuestion) t = t.replace(/\s*YES or NO\.?$/i, "").replace(/[.!]*$/, ".")
+  const room = MAX - ending.length
+  if (t.length > room) t = t.slice(0, room - 1).replace(/\s+\S*$/, "") + "…"
+  return `${t}${ending}`
 }
 
 const strip = (s: string) => s.trim().replace(/^["'“”]+|["'“”]+$/g, "").trim()
@@ -87,8 +94,9 @@ export function reviseByRules({ draft, feedback, requester, recipient }: ReviseI
       const first = parts[0].replace(new RegExp(`\\s*(around|about|with|for)\\s+(the\\s+)?${what.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "i"), "")
       return finish([first, ...parts.slice(1, -1).filter((s) => !s.toLowerCase().includes(what)), question].join(" "))
     }
-    if (kept.length === parts.length - 1) return null // nothing matched
-    return finish([...kept, question].join(" "))
+    const inQuestion = question.toLowerCase().includes(what)
+    if (kept.length === parts.length - 1 && !inQuestion) return null // nothing matched
+    return finish([...kept, inQuestion ? CLOSING : question].join(" "))
   }
 
   // Add something: "mention I run the Brand Deals Workshop", "add that I'm free Saturday", "tell her …".

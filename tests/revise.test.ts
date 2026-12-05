@@ -47,3 +47,22 @@ describe("revising an ask from feedback", () => {
     assert.match((await reviseDraft({ draft, feedback: "make it shorter", requester: "Alex", recipient: "Priya" }, broken)) ?? "", /^Hey Priya, .* Up for it\? YES or NO\.$/)
   })
 })
+
+describe("Qodo fixes on #14 (revise)", () => {
+  it("every revision is at most 480 characters, including the added question", () => {
+    for (const long of ["word ".repeat(200), '"' + "x".repeat(900) + '"']) {
+      const out = reviseByRules({ draft, feedback: long.startsWith('"') ? long : `say: ${long}`, requester: "Alex", recipient: "Priya" })
+      assert.ok(out && out.length <= 480, `${out?.length}`)
+      assert.match(out ?? "", /\?( YES or NO\.)?$/)
+    }
+  })
+  it("a bare YES or NO. without a question gets a real question", () => {
+    assert.equal(finish("Priya, intro me to Jess. YES or NO."), "Priya, intro me to Jess. Up for it? YES or NO.")
+    assert.equal(finish("Priya, intro me to Jess? YES or NO."), "Priya, intro me to Jess? YES or NO.")
+  })
+  it("removing a topic that only appears in the closing question replaces the question", () => {
+    const target = "Hi Jess, Priya wants to introduce you to Alex about a collab. Want me to put you in a group chat? YES or NO."
+    assert.equal(reviseByRules({ draft: target, feedback: "don't mention the group chat", requester: "Alex", recipient: "Jess" }),
+      "Hi Jess, Priya wants to introduce you to Alex about a collab. Up for it? YES or NO.")
+  })
+})
