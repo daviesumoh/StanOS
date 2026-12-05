@@ -20,7 +20,7 @@ function fakeX(events: () => unknown[]) {
     const json = (d: unknown) => new Response(JSON.stringify(d), { status: 200, headers: { "content-type": "application/json" } })
     if (url.endsWith("/oauth2/token")) return json({ access_token: "at-1", refresh_token: "rt-1", expires_in: 7200 })
     if (url.endsWith("/users/me")) return json({ data: { id: "999", username: "StanOS" } })
-    if (url.includes("/dm_events")) return json({ data: events() })
+    if (url.includes("/dm_events")) { const max = Number(new URL(url).searchParams.get("max_results")); return json({ data: events().slice(0, max) }) }
     if (url.match(/\/users\/\d+$/)) return json({ data: { name: "Priya Shah", username: "priyashah" } })
     if (url.includes("/dm_conversations")) return json({ data: { dm_conversation_id: "c-1", dm_event_id: `e-${++n}` } })
     return new Response("nope", { status: 404 })
@@ -72,7 +72,10 @@ describe("StanOS on X", () => {
       const user = store.findUserByPhone("x:555")!
       assert.equal(user.name, "Priya")
       assert.ok(store.listHandles(user.person_id).some((h) => h.platform === "x" && h.handle === "priyashah"))
+      const reads = calls.filter((c) => c.url.includes("/dm_events")).length
       assert.equal(await pollOnce(store, f), 0) // nothing new
+      const quiet = calls.filter((c) => c.url.includes("/dm_events")).slice(reads)
+      assert.deepEqual(quiet.map((c) => new URL(c.url).searchParams.get("max_results")), ["1"]) // a quiet check reads one event
     } finally {
       globalThis.fetch = realFetch
     }

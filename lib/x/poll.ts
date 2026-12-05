@@ -10,20 +10,28 @@ import { xAccount, xApi, xConnected, xUser } from "./client"
 
 type DmEvent = { id: string; event_type: string; text?: string; sender_id?: string; dm_conversation_id?: string; created_at?: string }
 
-/** One pass. Returns how many messages were handled. */
+const FIELDS = "dm_event.fields=id,text,sender_id,dm_conversation_id,created_at,event_type"
+
+/**
+ * One pass. X bills $0.01 per DM event *returned*, so a quiet check asks for just the newest
+ * event, and only reads more (up to 10) when it's new. Returns how many messages were handled.
+ */
 export async function pollOnce(store: Store, f: typeof fetch = fetch): Promise<number> {
   if (!xConnected()) return 0
   const me = xAccount()!
-  const r = await xApi<{ data?: DmEvent[] }>(`/dm_events?event_types=MessageCreate&max_results=50&dm_event.fields=id,text,sender_id,dm_conversation_id,created_at,event_type`, {}, f)
-  const events = (r.data ?? []).filter((e) => e.event_type === "MessageCreate" && e.sender_id && e.sender_id !== me.id && e.text)
   const last = cacheGet<string>("x-poll", "last") ?? null
+  const head = await xApi<{ data?: DmEvent[] }>(`/dm_events?event_types=MessageCreate&max_results=1&${FIELDS}`, {}, f)
+  const newest = head.data?.[0]
   // First run: start from now, don't answer the inbox's history.
-  if (!last) { cacheSet("x-poll", "last", events[0]?.id ?? "0", null); return 0 }
+  if (!last) { cacheSet("x-poll", "last", newest?.id ?? "0", null); return 0 }
+  if (!newest || BigInt(newest.id) <= BigInt(last)) return 0
+  const batch = await xApi<{ data?: DmEvent[] }>(`/dm_events?event_types=MessageCreate&max_results=10&${FIELDS}`, {}, f)
+  const events = (batch.data ?? []).filter((e) => e.event_type === "MessageCreate" && e.sender_id && e.sender_id !== me.id && e.text)
   const fresh = events.filter((e) => BigInt(e.id) > BigInt(last)).sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1))
+  cacheSet("x-poll", "last", newest.id, null) // StanOS's own newest message counts as seen too
   let n = 0
   for (const e of fresh) {
     const convo = e.dm_conversation_id ?? ""
-    cacheSet("x-poll", "last", e.id, null)
     if (!/^\d+-\d+$/.test(convo)) continue // 1:1 conversations are "<id>-<id>"; groups aren't
     const from = `x:${e.sender_id}`
     const known = store.findUserByPhone(from)
@@ -45,10 +53,19 @@ export async function pollOnce(store: Store, f: typeof fetch = fetch): Promise<n
   return n
 }
 
-const g = globalThis as unknown as { __stanosXPoll?: ReturnType<typeof setInterval> }
+// Quiet: check every X_POLL_MS (60 s). For 5 minutes after a DM arrives, every X_ACTIVE_POLL_MS
+// (10 s), so a live conversation stays quick without paying for fast checks all day.
+const g = globalThis as unknown as { __stanosXPoll?: ReturnType<typeof setTimeout> | true }
 export function startXPolling(store: Store): void {
   if (g.__stanosXPoll) return
-  const every = Number(process.env.X_POLL_MS ?? 20_000)
-  g.__stanosXPoll = setInterval(() => { void pollOnce(store).catch((e) => console.warn(`[x] poll failed: ${(e as Error).message}`)) }, every)
-  g.__stanosXPoll.unref?.()
+  g.__stanosXPoll = true
+  let activeUntil = 0
+  const tick = async () => {
+    try { if (await pollOnce(store)) activeUntil = Date.now() + 5 * 60_000 } catch (e) { console.warn(`[x] poll failed: ${(e as Error).message}`) }
+    const every = Date.now() < activeUntil ? Number(process.env.X_ACTIVE_POLL_MS ?? 10_000) : Number(process.env.X_POLL_MS ?? 60_000)
+    const t = setTimeout(tick, every)
+    t.unref?.()
+    g.__stanosXPoll = t
+  }
+  void tick()
 }
