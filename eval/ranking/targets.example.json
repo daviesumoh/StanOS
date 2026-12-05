@@ -1,0 +1,15 @@
+{
+  "targets": [
+    {
+      "id": "ig:glambyjess",
+      "name": "Jess Moreau",
+      "following_count": 640,
+      "follows": ["priya.makes", "sam.okafor"],
+      "followed_by": ["priya.makes", "omar.h", "mia.chen"],
+      "introduced_by": []
+    }
+  ],
+  "contacts": ["priya.makes", "omar.h"],
+  "stanos_users": ["sam.okafor"],
+  "friend_following": { "priya.makes": 410, "sam.okafor": 1200, "omar.h": 5200, "mia.chen": 380 }
+}

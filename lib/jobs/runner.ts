@@ -1,0 +1,66 @@
+import type { Messenger } from "@/lib/intros/flow"
+import { askDraft, expireDue, retryQueuedRelays, sendAsk } from "@/lib/intros/flow"
+import { targetAskText } from "@/lib/intros/wording"
+import { fixturePerson } from "@/lib/directory"
+import type { Store } from "@/lib/db/memory"
+
+let running: Promise<void> | null = null
+
+export function runDue(store: Store, messenger: Messenger, now = new Date()): Promise<void> {
+  if (running) return running
+  running = runDueOnce(store, messenger, now).finally(() => {
+    running = null
+  })
+  return running
+}
+
+async function runDueOnce(store: Store, messenger: Messenger, now: Date): Promise<void> {
+  await expireDue(store, now, messenger)
+  await retryQueuedRelays(store, messenger)
+  for (const intro of store.listIntros()) {
+    const user = store.findUserById(intro.user_id)
+    if (!user) continue
+    const to = intro.status === "waiting_target" ? "target" : intro.status === "approved" && intro.user_yes_at ? (intro.friend_id ? "friend" : "target") : null
+    if (!to) continue
+    const result = await sendAsk({
+      store,
+      intro,
+      to,
+      draft: intro.draft ?? (to === "friend" ? askDraft(store, intro, user.name ?? "Someone") : targetAskText(store, intro, user.name ?? "Someone")),
+      messenger,
+      now,
+    })
+    // The requester hears about their own leg: the friend ask, or a direct ask to the target.
+    if (!result.waiting && (to === "friend" || !intro.friend_id)) await messenger.send(user.phone, result.text)
+    // A delayed ask to the target is the friend's business: tell the friend, not the requester.
+    if (!result.waiting && to === "target" && intro.friend_id) {
+      const friend = fixturePerson(intro.friend_id)
+      if (friend?.phone) await messenger.send(friend.phone, result.text)
+    }
+  }
+  for (const job of store.listDueJobs(now.toISOString())) {
+    const user = store.findUserById(job.user_id)
+    if (!user) {
+      store.completeJob(job.id, now.toISOString())
+      continue
+    }
+    const payload = job.payload as { instagram?: string; x?: string; summary?: string; body?: string }
+    const text = job.kind === "scrape"
+      ? `Network scrape finished for @${payload.instagram} and @${payload.x}. Connections show up once Davies's scraper lands.`
+      : job.kind === "slow_tool"
+        ? (payload.summary ?? "Done.")
+        : (payload.body ?? "Reminder.")
+    await messenger.send(user.phone, text)
+    store.completeJob(job.id, now.toISOString())
+  }
+}
+
+export function ensureJobLoop(store: Store, messenger: Messenger): void {
+  const globalLoop = globalThis as unknown as { __stanosJobLoop?: boolean }
+  if (globalLoop.__stanosJobLoop) return
+  globalLoop.__stanosJobLoop = true
+  const timer = setInterval(() => {
+    void runDue(store, messenger).catch(() => undefined)
+  }, 60_000)
+  timer.unref()
+}

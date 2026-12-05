@@ -1,0 +1,144 @@
+import { runAgent } from "@/lib/agent/run"
+import { parseRules, type Goal } from "@/lib/ranking/parse-request.ts"
+import { isNewAsk, mergeGoal } from "@/lib/agent/goal"
+import { parseHandles, shortReply } from "@/lib/approval"
+import { fixtureUserByPhone } from "@/lib/directory"
+import type { Store, UserRow } from "@/lib/db/memory"
+import { runDue } from "@/lib/jobs/runner"
+import { routeRelay, routeReview, routeShortReply } from "@/lib/gateway/route-reply"
+import { openAskFor } from "@/lib/intros/flow"
+import { pendingRelays, relayReminder } from "@/lib/gateway/route-reply"
+import type { InboundMessage } from "@/lib/linq/parse"
+import { createLinqGroup, sendLinqMessage, type SentMessage } from "@/lib/linq/send"
+
+export type HandleResult =
+  | { status: "duplicate" }
+  | { status: "ignored" }
+  | { status: "replied"; userId: string; createdUser: boolean; reply: string }
+
+export async function handleInbound(input: {
+  store: Store
+  deliveryId: string
+  message: InboundMessage
+  send?: (to: string, text: string) => Promise<SentMessage>
+  group?: (phones: string[], text: string) => Promise<SentMessage>
+  now?: Date
+}): Promise<HandleResult> {
+  const store = input.store
+  const message = input.message
+  const now = input.now ?? new Date()
+  const send = input.send ?? sendLinqMessage
+  const messenger = { send, group: input.group ?? createLinqGroup }
+  if (message.isGroup) return { status: "ignored" }
+  if (!store.claimEvent(input.deliveryId)) return { status: "duplicate" }
+  if (store.findMessageByLinqId(message.messageId)) return { status: "duplicate" }
+
+  const known = fixtureUserByPhone(message.from)
+  const existing = store.findUserByPhone(message.from) ?? (known ? store.adoptUser({ phone: known.phone ?? message.from, personId: known.personId, name: known.name, userId: known.userId ?? undefined }) : null)
+  const created = existing ?? store.createUser({ phone: message.from }).user
+  const chat =
+    store.findChatByLinqId(message.chatId) ??
+    store.createChat({ linqChatId: message.chatId, kind: "dm", userId: created.id })
+
+  store.insertMessage({
+    chatId: chat.id,
+    senderId: created.person_id,
+    direction: "in",
+    body: message.text,
+    linqMessageId: message.messageId,
+  })
+
+  let acknowledged = false
+  try {
+    const reply = await decideReply({ store, user: created, chatId: chat.id, text: message.text, messenger, now })
+    const sent = await send(message.from, reply.text)
+    acknowledged = true
+    store.insertMessage({
+      chatId: chat.id,
+      senderId: null,
+      direction: "out",
+      body: reply.text,
+      linqMessageId: sent.messageId,
+      introId: reply.introId,
+    })
+    try {
+      await runDue(store, messenger, now)
+    } catch {
+      // The reply is already delivered. A job failure must not make Linq redeliver this text.
+    }
+    return { status: "replied", userId: created.id, createdUser: !existing, reply: reply.text }
+  } catch (error) {
+    if (!acknowledged) {
+      store.deleteMessageByLinqId(message.messageId)
+      store.releaseEvent(input.deliveryId)
+    }
+    throw error
+  }
+}
+
+async function decideReply(input: {
+  store: Store
+  user: UserRow
+  chatId: string
+  text: string
+  messenger: { send: (to: string, text: string) => Promise<SentMessage>; group: (phones: string[], text: string) => Promise<SentMessage> }
+  now: Date
+}): Promise<{ text: string; introId: string | null }> {
+  // Explicit TELL / DON'T TELL first: they're never draft feedback or a yes to something else.
+  const relayed = await routeRelay({ store: input.store, user: input.user, text: input.text, messenger: input.messenger })
+  if (relayed) return { text: relayed.reply, introId: relayed.introId }
+
+  const reviewed = await routeReview({ store: input.store, user: input.user, text: input.text, messenger: input.messenger, now: input.now })
+  if (reviewed) return { text: reviewed.reply, introId: reviewed.introId }
+
+  const answer = shortReply(input.text)
+  if (answer) {
+    const routed = await routeShortReply({
+      store: input.store,
+      user: input.user,
+      text: input.text,
+      answer,
+      messenger: input.messenger,
+      now: input.now,
+    })
+    if (routed) return { text: routed.reply, introId: routed.introId }
+  }
+
+  const handles = input.store.listHandles(input.user.person_id)
+  const ready = handles.some((handle) => handle.platform === "instagram") && handles.some((handle) => handle.platform === "x")
+  if (!ready) {
+    // Someone answering an ask, or deciding on a relay, is never sent into sign-up.
+    if (openAskFor(input.store, input.user.person_id)) return { text: "Just reply YES or NO.", introId: null }
+    const relay = pendingRelays(input.store, input.user.person_id)[0]
+    if (relay && !parseHandles(input.text)) return { text: relayReminder(input.store, relay), introId: null }
+    const parsed = parseHandles(input.text)
+    if (!parsed) {
+      return { text: "Text me your Instagram and X handles, like @name and @name.", introId: null }
+    }
+    input.store.setHandles(input.user.person_id, [
+      { platform: "instagram", handle: parsed.instagram },
+      { platform: "x", handle: parsed.x },
+    ])
+    input.store.enqueueJob({
+      kind: "scrape",
+      userId: input.user.id,
+      runAt: input.now.toISOString(),
+      payload: parsed,
+    })
+    return { text: "On it.", introId: null }
+  }
+
+  if (input.text.trim()) {
+    // A new ask closes the open request; a follow-up ("make it 50k+") refines it.
+    const parsed = parseRules(input.text)
+    const open = input.store.listOpenRequests(input.user.id)[0]
+    if (open && !isNewAsk(parsed)) {
+      input.store.updateRequest(open.id, { text: `${open.text}\n${input.text}`, goal: mergeGoal(open.goal as Partial<Goal> | null, parsed) })
+    } else {
+      if (open) input.store.updateRequest(open.id, { status: "done" })
+      input.store.insertRequest({ userId: input.user.id, text: input.text, goal: parsed })
+    }
+  }
+  const turned = await runAgent({ store: input.store, userId: input.user.id, chatId: input.chatId, now: input.now })
+  return { text: turned.reply, introId: turned.introId }
+}

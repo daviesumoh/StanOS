@@ -1,0 +1,274 @@
+import { createHash, randomUUID } from "node:crypto"
+import { fixturePerson } from "@/lib/directory"
+import { friendAskText, proposalText } from "@/lib/intros/wording"
+import type { IntroRow, Store } from "@/lib/db/memory"
+import type { PathIntro } from "@/lib/tools/types"
+import type { SentMessage } from "@/lib/linq/send"
+
+export type Messenger = {
+  send(to: string, text: string): Promise<SentMessage>
+  group(phones: string[], text: string): Promise<SentMessage>
+}
+
+const OPEN_ASK = new Set(["asking_friend", "asking_target"])
+const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000
+
+export function blankIntro(input: {
+  id: string
+  userId: string
+  requestId: string | null
+  path: PathIntro
+}): IntroRow {
+  return {
+    id: input.id,
+    user_id: input.userId,
+    request_id: input.requestId,
+    friend_id: input.path.friend_id,
+    target_id: input.path.target_id,
+    score: input.path.score,
+    reason: input.path.reason,
+    status: "proposed",
+    channel: null,
+    user_yes_at: null,
+    friend_asked_at: null,
+    friend_answer: null,
+    target_asked_at: null,
+    target_answer: null,
+    chat_id: null,
+    draft: null,
+    relay: null,
+  }
+}
+
+function proposalId(userId: string, requestId: string | null, friendId: string | null, targetId: string): string {
+  const hex = createHash("sha256").update(`${userId}:${requestId ?? "none"}:${friendId}:${targetId}`).digest("hex").slice(0, 12)
+  return `00000000-0000-4000-a100-${hex}`
+}
+
+export function saveProposed(store: Store, userId: string, requestId: string | null, paths: PathIntro[]): IntroRow | null {
+  let top: IntroRow | null = null
+  for (const path of paths) {
+    let id = proposalId(userId, requestId, path.friend_id, path.target_id)
+    const existing = store.findIntro(id)
+    if (existing && !(existing.user_id === userId && existing.status === "proposed")) id = randomUUID()
+    const row = store.insertIntro(blankIntro({ id, userId, requestId, path }))
+    if (!top || (row.score ?? 0) > (top.score ?? 0)) top = row
+  }
+  return top
+}
+
+export async function tellUser(store: Store, userId: string, text: string, introId: string | null, messenger: Messenger): Promise<void> {
+  const user = store.findUserById(userId)
+  if (!user) return
+  const sent = await messenger.send(user.phone, text)
+  const chat = store.findDmByUser(userId)
+  if (!chat) return
+  store.insertMessage({
+    chatId: chat.id,
+    senderId: null,
+    direction: "out",
+    body: text,
+    linqMessageId: sent.messageId,
+    introId,
+  })
+}
+
+function person(personId: string | null) {
+  if (!personId) return null
+  return fixturePerson(personId)
+}
+
+function hasOpenAsk(store: Store, personId: string, exceptId: string): boolean {
+  return store.listIntros().some((intro) => intro.id !== exceptId && OPEN_ASK.has(intro.status) && (intro.friend_id === personId || intro.target_id === personId))
+}
+
+function userHasX(store: Store, userId: string): boolean {
+  return store.listAccounts(userId).some((account) => account.provider === "x")
+}
+
+export async function sendAsk(input: {
+  store: Store
+  intro: IntroRow
+  to: "friend" | "target"
+  draft: string
+  messenger: Messenger
+  now: Date
+}): Promise<{ waiting: boolean; channel: "imessage" | "x_dm" | "manual"; text: string }> {
+  const intro = input.intro
+  if (!intro.user_yes_at) throw new Error("send_ask requires the user's YES")
+  if (input.to === "target" && intro.friend_id && intro.friend_answer !== "yes") {
+    throw new Error("send_ask to the target requires the friend's YES")
+  }
+  const whoId = input.to === "friend" ? intro.friend_id : intro.target_id
+  const who = person(whoId)
+  const name = who?.name ?? "them"
+  if (whoId && hasOpenAsk(input.store, whoId, intro.id)) {
+    return { waiting: true, channel: "manual", text: `${name} already has an open ask. I'll send this when it clears.` }
+  }
+  const stamp = input.now.toISOString()
+  if (who?.isUser && who.phone) {
+    const previous = {
+      status: intro.status,
+      channel: intro.channel,
+      friend_asked_at: intro.friend_asked_at,
+      target_asked_at: intro.target_asked_at,
+      draft: intro.draft,
+    }
+    const claimed = input.to === "friend"
+      ? { status: "asking_friend" as const, channel: "imessage" as const, friend_asked_at: stamp, draft: input.draft }
+      : { status: "asking_target" as const, channel: "imessage" as const, target_asked_at: stamp, draft: input.draft }
+    input.store.updateIntro(intro.id, claimed)
+    try {
+      await input.messenger.send(who.phone, input.draft)
+    } catch (error) {
+      input.store.updateIntro(intro.id, previous)
+      throw error
+    }
+    return { waiting: false, channel: "imessage", text: `Asking ${name}.` }
+  }
+  const channel = userHasX(input.store, intro.user_id) ? "x_dm" : "manual"
+  input.store.updateIntro(intro.id, input.to === "friend"
+    ? { status: "asking_friend", channel, friend_asked_at: stamp, draft: input.draft }
+    : { status: "asking_target", channel, target_asked_at: stamp, draft: input.draft })
+  const via = channel === "x_dm" ? "Send this X DM" : "Send this"
+  return { waiting: false, channel, text: `${via} to ${name}:\n${input.draft}` }
+}
+
+export function askDraft(store: Store, intro: IntroRow, requesterName: string): string {
+  return friendAskText(store, intro, requesterName)
+}
+
+export async function openIntro(input: {
+  store: Store
+  intro: IntroRow
+  messenger: Messenger
+}): Promise<string> {
+  const intro = input.intro
+  const requester = input.store.findUserById(intro.user_id)
+  const friend = person(intro.friend_id)
+  const target = person(intro.target_id)
+  const everyone = Boolean(requester?.phone && (!intro.friend_id || friend?.isUser) && target?.isUser && target.phone && (intro.friend_id ? friend?.phone : true))
+  const names = [requester?.name, friend?.name, target?.name].filter(Boolean).join(", ")
+  // No reason line here: it carries the requester's private signals ("you DMed Priya").
+  const blurb = `${requester?.name ?? "A friend"}, meet ${target?.name ?? "them"}. ${friend?.name ? `${friend.name} made the intro.` : "StanOS made the intro."}`
+  if (everyone && requester?.phone && target?.phone) {
+    const phones = [requester.phone, friend?.phone, target.phone].filter((phone): phone is string => Boolean(phone))
+    const sent = await input.messenger.group([...new Set(phones)], blurb)
+    const chat = input.store.createChat({ linqChatId: sent.chatId, kind: "group", userId: null })
+    input.store.updateIntro(intro.id, { status: "connected", chat_id: chat.id, channel: "imessage" })
+    return `You're in a group with ${names}.`
+  }
+  const forwardTo = friend?.phone ?? requester?.phone
+  if (forwardTo) await input.messenger.send(forwardTo, `Forward this: ${blurb}`)
+  input.store.updateIntro(intro.id, { status: "connected", channel: "manual" })
+  return `I can't group-text everyone. ${friend?.name ?? "They"} got a note to forward.`
+}
+
+export function offerNext(store: Store, requestId: string | null, userId: string): { text: string; introId: string } | null {
+  const next = store
+    .listIntros()
+    .filter((intro) => intro.user_id === userId && intro.request_id === requestId && intro.status === "proposed")
+    .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))[0]
+  if (!next) return null
+  return { text: proposalText(store, next), introId: next.id }
+}
+
+/**
+ * One hop at a time: the requester (A) asked the friend (B); B asked the target (C). A hears
+ * nothing about C's side (being asked, busy, declining, going quiet) unless B chooses to tell
+ * them. When C declines or goes quiet, B is told and gets the choice; A is told nothing yet.
+ */
+export type RelayReason = "declined" | "expired" | "never_sent"
+
+const inFlight = new Set<string>()
+
+/** Run fn once per key at a time in this process; a concurrent second call is skipped. */
+async function once<T>(key: string, fn: () => Promise<T>, skipped: T): Promise<T> {
+  if (inFlight.has(key)) return skipped
+  inFlight.add(key)
+  try { return await fn() } finally { inFlight.delete(key) }
+}
+
+export async function relayToFriend(store: Store, intro: IntroRow, why: RelayReason, messenger: Messenger): Promise<boolean> {
+  return once(`relay:${intro.id}`, () => relayToFriendNow(store, intro, why, messenger), false)
+}
+
+async function relayToFriendNow(store: Store, intro: IntroRow, why: RelayReason, messenger: Messenger): Promise<boolean> {
+  const friend = person(intro.friend_id)
+  const target = person(intro.target_id)
+  const requester = store.findUserById(intro.user_id)
+  if (!friend?.phone || !requester) return false
+  const t = target?.name ?? "They"
+  const a = requester.name ?? "your friend"
+  const what =
+    why === "declined" ? `${t} passed on the intro to ${a}.`
+    : why === "never_sent" ? `${t} had another ask open the whole time, so I never sent the intro to ${a} and I've closed it.`
+    : `${t} hasn't answered about the intro to ${a}, so I've closed it.`
+  // Queued until delivered: if the send fails, the job runner retries it.
+  store.updateIntro(intro.id, { relay: "queued", relay_reason: why })
+  await messenger.send(friend.phone, `${what} I haven't told ${a} anything about ${t}. Reply TELL to let ${a} know it won't happen, or ignore this and I won't say anything.`)
+  store.updateIntro(intro.id, { relay: "pending" })
+  return true
+}
+
+/** B's "TELL" after C declined or went quiet: A hears it won't happen, and nothing else. */
+export async function tellRequester(store: Store, intro: IntroRow, messenger: Messenger): Promise<string> {
+  return once(`tell:${intro.id}`, async () => {
+    // Re-read: a second TELL may have finished while this one waited.
+    if (store.findIntro(intro.id)?.relay === "told") return "Already done. I told them it won't happen."
+    return tellRequesterNow(store, intro, messenger)
+  }, "On it.")
+}
+
+async function tellRequesterNow(store: Store, intro: IntroRow, messenger: Messenger): Promise<string> {
+  const friend = person(intro.friend_id)
+  const target = person(intro.target_id)
+  const requester = store.findUserById(intro.user_id)
+  const handle = target?.handles[0]?.handle ? `@${target.handles[0].handle}` : (target?.name ?? "them")
+  const next = offerNext(store, intro.request_id, intro.user_id)
+  const text = `${friend?.name ?? "Your friend"} says the intro to ${handle} won't happen this time.${next ? ` ${next.text}` : ""}`
+  await tellUser(store, intro.user_id, text, next?.introId ?? null, messenger)
+  // Only after delivery: if the send failed, the friend's TELL still works on retry.
+  store.updateIntro(intro.id, { relay: "told" })
+  return `Done. I told ${requester?.name ?? "them"} it won't happen, and nothing else.`
+}
+
+export async function expireDue(store: Store, now: Date, messenger: Messenger): Promise<number> {
+  let count = 0
+  for (const intro of store.listIntros()) {
+    const askedAt =
+      intro.status === "asking_target" ? intro.target_asked_at
+      : intro.status === "waiting_target" ? (intro.waiting_since ?? intro.friend_asked_at)
+      : intro.status === "asking_friend" ? intro.friend_asked_at
+      : null
+    const unanswered = intro.status === "asking_friend" ? intro.friend_answer == null : intro.status === "asking_target" || intro.status === "waiting_target" ? intro.target_answer == null : false
+    if (!askedAt || !unanswered) continue
+    if (now.getTime() - Date.parse(askedAt) < THREE_DAYS_MS) continue
+    const targetLeg = intro.status === "asking_target" || intro.status === "waiting_target"
+    const neverSent = intro.status === "waiting_target"
+    store.updateIntro(intro.id, { status: "expired" })
+    count += 1
+    // The target's side is the friend's to share, not ours.
+    if (targetLeg && intro.friend_id) {
+      await relayToFriend(store, intro, neverSent ? "never_sent" : "expired", messenger)
+      continue
+    }
+    const next = offerNext(store, intro.request_id, intro.user_id)
+    if (next) await tellUser(store, intro.user_id, next.text, next.introId, messenger)
+  }
+  return count
+}
+
+/** Friend prompts that failed to deliver, retried by the job runner. */
+export async function retryQueuedRelays(store: Store, messenger: Messenger): Promise<void> {
+  for (const intro of store.listIntros()) {
+    if (intro.relay === "queued") await relayToFriend(store, intro, intro.relay_reason ?? "declined", messenger)
+  }
+}
+
+export function openAskFor(store: Store, personId: string): IntroRow | null {
+  return store.listIntros().find((intro) =>
+    (intro.status === "asking_friend" && intro.friend_id === personId && intro.friend_answer == null)
+    || (intro.status === "asking_target" && intro.target_id === personId && intro.target_answer == null),
+  ) ?? null
+}
