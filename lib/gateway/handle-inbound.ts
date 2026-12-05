@@ -1,4 +1,5 @@
 import { runAgent } from "@/lib/agent/run"
+import { parseRules } from "@/lib/ranking/parse-request.ts"
 import { parseHandles, shortReply } from "@/lib/approval"
 import { fixtureUserByPhone } from "@/lib/directory"
 import type { Store, UserRow } from "@/lib/db/memory"
@@ -114,8 +115,8 @@ async function decideReply(input: {
   }
 
   if (input.text.trim() && input.store.listOpenRequests(input.user.id).length === 0) {
-    input.store.insertRequest({ userId: input.user.id, text: input.text })
+    input.store.insertRequest({ userId: input.user.id, text: input.text, goal: parseRules(input.text) })
   }
-  const turned = await runAgent({ store: input.store, userId: input.user.id, chatId: input.chatId })
+  const turned = await runAgent({ store: input.store, userId: input.user.id, chatId: input.chatId, now: input.now })
   return { text: turned.reply, introId: turned.introId }
 }

@@ -16,6 +16,8 @@ export type Person = {
 
 export type ToolContext = {
   userId: string
+  /** Clock for time-dependent tools (DM recency, cooldowns). Defaults to now. */
+  now?: Date
 }
 
 export type SearchPeopleInput = {

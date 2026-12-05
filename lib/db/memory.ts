@@ -137,7 +137,8 @@ export type Store = {
   deleteMessageByLinqId(linqMessageId: string): void
   listMessages(chatId: string, limit: number): MessageRow[]
   listOpenRequests(userId: string): RequestRow[]
-  insertRequest(input: { userId: string; text: string }): RequestRow
+  findRequest(id: string): RequestRow | null
+  insertRequest(input: { userId: string; text: string; goal?: unknown }): RequestRow
   listOpenIntros(userId: string): IntroRow[]
   insertIntro(row: IntroRow): IntroRow
   updateIntro(id: string, patch: Partial<IntroRow>): IntroRow
@@ -287,15 +288,18 @@ export function createMemoryStore(saved?: {
     listMessages(chatId, limit) {
       return messages.filter((message) => message.chat_id === chatId).slice(-limit)
     },
+    findRequest(id) {
+      return requests.find((request) => request.id === id) ?? null
+    },
     listOpenRequests(userId) {
       return requests.filter((request) => request.user_id === userId && request.status === "open")
     },
-    insertRequest({ userId, text }) {
+    insertRequest({ userId, text, goal }) {
       const request: RequestRow = {
         id: randomUUID(),
         user_id: userId,
         text,
-        goal: null,
+        goal: goal ?? null,
         status: "open",
         created_at: new Date().toISOString(),
       }

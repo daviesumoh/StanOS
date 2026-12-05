@@ -65,7 +65,7 @@ describe("intro lifecycle", () => {
       { platform: "x", handle: "alexplans_x" },
     ])
     const ask = await text(h, "+14165550100", "Collab with a Toronto makeup creator, 20K to 100K", "m3")
-    assert.match(replyOf(ask), /Ask Priya\?/)
+    assert.match(replyOf(ask), /Ask Priya to introduce you to @glambyjess\? YES or NO\./)
     const yes = await text(h, "+14165550100", "YES", "m4")
     assert.match(replyOf(yes), /Asking Priya/)
     assert.ok(h.sent.some((line) => line.startsWith(PRIYA)))
