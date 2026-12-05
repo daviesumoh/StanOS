@@ -80,7 +80,8 @@ export function mergeNetworks(parts: Partial[], now = new Date()): Network {
     const k = `${a}>${b}`
     if (!follows.has(k)) follows.set(k, { follower_id: a, followed_id: b, platform, seen_at: at })
   }
-  const fileOf = new Map<string, number>() // connection key → the file it came from
+  // Per connection, one combined row per file; files are folded together at the end.
+  const perFile = new Map<string, Map<number, Record<string, unknown>>>()
   for (const [fileIndex, p] of parts.entries()) {
     for (const row of p.people ?? []) {
       const id = root(row.id)
@@ -102,16 +103,21 @@ export function mergeNetworks(parts: Partial[], now = new Date()): Network {
     for (const c of p.connections ?? []) {
       const person = root(c.person_id)
       const k = `${c.user_id}>${person}`
-      const prev = connections.get(k) as Record<string, unknown> | undefined
       // Two of a user's rows can turn out to be one person (an Instagram handle and a phone
       // contact, linked by a friend's file): combine them rather than keep only the first.
-      connections.set(k, (prev ? combine(prev, c, fileOf.get(k) === fileIndex) : { ...c, person_id: person }) as unknown as NetConnection)
-      if (!prev) fileOf.set(k, fileIndex)
+      const files = perFile.get(k) ?? perFile.set(k, new Map()).get(k)!
+      const prev = files.get(fileIndex)
+      files.set(fileIndex, prev ? combine(prev, c, true) : { ...c, person_id: person })
       // The user's own follows, from their export, are public facts others can route through.
       const me = userPerson.get(c.user_id)
       if (me && c.i_follow) follow(me, person)
       if (me && c.follows_me) follow(person, me)
     }
+  }
+  // Same user in several files = snapshots: the larger count wins, whatever the file order.
+  for (const [k, files] of perFile) {
+    const rows = [...files.values()]
+    connections.set(k, rows.slice(1).reduce((acc, r) => combine(acc, r, false), rows[0]) as unknown as NetConnection)
   }
   for (const u of users.values()) {
     if (!people.has(u.person_id)) people.set(u.person_id, { id: u.person_id, name: u.name ?? null, bio: null, city: null, followers: null, org: null, role: null, refreshed_at: at } as unknown as NetPerson)

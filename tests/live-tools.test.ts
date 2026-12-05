@@ -143,6 +143,22 @@ describe("merging several people's exports", () => {
     assert.equal(net.connections.filter((c) => c.user_id === "u-luke")[0].dm_count, 12)
   })
 
+  it("sums rows within a snapshot before comparing snapshots, in any file order", () => {
+    const older = { ...luke, connections: [{ ...luke.connections[0], dm_count: 1 }] }
+    const newer = {
+      ...luke,
+      people: [...luke.people, { id: "p-rohan-phone", name: "Rohan" }],
+      connections: [
+        { ...luke.connections[0], dm_count: 10, phone: null },
+        { ...luke.connections[0], person_id: "p-rohan-phone", dm_count: 20, phone: "+14165550002" },
+      ],
+    }
+    for (const order of [[older, newer, rohan], [newer, older, rohan]]) {
+      const net = mergeNetworks(order)
+      assert.equal(net.connections.filter((c) => c.user_id === "u-luke")[0].dm_count, 30)
+    }
+  })
+
   it("unifies by phone when there's no shared handle", () => {
     const noHandle = { ...rohan, handles: [{ platform: "instagram", handle: "tara.makes", person_id: "p-tara" }] }
     const net = mergeNetworks([luke, noHandle])
