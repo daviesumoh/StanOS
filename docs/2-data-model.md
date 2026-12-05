@@ -108,7 +108,7 @@ Primary key `(person_id, platform)`.
 | Column | Type | Notes |
 | --- | --- | --- |
 | user_id | uuid fk → users | |
-| provider | text | `x`, `gmail`, `stan`, `kernel:luma`, `kernel:linkedin`, `kernel:instagram`, `google_calendar`, `luma_host`, `eventbrite`, `apify`, `browser:luma`, `browser:linkedin`, `browser:instagram` |
+| provider | text | `x`, `gmail`, `stan`, `kernel:luma`, `kernel:linkedin`, `kernel:instagram`, `google_calendar`, `luma_host`, `eventbrite`, `browser:luma` |
 | external_id | text | Composio connection id, Stan account id, or Kernel profile id |
 | status | text | `active`, `revoked` |
 | connected_at | timestamptz | |

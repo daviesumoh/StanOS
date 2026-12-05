@@ -45,5 +45,5 @@ alter table following_scrapes add constraint following_scrapes_platform_check ch
 alter table accounts drop constraint accounts_provider_check;
 alter table accounts add constraint accounts_provider_check check (provider in (
   'x', 'gmail', 'stan', 'kernel:luma', 'kernel:linkedin', 'kernel:instagram',
-  'google_calendar', 'luma_host', 'eventbrite', 'apify', 'browser:luma', 'browser:linkedin', 'browser:instagram'
+  'google_calendar', 'luma_host', 'eventbrite', 'browser:luma'
 ));
