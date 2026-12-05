@@ -1,9 +1,5 @@
-// Runs once when the server starts: resume answering @StanOS's X DMs if it's connected.
+// Runs once when the server starts. Next compiles this for the edge runtime too (middleware.ts),
+// so Node-only code is imported behind a literal NEXT_RUNTIME check, which the edge build drops.
 export async function register() {
-  if (process.env.NEXT_RUNTIME !== "nodejs") return
-  const { xConnected } = await import("@/lib/x/client")
-  if (!xConnected()) return
-  const { getStore } = await import("@/lib/db/memory")
-  const { startXPolling } = await import("@/lib/x/poll")
-  startXPolling(getStore())
+  if (process.env.NEXT_RUNTIME === "nodejs") await import("./instrumentation-node")
 }
