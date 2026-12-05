@@ -12,16 +12,19 @@
     "eval:search": "node eval/search/run.ts",
     "ingest": "tsx scripts/ingest.ts",
     "demo:team": "tsx scripts/demo-team.ts",
-    "doctor": "tsx scripts/doctor.ts"
+    "doctor": "tsx scripts/doctor.ts",
+    "composio:check": "tsx scripts/composio-check.ts"
   },
   "dependencies": {
     "next": "^15.5.4",
     "postgres": "^4.2.0",
+    "qrcode": "^1.5.4",
     "react": "^19.1.1",
     "react-dom": "^19.1.1"
   },
   "devDependencies": {
     "@types/node": "^22.18.0",
+    "@types/qrcode": "^1.5.6",
     "@types/react": "^19.1.13",
     "@types/react-dom": "^19.1.9",
     "playwright-core": "^1.65.2",

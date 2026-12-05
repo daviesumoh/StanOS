@@ -211,6 +211,8 @@ export type Store = {
   findUserById(id: string): UserRow | null
   findUserByPersonId(personId: string): UserRow | null
   adoptUser(input: { phone: string; personId: string; name: string | null; userId?: string }): UserRow
+  /** The user's name, e.g. given while onboarding from someone's card. */
+  renameUser(userId: string, name: string): UserRow | null
   setHandles(personId: string, handles: Array<{ platform: string; handle: string; followers?: number | null; platformUserId?: string | null }>): void
   listHandles(personId: string): HandleRow[]
   upsertAccount(input: { userId: string; provider: string; externalId: string }): AccountRow
@@ -411,6 +413,14 @@ export function createMemoryStore(saved?: {
     },
     findUserByPersonId(personId) {
       return users.find((user) => user.person_id === personId) ?? null
+    },
+    renameUser(userId, name) {
+      const user = users.find((row) => row.id === userId)
+      if (!user) return null
+      user.name = name
+      const person = people.find((row) => row.id === user.person_id)
+      if (person) person.name = name
+      return user
     },
     adoptUser(input) {
       const existing = users.find((user) => user.phone === input.phone || user.person_id === input.personId)

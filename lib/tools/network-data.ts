@@ -157,7 +157,7 @@ export const network: Network = load()
 // change is logged to data/network-overlay.json and replayed at startup, so a restart keeps
 // them. In memory only under tests or STANOS_PERSIST=0. The Postgres write side replaces this.
 
-type Op = ["person", NetPerson, NetHandle[]] | ["connection", ConnectionWrite] | ["follow", string, string, string]
+type Op = ["person", NetPerson, NetHandle[]] | ["connection", ConnectionWrite] | ["follow", string, string, string] | ["user", UserWrite]
 const overlayFile = () => path.join(dataDir(), "network-overlay.json")
 const ops: Op[] = []
 const seenOps = new Set<string>() // a re-sync repeats identical writes; log each once
@@ -193,6 +193,7 @@ function replay(): void {
     for (const op of saved) {
       if (op[0] === "person") addPerson(op[1], op[2])
       else if (op[0] === "connection") addConnection(op[1])
+      else if (op[0] === "user") addUser(op[1])
       else addFollow(op[1], op[2], op[3])
     }
   } finally {
@@ -258,6 +259,22 @@ export function addFollow(follower: string, followed: string, platform: string):
   if (network.follows.some((f) => f.follower_id === follower && f.followed_id === followed)) return
   record(["follow", follower, followed, platform])
   network.follows.push({ follower_id: follower, followed_id: followed, platform, seen_at: new Date().toISOString() } as NetFollow)
+}
+
+export type UserWrite = { id: string; person_id: string; phone: string; name: string | null }
+
+/** A StanOS user joining the network at runtime (onboarded from a card): texts and intros use it. */
+export function addUser(u: UserWrite): void {
+  record(["user", u])
+  if (!network.people.some((p) => p.id === u.person_id)) {
+    network.people.push({ id: u.person_id, name: u.name, bio: null, city: null, followers: null, org: null, role: null, refreshed_at: new Date().toISOString() } as unknown as NetPerson)
+  } else if (u.name) {
+    const p = network.people.find((x) => x.id === u.person_id) as Record<string, unknown>
+    if (!p.name) p.name = u.name
+  }
+  const existing = network.users.find((x) => x.id === u.id) as Record<string, unknown> | undefined
+  if (existing) { if (u.name) existing.name = u.name; return }
+  network.users.push({ id: u.id, person_id: u.person_id, phone: u.phone, name: u.name, city: null, created_at: new Date().toISOString() } as unknown as NetUser)
 }
 
 replay()

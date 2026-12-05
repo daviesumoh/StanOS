@@ -1,6 +1,7 @@
 import { runAgent } from "@/lib/agent/run"
 import { parseRules, type Goal } from "@/lib/ranking/parse-request.ts"
 import { isNewAsk, mergeGoal } from "@/lib/agent/goal"
+import { CARD_COMMAND, cardCommand, routeCard } from "@/lib/cards/cards"
 import { CONNECT_GOOGLE, startGoogleConnect } from "@/lib/sync/flow"
 import { parseHandles, shortReply } from "@/lib/approval"
 import { fixtureUserByPhone } from "@/lib/directory"
@@ -91,6 +92,11 @@ async function decideReply(input: {
   messenger: { send: (to: string, text: string) => Promise<SentMessage>; group: (phones: string[], text: string) => Promise<SentMessage> }
   now: Date
 }): Promise<{ text: string; introId: string | null }> {
+  // StanOS cards (lib/cards): "my card" / "card for @x", and onboarding someone who scanned one.
+  if (CARD_COMMAND.test(input.text)) return { text: cardCommand(input.store, input.user, input.text), introId: null }
+  const carded = await routeCard({ store: input.store, user: input.user, text: input.text, messenger: input.messenger, now: input.now })
+  if (carded) return carded
+
   // Explicit TELL / DON'T TELL first: they're never draft feedback or a yes to something else.
   const relayed = await routeRelay({ store: input.store, user: input.user, text: input.text, messenger: input.messenger })
   if (relayed) return { text: relayed.reply, introId: relayed.introId }
