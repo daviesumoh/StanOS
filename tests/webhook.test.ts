@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { afterEach, describe, it } from "node:test"
 import { handleInbound } from "@/lib/gateway/handle-inbound"
 import { resetStore } from "@/lib/db/memory"
+import { fixtureUserByPhone } from "@/lib/directory"
 import { parseInbound } from "@/lib/linq/parse"
 import { signWebhook, verifyWebhook, WebhookVerificationError } from "@/lib/linq/verify"
 import { POST } from "@/app/api/linq/webhook/route"
@@ -67,13 +68,15 @@ describe("inbound gateway", () => {
 
   it("creates a user, stores both messages, and echoes once", async () => {
     const store = resetStore()
-    const seeded = store.createUser({ phone: "+14165550199" })
-    store.setHandles(seeded.user.person_id, [
+    const alex = fixtureUserByPhone("+14165550100")
+    if (!alex?.phone || !alex.userId) throw new Error("missing demo user")
+    const seeded = store.adoptUser({ phone: alex.phone, personId: alex.personId, name: alex.name, userId: alex.userId })
+    store.setHandles(seeded.person_id, [
       { platform: "instagram", handle: "demo" },
       { platform: "x", handle: "demo" },
     ])
     let sends = 0
-    const message = parseInbound(receivedBody())
+    const message = parseInbound(receivedBody({ from: "+14165550100" }))
     assert.equal(message.kind, "message")
     if (message.kind !== "message") return
 
@@ -101,7 +104,7 @@ describe("inbound gateway", () => {
     assert.equal(sends, 1)
     const snap = store.snapshot()
     assert.equal(snap.users.length, 1)
-    assert.equal(snap.users[0]?.phone, "+14165550199")
+    assert.equal(snap.users[0]?.phone, "+14165550100")
     assert.equal(snap.users[0]?.person_id, snap.people[0]?.id)
     assert.equal(snap.chats.length, 1)
     assert.equal(snap.messages.length, 2)

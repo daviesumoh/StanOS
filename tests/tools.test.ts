@@ -42,6 +42,13 @@ describe("tool stubs", () => {
     assert.equal(result.intros[1]?.friend_id, "00000000-0000-4000-8000-00000000000b")
   })
 
+  it("does not use another user's connections", () => {
+    const network = callStub("my_network", { userId: "someone-else" }, {})
+    assert.equal(network.people.length, 0)
+    const paths = callStub("find_paths", { userId: "someone-else" }, { target_ids: [jess] })
+    assert.equal(paths.intros.length, 0)
+  })
+
   it("does not send from the ask and intro stubs", () => {
     const ask = callStub("send_ask", ctx, { intro_id: "x", to: "friend", draft: "hi" })
     assert.equal(ask.sent, false)

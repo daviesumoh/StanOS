@@ -1,3 +1,4 @@
+import { createHash, randomUUID } from "node:crypto"
 import { fixturePerson } from "@/lib/directory"
 import type { IntroRow, Store } from "@/lib/db/memory"
 import type { PathIntro } from "@/lib/tools/types"
@@ -37,13 +38,37 @@ export function blankIntro(input: {
   }
 }
 
+function proposalId(userId: string, requestId: string | null, friendId: string | null, targetId: string): string {
+  const hex = createHash("sha256").update(`${userId}:${requestId ?? "none"}:${friendId}:${targetId}`).digest("hex").slice(0, 12)
+  return `00000000-0000-4000-a100-${hex}`
+}
+
 export function saveProposed(store: Store, userId: string, requestId: string | null, paths: PathIntro[]): IntroRow | null {
   let top: IntroRow | null = null
   for (const path of paths) {
-    const row = store.insertIntro(blankIntro({ id: path.intro_id, userId, requestId, path }))
+    let id = proposalId(userId, requestId, path.friend_id, path.target_id)
+    const existing = store.findIntro(id)
+    if (existing && !(existing.user_id === userId && existing.status === "proposed")) id = randomUUID()
+    const row = store.insertIntro(blankIntro({ id, userId, requestId, path }))
     if (!top || (row.score ?? 0) > (top.score ?? 0)) top = row
   }
   return top
+}
+
+export async function tellUser(store: Store, userId: string, text: string, introId: string | null, messenger: Messenger): Promise<void> {
+  const user = store.findUserById(userId)
+  if (!user) return
+  const sent = await messenger.send(user.phone, text)
+  const chat = store.findDmByUser(userId)
+  if (!chat) return
+  store.insertMessage({
+    chatId: chat.id,
+    senderId: null,
+    direction: "out",
+    body: text,
+    linqMessageId: sent.messageId,
+    introId,
+  })
 }
 
 function person(personId: string | null) {
@@ -80,10 +105,23 @@ export async function sendAsk(input: {
   }
   const stamp = input.now.toISOString()
   if (who?.isUser && who.phone) {
-    await input.messenger.send(who.phone, input.draft)
-    input.store.updateIntro(intro.id, input.to === "friend"
-      ? { status: "asking_friend", channel: "imessage", friend_asked_at: stamp, draft: input.draft }
-      : { status: "asking_target", channel: "imessage", target_asked_at: stamp, draft: input.draft })
+    const previous = {
+      status: intro.status,
+      channel: intro.channel,
+      friend_asked_at: intro.friend_asked_at,
+      target_asked_at: intro.target_asked_at,
+      draft: intro.draft,
+    }
+    const claimed = input.to === "friend"
+      ? { status: "asking_friend" as const, channel: "imessage" as const, friend_asked_at: stamp, draft: input.draft }
+      : { status: "asking_target" as const, channel: "imessage" as const, target_asked_at: stamp, draft: input.draft }
+    input.store.updateIntro(intro.id, claimed)
+    try {
+      await input.messenger.send(who.phone, input.draft)
+    } catch (error) {
+      input.store.updateIntro(intro.id, previous)
+      throw error
+    }
     return { waiting: false, channel: "imessage", text: `Asking ${name}.` }
   }
   const channel = userHasX(input.store, intro.user_id) ? "x_dm" : "manual"
@@ -142,15 +180,14 @@ export function offerNext(store: Store, requestId: string | null, userId: string
 export async function expireDue(store: Store, now: Date, messenger: Messenger): Promise<number> {
   let count = 0
   for (const intro of store.listIntros()) {
-    const askedAt = intro.status === "asking_friend" ? intro.friend_asked_at : intro.status === "asking_target" ? intro.target_asked_at : null
-    const unanswered = intro.status === "asking_friend" ? intro.friend_answer == null : intro.target_answer == null
+    const askedAt = intro.status === "asking_target" ? intro.target_asked_at : intro.status === "asking_friend" || intro.status === "waiting_target" ? intro.friend_asked_at : null
+    const unanswered = intro.status === "asking_friend" ? intro.friend_answer == null : intro.status === "asking_target" || intro.status === "waiting_target" ? intro.target_answer == null : false
     if (!askedAt || !unanswered) continue
     if (now.getTime() - Date.parse(askedAt) < THREE_DAYS_MS) continue
     store.updateIntro(intro.id, { status: "expired" })
     count += 1
     const next = offerNext(store, intro.request_id, intro.user_id)
-    const user = store.findUserById(intro.user_id)
-    if (next && user) await messenger.send(user.phone, next.text)
+    if (next) await tellUser(store, intro.user_id, next.text, next.introId, messenger)
   }
   return count
 }

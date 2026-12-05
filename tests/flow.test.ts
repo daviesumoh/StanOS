@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 import { POST as connect } from "@/app/api/accounts/route"
+import { signConnectToken } from "@/lib/connect-token"
 import { handleInbound, type HandleResult } from "@/lib/gateway/handle-inbound"
 import { runDue } from "@/lib/jobs/runner"
 import { createMemoryStore, resetStore } from "@/lib/db/memory"
@@ -53,19 +54,19 @@ async function text(h: ReturnType<typeof harness>, from: string, body: string, i
 describe("intro lifecycle", () => {
   it("asks for handles, then scrapes, then proposes Priya", async () => {
     const h = harness()
-    const first = await text(h, "+14165550199", "hi", "m1")
+    const first = await text(h, "+14165550100", "hi", "m1")
     assert.match(replyOf(first), /Instagram and X/)
-    const handles = await text(h, "+14165550199", "@alexplans @alexplans_x", "m2")
+    const handles = await text(h, "+14165550100", "@alexplans @alexplans_x", "m2")
     assert.equal(replyOf(handles), "On it.")
     assert.ok(h.sent.some((line) => line.includes("Network scrape finished")))
-    const user = h.store.findUserByPhone("+14165550199")
+    const user = h.store.findUserByPhone("+14165550100")
     h.store.setHandles(user!.person_id, [
       { platform: "instagram", handle: "alexplans" },
       { platform: "x", handle: "alexplans_x" },
     ])
-    const ask = await text(h, "+14165550199", "Collab with a Toronto makeup creator, 20K to 100K", "m3")
+    const ask = await text(h, "+14165550100", "Collab with a Toronto makeup creator, 20K to 100K", "m3")
     assert.match(replyOf(ask), /Ask Priya\?/)
-    const yes = await text(h, "+14165550199", "YES", "m4")
+    const yes = await text(h, "+14165550100", "YES", "m4")
     assert.match(replyOf(yes), /Asking Priya/)
     assert.ok(h.sent.some((line) => line.startsWith(PRIYA)))
     const priya = await text(h, PRIYA, "yes", "m5")
@@ -80,13 +81,9 @@ describe("intro lifecycle", () => {
 
   it("offers the next path on no and expires a silent ask", async () => {
     const h = harness()
-    const user = h.store.createUser({ phone: "+14165550199" })
-    h.store.setHandles(user.user.person_id, [
-      { platform: "instagram", handle: "demo" },
-      { platform: "x", handle: "demo" },
-    ])
-    await text(h, "+14165550199", "Toronto makeup creator", "p1")
-    const no = await text(h, "+14165550199", "no", "p2")
+    await text(h, "+14165550100", "@alexplans @alexplans_x", "p0")
+    await text(h, "+14165550100", "Toronto makeup creator", "p1")
+    const no = await text(h, "+14165550100", "no", "p2")
     assert.match(replyOf(no), /Sam/)
     const intro = h.store.listIntros().find((row) => row.status === "proposed")
     assert.ok(intro)
@@ -96,19 +93,23 @@ describe("intro lifecycle", () => {
   })
 
   it("stores X, Stan, and an export on accounts", async () => {
+    process.env.CONNECT_TOKEN_SECRET = "test-secret"
     resetStore()
     const store = resetStore()
     const user = store.createUser({ phone: "+14165550199" })
-    const x = await connect(new Request("http://local/api/accounts", { method: "POST", body: form({ provider: "x", phone: user.user.phone, external_id: "cx_1" }) }))
+    const token = signConnectToken(user.user.id, "test-secret")
+    const x = await connect(new Request("http://local/api/accounts", { method: "POST", body: form({ provider: "x", token, external_id: "cx_1" }) }))
     assert.equal(x.status, 200)
-    const stan = await connect(new Request("http://local/api/accounts", { method: "POST", body: form({ provider: "stan", phone: user.user.phone, external_id: "https://stan.store/alex" }) }))
+    const stan = await connect(new Request("http://local/api/accounts", { method: "POST", body: form({ provider: "stan", token, external_id: "https://stan.store/alex" }) }))
     assert.equal(stan.status, 200)
     const body = new FormData()
     body.set("provider", "export")
-    body.set("phone", user.user.phone)
+    body.set("token", token)
     body.set("file", new File(["zip"], "ig.zip"))
     const uploaded = await connect(new Request("http://local/api/accounts", { method: "POST", body }))
     assert.equal(uploaded.status, 200)
+    const rejected = await connect(new Request("http://local/api/accounts", { method: "POST", body: form({ provider: "x", token: "nope", external_id: "stolen" }) }))
+    assert.equal(rejected.status, 401)
     const providers = store.listAccounts(user.user.id).map((account) => account.provider).sort()
     assert.deepEqual(providers, ["export", "stan", "x"])
   })

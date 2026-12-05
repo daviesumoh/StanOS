@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto"
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import path from "node:path"
 
 export type PersonRow = {
   id: string
@@ -54,6 +56,7 @@ export type IntroStatus =
   | "proposed"
   | "approved"
   | "asking_friend"
+  | "waiting_target"
   | "asking_target"
   | "connected"
   | "declined"
@@ -161,6 +164,8 @@ export type Store = {
     accounts: AccountRow[]
     jobs: JobRow[]
     toolCalls: ToolCallRow[]
+    handles: HandleRow[]
+    claimed: string[]
   }
 }
 
@@ -168,18 +173,30 @@ export type Store = {
  * Process-local stand-in for Supabase. Row shapes match docs/2-data-model.md.
  * Swap this for Davies's client once his migration is applied.
  */
-export function createMemoryStore(): Store {
-  const people: PersonRow[] = []
-  const users: UserRow[] = []
-  const chats: ChatRow[] = []
-  const messages: MessageRow[] = []
-  const requests: RequestRow[] = []
-  const intros: IntroRow[] = []
-  const toolCalls: ToolCallRow[] = []
-  const handles: HandleRow[] = []
-  const accounts: AccountRow[] = []
-  const jobs: JobRow[] = []
-  const events = new Set<string>()
+export function createMemoryStore(saved?: {
+  people?: PersonRow[]
+  users?: UserRow[]
+  chats?: ChatRow[]
+  messages?: MessageRow[]
+  requests?: RequestRow[]
+  intros?: IntroRow[]
+  toolCalls?: ToolCallRow[]
+  handles?: HandleRow[]
+  accounts?: AccountRow[]
+  jobs?: JobRow[]
+  claimed?: string[]
+}): Store {
+  const people: PersonRow[] = [...(saved?.people ?? [])]
+  const users: UserRow[] = [...(saved?.users ?? [])]
+  const chats: ChatRow[] = [...(saved?.chats ?? [])]
+  const messages: MessageRow[] = [...(saved?.messages ?? [])]
+  const requests: RequestRow[] = [...(saved?.requests ?? [])]
+  const intros: IntroRow[] = [...(saved?.intros ?? [])]
+  const toolCalls: ToolCallRow[] = [...(saved?.toolCalls ?? [])]
+  const handles: HandleRow[] = [...(saved?.handles ?? [])]
+  const accounts: AccountRow[] = [...(saved?.accounts ?? [])]
+  const jobs: JobRow[] = [...(saved?.jobs ?? [])]
+  const events = new Set<string>(saved?.claimed ?? [])
 
   return {
     claimEvent(eventId) {
@@ -403,15 +420,52 @@ export function createMemoryStore(): Store {
       return row
     },
     snapshot() {
-      return { people, users, chats, messages, requests, intros, accounts, jobs, toolCalls }
+      return { people, users, chats, messages, requests, intros, accounts, jobs, toolCalls, handles, claimed: [...events] }
     },
   }
 }
 
 const globalStore = globalThis as unknown as { __stanosStore?: Store }
+const storePath = path.join(process.cwd(), "data", "store.json")
+
+function shouldPersist(): boolean {
+  return process.env.npm_lifecycle_event !== "test" && process.env.STANOS_PERSIST !== "0"
+}
+
+function persist(store: Store): Store {
+  const save = () => {
+    if (!shouldPersist()) return
+    mkdirSync(path.dirname(storePath), { recursive: true })
+    writeFileSync(storePath, JSON.stringify(store.snapshot()))
+  }
+  return new Proxy(store, {
+    get(target, prop, receiver) {
+      const value = Reflect.get(target, prop, receiver)
+      if (typeof value !== "function" || prop === "snapshot") return value
+      return (...args: unknown[]) => {
+        const result = (value as (...input: unknown[]) => unknown).apply(target, args)
+        if (result && typeof (result as Promise<unknown>).then === "function") {
+          return (result as Promise<unknown>).then((resolved) => {
+            save()
+            return resolved
+          })
+        }
+        save()
+        return result
+      }
+    },
+  })
+}
 
 export function getStore(): Store {
-  if (!globalStore.__stanosStore) globalStore.__stanosStore = createMemoryStore()
+  if (!globalStore.__stanosStore) {
+    let saved: Parameters<typeof createMemoryStore>[0]
+    if (shouldPersist() && existsSync(storePath)) {
+      saved = JSON.parse(readFileSync(storePath, "utf8"))
+    }
+    const created = createMemoryStore(saved)
+    globalStore.__stanosStore = shouldPersist() ? persist(created) : created
+  }
   return globalStore.__stanosStore
 }
 

@@ -2,13 +2,23 @@ import type { Messenger } from "@/lib/intros/flow"
 import { askDraft, expireDue, sendAsk } from "@/lib/intros/flow"
 import type { Store } from "@/lib/db/memory"
 
-export async function runDue(store: Store, messenger: Messenger, now = new Date()): Promise<void> {
+let running: Promise<void> | null = null
+
+export function runDue(store: Store, messenger: Messenger, now = new Date()): Promise<void> {
+  if (running) return running
+  running = runDueOnce(store, messenger, now).finally(() => {
+    running = null
+  })
+  return running
+}
+
+async function runDueOnce(store: Store, messenger: Messenger, now: Date): Promise<void> {
   await expireDue(store, now, messenger)
   for (const intro of store.listIntros()) {
-    if (intro.status !== "approved" || !intro.user_yes_at) continue
     const user = store.findUserById(intro.user_id)
     if (!user) continue
-    const to = intro.friend_id ? "friend" : "target"
+    const to = intro.status === "waiting_target" ? "target" : intro.status === "approved" && intro.user_yes_at ? (intro.friend_id ? "friend" : "target") : null
+    if (!to) continue
     const result = await sendAsk({
       store,
       intro,
@@ -21,18 +31,18 @@ export async function runDue(store: Store, messenger: Messenger, now = new Date(
   }
   for (const job of store.listDueJobs(now.toISOString())) {
     const user = store.findUserById(job.user_id)
-    store.completeJob(job.id, now.toISOString())
-    if (!user) continue
-    if (job.kind === "scrape") {
-      const payload = job.payload as { instagram?: string; x?: string }
-      await messenger.send(user.phone, `Network scrape finished for @${payload.instagram} and @${payload.x}. Connections show up once Davies's scraper lands.`)
-    } else if (job.kind === "slow_tool") {
-      const payload = job.payload as { summary?: string }
-      await messenger.send(user.phone, payload.summary ?? "Done.")
-    } else if (job.kind === "reminder") {
-      const payload = job.payload as { body?: string }
-      await messenger.send(user.phone, payload.body ?? "Reminder.")
+    if (!user) {
+      store.completeJob(job.id, now.toISOString())
+      continue
     }
+    const payload = job.payload as { instagram?: string; x?: string; summary?: string; body?: string }
+    const text = job.kind === "scrape"
+      ? `Network scrape finished for @${payload.instagram} and @${payload.x}. Connections show up once Davies's scraper lands.`
+      : job.kind === "slow_tool"
+        ? (payload.summary ?? "Done.")
+        : (payload.body ?? "Reminder.")
+    await messenger.send(user.phone, text)
+    store.completeJob(job.id, now.toISOString())
   }
 }
 

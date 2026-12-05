@@ -44,9 +44,11 @@ export async function handleInbound(input: {
     linqMessageId: message.messageId,
   })
 
+  let acknowledged = false
   try {
     const reply = await decideReply({ store, user: created, chatId: chat.id, text: message.text, messenger, now })
     const sent = await send(message.from, reply.text)
+    acknowledged = true
     store.insertMessage({
       chatId: chat.id,
       senderId: null,
@@ -55,11 +57,17 @@ export async function handleInbound(input: {
       linqMessageId: sent.messageId,
       introId: reply.introId,
     })
-    await runDue(store, messenger, now)
+    try {
+      await runDue(store, messenger, now)
+    } catch {
+      // The reply is already delivered. A job failure must not make Linq redeliver this text.
+    }
     return { status: "replied", userId: created.id, createdUser: !existing, reply: reply.text }
   } catch (error) {
-    store.deleteMessageByLinqId(message.messageId)
-    store.releaseEvent(input.deliveryId)
+    if (!acknowledged) {
+      store.deleteMessageByLinqId(message.messageId)
+      store.releaseEvent(input.deliveryId)
+    }
     throw error
   }
 }

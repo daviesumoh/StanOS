@@ -1,6 +1,6 @@
 import { fixturePerson } from "@/lib/directory"
 import type { IntroRow, Store, UserRow } from "@/lib/db/memory"
-import { askDraft, offerNext, openAskFor, openIntro, sendAsk, type Messenger } from "@/lib/intros/flow"
+import { askDraft, offerNext, openAskFor, openIntro, sendAsk, tellUser, type Messenger } from "@/lib/intros/flow"
 
 function targetDraft(intro: IntroRow, requesterName: string): string {
   const friend = intro.friend_id ? fixturePerson(intro.friend_id) : null
@@ -22,22 +22,25 @@ export async function routeShortReply(input: {
     if (answer === "no") {
       store.updateIntro(ask.id, { friend_answer: "no", status: "declined" })
       const next = offerNext(store, ask.request_id, ask.user_id)
-      const requester = store.findUserById(ask.user_id)
-      if (requester) await messenger.send(requester.phone, next?.text ?? "They said no, and I don't have another path.")
+      await tellUser(store, ask.user_id, next?.text ?? "They said no, and I don't have another path.", next?.introId ?? null, messenger)
       return { reply: "Got it. I won't ask again.", introId: null }
     }
     store.updateIntro(ask.id, { friend_answer: "yes" })
     const target = fixturePerson(ask.target_id)
     const requester = store.findUserById(ask.user_id)
     if (target?.isUser) {
+      const draft = targetDraft(ask, requester?.name ?? "a friend")
       const result = await sendAsk({
         store,
         intro: store.findIntro(ask.id) as IntroRow,
         to: "target",
-        draft: targetDraft(ask, requester?.name ?? "a friend"),
+        draft,
         messenger,
         now,
       })
+      if (result.waiting) {
+        store.updateIntro(ask.id, { status: "waiting_target", friend_answer: "yes", draft })
+      }
       if (requester) await messenger.send(requester.phone, result.text)
       return { reply: result.waiting ? result.text : "Thanks. I'll ask them.", introId: null }
     }
@@ -51,7 +54,7 @@ export async function routeShortReply(input: {
     if (answer === "no") {
       store.updateIntro(ask.id, { target_answer: "no", status: "declined" })
       const next = offerNext(store, ask.request_id, ask.user_id)
-      if (requester) await messenger.send(requester.phone, next?.text ?? "They said no, and I don't have another path.")
+      await tellUser(store, ask.user_id, next?.text ?? "They said no, and I don't have another path.", next?.introId ?? null, messenger)
       return { reply: "No problem.", introId: null }
     }
     store.updateIntro(ask.id, { target_answer: "yes" })

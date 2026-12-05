@@ -27,7 +27,6 @@ for (const handle of seed.handles) {
 }
 
 const userPersonIds = new Set(seed.users.map((user) => user.person_id))
-const friendIds = new Set(seed.connections.map((connection) => connection.person_id))
 
 function toPerson(row: SeedPerson): Person {
   return {
@@ -56,11 +55,12 @@ function introId(friendId: string | null, targetId: string): string {
   return `00000000-0000-4000-a000-${hex}`
 }
 
-function searchPeople(_ctx: ToolContext, input: SearchPeopleInput): { people: Person[] } {
+function searchPeople(ctx: ToolContext, input: SearchPeopleInput): { people: Person[] } {
   const tokens = input.query.toLowerCase().split(/\s+/).filter(Boolean)
   const filters = input.filters
+  const friends = new Set(connectionsFor(ctx.userId).map((connection) => connection.person_id))
   const people = seed.people.filter((row) => {
-    if (friendIds.has(row.id) || row.id === seed.people[0]?.id) return false
+    if (friends.has(row.id)) return false
     if (filters?.city && row.city?.toLowerCase() !== filters.city.toLowerCase()) return false
     if (filters?.followers_min != null && (row.followers ?? 0) < filters.followers_min) return false
     if (filters?.followers_max != null && (row.followers ?? 0) > filters.followers_max) return false
@@ -85,8 +85,13 @@ function lookupPerson(_ctx: ToolContext, input: LookupPersonInput): { people: Pe
   return { people: people.map(toPerson) }
 }
 
-function myNetwork(_ctx: ToolContext, input: MyNetworkInput): { people: Person[] } {
-  const people = seed.connections
+function connectionsFor(userId: string) {
+  if (userId !== seed.demo_user_id) return []
+  return seed.connections
+}
+
+function myNetwork(ctx: ToolContext, input: MyNetworkInput): { people: Person[] } {
+  const people = connectionsFor(ctx.userId)
     .map((connection) => seed.people.find((row) => row.id === connection.person_id))
     .filter((row): row is SeedPerson => Boolean(row))
     .filter((row) => {
@@ -100,12 +105,13 @@ function myNetwork(_ctx: ToolContext, input: MyNetworkInput): { people: Person[]
   return { people: people.map(toPerson) }
 }
 
-function findPaths(_ctx: ToolContext, input: FindPathsInput): { intros: PathIntro[] } {
+function findPaths(ctx: ToolContext, input: FindPathsInput): { intros: PathIntro[] } {
   const intros: PathIntro[] = []
+  const connections = connectionsFor(ctx.userId)
   for (const targetId of input.target_ids) {
     const target = seed.people.find((row) => row.id === targetId)
     if (!target) continue
-    for (const connection of seed.connections) {
+    for (const connection of connections) {
       const friendFollows = seed.follows.some(
         (follow) => follow.follower_id === connection.person_id && follow.followed_id === targetId,
       )
