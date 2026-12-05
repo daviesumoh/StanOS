@@ -167,7 +167,7 @@ Primary key `(user_id, person_id)`. Index on `person_id`.
 | link_code | text, unique | Tracked link for Stan sales |
 | link_clicks | int | Clicks on the tracked link |
 | awaiting_id | uuid, generated | Who the intro is waiting on; see below |
-| signals | jsonb | Ranking factors at proposal time: `user_friend`, `friend_target`, `availability`, `yes_rate`. Used to fit the point values to outcomes |
+| signals | jsonb, null | Ranking factors at proposal time: `user_friend`, `friend_target`, `availability`, `yes_rate`, all numbers. Used to fit the point values to outcomes. Null for intros not proposed by ranking |
 | created_at | timestamptz | |
 
 `awaiting_id` is generated from the status: the friend while `asking_friend`, the target while `asking_target`, otherwise null. A unique index on it means a person has at most one open ask across both roles, even when two senders race.
