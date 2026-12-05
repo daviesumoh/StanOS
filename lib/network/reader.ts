@@ -22,6 +22,11 @@ export function postgresNetworkReader(sql: postgres.Sql): NetworkReader {
           follows_me: boolean
           dm_count: number
           last_dm_at: Date | null
+          met_count: number
+          last_met_at: Date | null
+          email_count: number
+          last_email_at: Date | null
+          in_contacts: boolean
           target_follows_friend: boolean | null
           friend_follows_target: boolean | null
         }[]
@@ -33,6 +38,11 @@ export function postgresNetworkReader(sql: postgres.Sql): NetworkReader {
           follows_me: row.follows_me,
           dm_count: row.dm_count,
           last_dm_at: row.last_dm_at?.toISOString() ?? null,
+          met_count: row.met_count,
+          last_met_at: row.last_met_at?.toISOString() ?? null,
+          email_count: row.email_count,
+          last_email_at: row.last_email_at?.toISOString() ?? null,
+          in_contacts: row.in_contacts,
           target_follows_friend: row.target_follows_friend,
           friend_follows_target: row.friend_follows_target,
         }),

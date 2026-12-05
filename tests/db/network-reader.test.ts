@@ -50,6 +50,43 @@ describe("pathsTo", () => {
     assert.equal(byFriend.get(person(OMAR))?.friend_follows_target, null)
   })
 
+  test("meetings, emails and a contacts entry come through, and ranking uses them", async () => {
+    const rollback = new Error("rollback")
+    await assert.rejects(
+      sql.begin(async (tx) => {
+        const txReader = postgresNetworkReader(tx as unknown as postgres.Sql)
+        const [noor] = await tx<{ last_met_at: Date; last_email_at: Date }[]>`
+          update connections
+             set met_count = 2, last_met_at = now() - interval '3 days',
+                 email_count = 5, last_email_at = now() - interval '200 days',
+                 sources = '{ig_scrape,contacts}'
+           where user_id = ${user(AVERY)} and person_id = ${person(NOOR)}
+          returning last_met_at, last_email_at`
+        const rows = await txReader.pathsTo(user(AVERY), person(JESS))
+        const row = rows.find((r) => r.friend_id === person(NOOR))
+        assert.ok(row)
+        assert.equal(row.met_count, 2)
+        assert.equal(row.last_met_at, iso(noor.last_met_at))
+        assert.equal(row.email_count, 5)
+        assert.equal(row.last_email_at, iso(noor.last_email_at))
+        assert.equal(row.in_contacts, true)
+        assert.equal(rows.find((r) => r.friend_id === person(PRIYA))?.in_contacts, false)
+
+        const result = await findPaths(
+          { user_id: user(AVERY), request_id: "30000000-0000-4000-8000-000000000001", target_ids: [person(JESS)] },
+          txReader,
+          { insertProposed: async () => {} },
+        )
+        const path = result.paths.find((p) => p.friend_id === person(NOOR))
+        // A meeting in the last 180 days scores like a recent DM; the email is too old to count.
+        assert.equal(path?.breakdown.user_friend, 3)
+        assert.match(path?.reason ?? "", /you met Noor/)
+        throw rollback
+      }),
+      rollback,
+    )
+  })
+
   test("a target nobody the user knows is tied to has no paths", async () => {
     assert.deepEqual(await reader.pathsTo(user(AVERY), person(MIA)), [])
   })

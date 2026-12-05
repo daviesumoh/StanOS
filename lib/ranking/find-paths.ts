@@ -15,7 +15,7 @@ export interface PathRow {
   follows_me: boolean;
   dm_count: number;
   last_dm_at: string | null;
-  /** From imports (calendar, email, contacts); optional until the columns land (#1). */
+  /** From imports (calendar, email, contacts). Optional: the in-memory network may not have them. */
   met_count?: number;
   last_met_at?: string | null;
   email_count?: number;
