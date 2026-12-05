@@ -3,9 +3,9 @@ import { parseRules, type Goal } from "@/lib/ranking/parse-request.ts"
 import { isNewAsk, mergeGoal } from "@/lib/agent/goal"
 import { CARD_COMMAND, cardCommand, GROUP_COMMAND, groupCommand, routeCard, routeGroupConsent } from "@/lib/cards/cards"
 import { CONNECT_GOOGLE, startGoogleConnect } from "@/lib/sync/flow"
-import { shortReply } from "@/lib/approval"
+import { shortReply, parseHandles } from "@/lib/approval"
 import { hashPassword } from "@/lib/auth/password"
-import { EmailTakenError, createAccount, updateProfile } from "@/lib/auth/store"
+import { EmailTakenError, PhoneInvalidError, createAccount, updateProfile } from "@/lib/auth/store"
 import { continueSignup } from "@/lib/auth/signup-turn"
 import { fixtureUserByPhone } from "@/lib/directory"
 import type { Store, UserRow } from "@/lib/db/memory"
@@ -141,6 +141,29 @@ async function decideReply(input: {
   }
 
   const handles = input.store.listHandles(input.user.person_id)
+  // X already knows who this is. The first DM asks for handles, the same as before account signup.
+  if (input.user.phone.startsWith("x:")) {
+    const ready = handles.some((handle) => handle.platform === "instagram") && handles.some((handle) => handle.platform === "x")
+    if (!ready) {
+      if (openAskFor(input.store, input.user.person_id)) return { text: "Just reply YES or NO.", introId: null }
+      const relay = pendingRelays(input.store, input.user.person_id)[0]
+      const parsed = parseHandles(input.text)
+      if (relay && !parsed) return { text: relayReminder(input.store, relay), introId: null }
+      if (!parsed) return { text: "Text me your Instagram and X handles, like @name and @name.", introId: null }
+      input.store.setHandles(input.user.person_id, [
+        { platform: "instagram", handle: parsed.instagram },
+        { platform: "x", handle: parsed.x },
+      ])
+      input.store.enqueueJob({
+        kind: "scrape",
+        userId: input.user.id,
+        runAt: input.now.toISOString(),
+        payload: parsed,
+      })
+      return { text: "On it.", introId: null }
+    }
+  }
+
   const signup = continueSignup(
     {
       name: input.user.name,
@@ -174,7 +197,8 @@ async function decideReply(input: {
         const account = await createAccount({ name: input.user.name, email: input.user.email, password: signup.password, phone: input.user.phone })
         await updateProfile(account.id, { phone: input.user.phone })
       } catch (error) {
-        if (!(error instanceof EmailTakenError)) throw error
+        // An iMessage email is a real handle and not a phone. The text account still keeps the password.
+        if (!(error instanceof EmailTakenError) && !(error instanceof PhoneInvalidError)) throw error
       }
     }
     if (signup.handles?.length) {

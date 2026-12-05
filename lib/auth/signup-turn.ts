@@ -31,6 +31,13 @@ export function continueSignup(state: SignupState, text: string): SignupAdvance 
   if (state.handles.length > 0 || state.socialsSkipped) return { done: true }
 
   const message = text.trim()
+  // A name we already have (a card or a text) plus two handles is the social step, not a new account form.
+  if (state.name && !state.hasPassword) {
+    const early = parseSocials(message)
+    if (early.some((item) => item.platform === "instagram") && early.some((item) => item.platform === "x")) {
+      return { done: false, reply: "On it.", handles: early }
+    }
+  }
   if (!state.name) {
     if (!isName(message)) return { done: false, reply: "What's your name?" }
     return { done: false, reply: "What's your email?", name: cleanName(message) }
