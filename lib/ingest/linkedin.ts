@@ -18,20 +18,33 @@ export function parseLinkedIn(files: Files, selfUrl?: string): Contact[] {
       }))
     }
   }
+  const connected = new Set(out.flatMap((c) => c.handles.map((h) => h.handle)))
   // Messages: count per other participant's profile URL.
   const self = selfUrl ? handleFromUrl(selfUrl)?.handle : undefined
   const tally = new Map<string, { name: string | null; count: number; last: string | null }>()
   for (const p of find(files, "messages.csv")) {
     const rows = csvObjects(files.read(p), "CONVERSATION ID")
-    // Without a self URL, the user is the sender URL that appears most.
-    const senders = new Map<string, number>()
-    for (const r of rows) { const h = handleFromUrl(r["SENDER PROFILE URL"] ?? "")?.handle; if (h) senders.set(h, (senders.get(h) ?? 0) + 1) }
-    const me = self ?? [...senders].sort((a, b) => b[1] - a[1])[0]?.[0]
+    const tosOf = (r: Record<string, string>) =>
+      (r["RECIPIENT PROFILE URLS"] ?? "").split(/[,\s]+/).map((u) => handleFromUrl(u)?.handle).filter(Boolean) as string[]
+    // Without a self URL, the user is the participant in the most conversations (they're in
+    // every one), not the most frequent sender: a chatty contact can out-send the user.
+    const convs = new Map<string, Set<string>>()
     for (const r of rows) {
       const from = handleFromUrl(r["SENDER PROFILE URL"] ?? "")?.handle
-      const tos = (r["RECIPIENT PROFILE URLS"] ?? "").split(/[,\s]+/).map((u) => handleFromUrl(u)?.handle).filter(Boolean) as string[]
-      const others = from === me ? tos : from ? [from] : []
-      if (others.length !== 1) continue // group messages say little about one tie
+      for (const h of [from, ...tosOf(r)]) if (h) (convs.get(h) ?? convs.set(h, new Set()).get(h)!).add(r["CONVERSATION ID"] ?? "")
+    }
+    // Ties (one conversation, say) are broken by Connections.csv: your own profile isn't one
+    // of your connections. Still ambiguous, skip messages rather than guess.
+    const top = Math.max(0, ...[...convs.values()].map((s) => s.size))
+    const tied = [...convs].filter(([, s]) => s.size === top).map(([h]) => h)
+    const notConnection = tied.filter((h) => !connected.has(h))
+    const me = self ?? (tied.length === 1 ? tied[0] : notConnection.length === 1 ? notConnection[0] : undefined)
+    if (!me) continue
+    for (const r of rows) {
+      const from = handleFromUrl(r["SENDER PROFILE URL"] ?? "")?.handle
+      const tos = tosOf(r)
+      const others = [...new Set([from, ...tos].filter((h): h is string => Boolean(h) && h !== me))]
+      if (others.length !== 1) continue // group messages (either direction) say little about one tie
       const o = others[0]
       const t = tally.get(o) ?? { name: from === me ? r["TO"] || null : r["FROM"] || null, count: 0, last: null }
       t.count++

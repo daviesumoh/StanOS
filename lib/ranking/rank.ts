@@ -179,7 +179,8 @@ export function score(c: Candidate, now: Date = new Date()): ScoredPath {
     target_id: c.target_id,
     score: round(uf * ft * av * yr),
     reason: reason(c, now),
-    breakdown: { user_friend: uf, friend_target: ft, availability: av, yes_rate: round(yr) },
+    // yes_rate is above 0 by construction; rounding mustn't make it 0 (intros_signals_shape needs > 0).
+    breakdown: { user_friend: uf, friend_target: ft, availability: av, yes_rate: Math.max(0.001, round(yr)) },
   };
 }
 

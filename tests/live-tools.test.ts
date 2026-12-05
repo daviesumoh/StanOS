@@ -117,6 +117,48 @@ describe("merging several people's exports", () => {
     assert.equal(net.connections.find((c) => c.user_id === "u-luke")?.person_id, rohanId)
   })
 
+  it("combines a user's two rows for one person instead of dropping one (Codex on #29)", () => {
+    // Luke has Rohan twice: an Instagram follow and a phone contact. Rohan's file links them.
+    const twoRows = {
+      ...luke,
+      people: [...luke.people, { id: "p-rohan-phone", name: "Rohan" }],
+      connections: [
+        { user_id: "u-luke", person_id: "p-rohan-in-luke", i_follow: true, follows_me: false, dm_count: 3, last_dm_at: "2026-12-01T00:00:00Z", phone: null, sources: ["ig_export"] },
+        { user_id: "u-luke", person_id: "p-rohan-phone", i_follow: false, follows_me: false, dm_count: 0, last_dm_at: null, phone: "+14165550002", sources: ["contacts"] },
+      ],
+    }
+    const net = mergeNetworks([twoRows, rohan])
+    const mine = net.connections.filter((c) => c.user_id === "u-luke")
+    assert.equal(mine.length, 1)
+    const c = mine[0] as (typeof mine)[number] & { sources: string[] }
+    assert.equal(c.phone, "+14165550002")
+    assert.equal(c.dm_count, 3)
+    assert.deepEqual(c.sources, ["contacts", "ig_export"])
+  })
+
+  it("two snapshots of one user's export don't double-count (Codex on #31)", () => {
+    const older = { ...luke, connections: [{ ...luke.connections[0], dm_count: 10 }] }
+    const newer = { ...luke, connections: [{ ...luke.connections[0], dm_count: 12 }] }
+    const net = mergeNetworks([older, newer])
+    assert.equal(net.connections.filter((c) => c.user_id === "u-luke")[0].dm_count, 12)
+  })
+
+  it("sums rows within a snapshot before comparing snapshots, in any file order", () => {
+    const older = { ...luke, connections: [{ ...luke.connections[0], dm_count: 1 }] }
+    const newer = {
+      ...luke,
+      people: [...luke.people, { id: "p-rohan-phone", name: "Rohan" }],
+      connections: [
+        { ...luke.connections[0], dm_count: 10, phone: null },
+        { ...luke.connections[0], person_id: "p-rohan-phone", dm_count: 20, phone: "+14165550002" },
+      ],
+    }
+    for (const order of [[older, newer, rohan], [newer, older, rohan]]) {
+      const net = mergeNetworks(order)
+      assert.equal(net.connections.filter((c) => c.user_id === "u-luke")[0].dm_count, 30)
+    }
+  })
+
   it("unifies by phone when there's no shared handle", () => {
     const noHandle = { ...rohan, handles: [{ platform: "instagram", handle: "tara.makes", person_id: "p-tara" }] }
     const net = mergeNetworks([luke, noHandle])

@@ -95,8 +95,9 @@ export async function runPlaybook(
   let via: PlaybookResult["via"] = contacts.length ? "network" : "none"
   if (!contacts.length && got.screenshots.length) {
     const ocr = opts.ocr ?? ocrImage
-    const lines = (await Promise.all(got.screenshots.map((p) => ocr(p)))).flat()
-    contacts = guestsFromOcr(lines, pb.platform)
+    // Each screenshot has its own coordinates, so match names to handles within one image.
+    const perShot = await Promise.all(got.screenshots.map((p) => ocr(p)))
+    contacts = dedupe(perShot.flatMap((lines) => guestsFromOcr(lines, pb.platform)))
     if (contacts.length) via = "screenshot"
   }
   const result = { site: pb.site, contacts, via, ms: Date.now() - started }

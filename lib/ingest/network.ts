@@ -40,7 +40,9 @@ export function toNetwork(
   // The user's own handles, so a friend's export that follows them links to this person.
   for (const h of user.handles ?? []) net.handles.push({ platform: h.platform, handle: h.handle, person_id: selfPerson, url: URL[h.platform]?.(h.handle) ?? null })
   for (const m of merged) {
-    const id = personId(m.key)
+    // A name-only key ("n:sam lee") identifies nobody outside this user's import, so it's
+    // scoped to the user: two people's exports with different Sam Lees stay two people.
+    const id = personId(m.key.startsWith("n:") ? `${user.id}|${m.key}` : m.key)
     net.people.push({ id, name: m.name, bio: null, city: null, followers: null, org: m.org, role: m.role, refreshed_at: at })
     for (const h of m.handles) net.handles.push({ platform: h.platform, handle: h.handle, person_id: id, url: URL[h.platform]?.(h.handle) ?? null })
     net.connections.push({

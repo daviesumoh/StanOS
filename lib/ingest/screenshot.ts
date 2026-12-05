@@ -72,11 +72,12 @@ const HANDLE = /^@?([a-z0-9._]{2,30})$/i
 export function guestsFromOcr(lines: OcrLine[], platform: Contact["handles"][number]["platform"] = "instagram"): Contact[] {
   const people: Contact[] = []
   const seen = new Set<string>()
-  const push = (name: string | null, h: string | null) => {
+  const push = (name: string | null, h: string | null): boolean => {
     const key = (h ?? name ?? "").toLowerCase()
-    if (!key || seen.has(key)) return
+    if (!key || seen.has(key)) return false
     seen.add(key)
     people.push(contact("screenshot", { name, handles: h ? [{ platform, handle: handle(h) }] : [] }))
+    return true
   }
 
   const kept = lines
@@ -102,8 +103,9 @@ export function guestsFromOcr(lines: OcrLine[], platform: Contact["handles"][num
         seen.add(handle(t))
       } else push(null, t)
     } else {
-      push(t, null)
-      lastNameLine = i
+      // A repeated name (overlapping scroll screenshots) is dropped, and must not become the
+      // anchor for the next handle, or that handle lands on the previous person.
+      lastNameLine = push(t, null) ? i : -1
     }
   }
   return people

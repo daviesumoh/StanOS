@@ -99,6 +99,7 @@ export function mergeContacts(rows: Contact[], self: Self = {}): Merged[] {
   list.forEach((c, i) => (groups.get(root(i)) ?? groups.set(root(i), []).get(root(i))!).push(c))
 
   const out: Merged[] = []
+  const nameKeys = new Map<string, number>() // two separate "Sam"s get n:sam and n:sam#2
   for (const [r, cs] of groups) {
     const uniq = <T>(xs: T[], k: (x: T) => string) => [...new Map(xs.map((x) => [k(x), x])).values()]
     const handles = uniq(cs.flatMap((c) => c.handles), hkey).map((h) => ({ ...h, handle: h.handle.toLowerCase() }))
@@ -110,7 +111,13 @@ export function mergeContacts(rows: Contact[], self: Self = {}): Merged[] {
     const max = (f: (c: Contact) => string | null | undefined) => cs.reduce<string | null>((m, c) => later(m, f(c)), null)
     const min = (f: (c: Contact) => string | null | undefined) =>
       cs.map(f).filter((x): x is string => Boolean(x)).sort()[0] ?? null
-    const strongest = [...handles.map(hkey), ...emails.map((e) => `e:${e}`), ...phones.map((p) => `p:${p}`)].sort()[0] ?? `n:${normName(name)}`
+    let strongest = [...handles.map(hkey), ...emails.map((e) => `e:${e}`), ...phones.map((p) => `p:${p}`)].sort()[0]
+    if (!strongest) {
+      const base = `n:${normName(name)}`
+      const k = (nameKeys.get(base) ?? 0) + 1
+      nameKeys.set(base, k)
+      strongest = k === 1 ? base : `${base}#${k}`
+    }
     out.push({
       key: strongest,
       name,

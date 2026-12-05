@@ -123,3 +123,28 @@ export function normName(name: string | null | undefined): string {
   return (name ?? "").normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase()
     .replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim()
 }
+
+/**
+ * A wall-clock time in an IANA zone ("America/Toronto") as UTC ISO. iCalendar's
+ * DTSTART;TZID=America/Toronto:20261205T100000 means 10:00 in Toronto, not 10:00 UTC.
+ * Unknown zones fall back to UTC.
+ */
+export function zonedToUtc(y: number, mo: number, d: number, h: number, mi: number, s: number, tz: string): string {
+  const guess = Date.UTC(y, mo - 1, d, h, mi, s)
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" })
+      .formatToParts(new Date(guess))
+    const get = (t: string) => Number(parts.find((p) => p.type === t)?.value)
+    const asLocal = Date.UTC(get("year"), get("month") - 1, get("day"), get("hour"), get("minute"), get("second"))
+    const offset = asLocal - guess // the zone's offset at about that time
+    const first = guess - offset
+    // Re-check at the corrected instant, for times near a DST change.
+    const parts2 = new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" })
+      .formatToParts(new Date(first))
+    const get2 = (t: string) => Number(parts2.find((p) => p.type === t)?.value)
+    const offset2 = Date.UTC(get2("year"), get2("month") - 1, get2("day"), get2("hour"), get2("minute"), get2("second")) - first
+    return new Date(guess - offset2).toISOString()
+  } catch {
+    return new Date(guess).toISOString()
+  }
+}

@@ -38,7 +38,7 @@ export function github(opts: GraphOptions & { token?: string } = {}) {
       if (rows.length < 100) { truncated = false; break }
       page++
     }
-    return { platform: "github", follower: clean(login), following: out.slice(0, limit), complete: !truncated }
+    return { platform: "github", follower: clean(login), following: out.slice(0, limit), complete: !truncated && out.length <= limit }
   }
 
   return {

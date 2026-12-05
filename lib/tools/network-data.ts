@@ -29,6 +29,26 @@ type Partial = {
   connections?: Array<Record<string, unknown> & { user_id: string; person_id: string; phone?: string | null; i_follow?: boolean; follows_me?: boolean }>
 }
 
+const later = (a: unknown, b: unknown) => (typeof a === "string" && (typeof b !== "string" || a > b) ? a : (b ?? a ?? null))
+const num = (v: unknown) => (typeof v === "number" ? v : 0)
+
+/**
+ * One user's two rows for the same person: flags OR'd, latest dates, all sources. Counts add
+ * up when both rows come from one file (separate records, e.g. Instagram and contacts), but
+ * two files for the same user are snapshots, so the larger count wins.
+ */
+function combine(a: Record<string, unknown>, b: Record<string, unknown>, sameFile: boolean): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...a }
+  for (const k of ["i_follow", "follows_me"]) out[k] = Boolean(a[k]) || Boolean(b[k])
+  for (const k of ["dm_count", "comment_count", "like_count", "met_count", "email_count"]) {
+    if (k in a || k in b) out[k] = sameFile ? num(a[k]) + num(b[k]) : Math.max(num(a[k]), num(b[k]))
+  }
+  for (const k of ["last_dm_at", "last_met_at", "last_email_at", "updated_at"]) if (k in a || k in b) out[k] = later(a[k], b[k])
+  out.phone = a.phone ?? b.phone ?? null
+  out.sources = [...new Set([...((a.sources as string[]) ?? []), ...((b.sources as string[]) ?? [])])].sort()
+  return out
+}
+
 /** Merge networks into one, unifying people who share a handle or a phone number. */
 export function mergeNetworks(parts: Partial[], now = new Date()): Network {
   const at = now.toISOString()
@@ -60,7 +80,9 @@ export function mergeNetworks(parts: Partial[], now = new Date()): Network {
     const k = `${a}>${b}`
     if (!follows.has(k)) follows.set(k, { follower_id: a, followed_id: b, platform, seen_at: at })
   }
-  for (const p of parts) {
+  // Per connection, one combined row per file; files are folded together at the end.
+  const perFile = new Map<string, Map<number, Record<string, unknown>>>()
+  for (const [fileIndex, p] of parts.entries()) {
     for (const row of p.people ?? []) {
       const id = root(row.id)
       const prev = people.get(id) as Record<string, unknown> | undefined
@@ -81,12 +103,21 @@ export function mergeNetworks(parts: Partial[], now = new Date()): Network {
     for (const c of p.connections ?? []) {
       const person = root(c.person_id)
       const k = `${c.user_id}>${person}`
-      if (!connections.has(k)) connections.set(k, { ...c, person_id: person } as unknown as NetConnection)
+      // Two of a user's rows can turn out to be one person (an Instagram handle and a phone
+      // contact, linked by a friend's file): combine them rather than keep only the first.
+      const files = perFile.get(k) ?? perFile.set(k, new Map()).get(k)!
+      const prev = files.get(fileIndex)
+      files.set(fileIndex, prev ? combine(prev, c, true) : { ...c, person_id: person })
       // The user's own follows, from their export, are public facts others can route through.
       const me = userPerson.get(c.user_id)
       if (me && c.i_follow) follow(me, person)
       if (me && c.follows_me) follow(person, me)
     }
+  }
+  // Same user in several files = snapshots: the larger count wins, whatever the file order.
+  for (const [k, files] of perFile) {
+    const rows = [...files.values()]
+    connections.set(k, rows.slice(1).reduce((acc, r) => combine(acc, r, false), rows[0]) as unknown as NetConnection)
   }
   for (const u of users.values()) {
     if (!people.has(u.person_id)) people.set(u.person_id, { id: u.person_id, name: u.name ?? null, bio: null, city: null, followers: null, org: null, role: null, refreshed_at: at } as unknown as NetPerson)

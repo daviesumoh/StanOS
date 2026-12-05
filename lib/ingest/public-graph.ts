@@ -4,7 +4,7 @@
 
 import type { Contact, Platform } from "./types.ts"
 
-export type Fetch = (url: string, init?: { headers?: Record<string, string> }) => Promise<{
+export type Fetch = (url: string, init?: { headers?: Record<string, string>; redirect?: "manual" | "follow" }) => Promise<{
   ok: boolean
   status: number
   json(): Promise<unknown>

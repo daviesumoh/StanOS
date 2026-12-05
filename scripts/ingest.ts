@@ -49,7 +49,7 @@ function open(p: string): Files {
 const all: Contact[] = []
 try {
   for (const p of paths) {
-    const { kinds, contacts } = parseAll(open(p), { selfEmails: emails, selfName: name })
+    const { kinds, contacts } = parseAll(open(p), { selfEmails: emails, selfName: name, selfHandles })
     console.log(`${basename(p)}: ${kinds.join(", ") || "nothing recognised"} (${contacts.length} rows)`)
     all.push(...contacts)
   }
