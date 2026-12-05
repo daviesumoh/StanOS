@@ -1,0 +1,130 @@
+-- Rules the database enforces, so no caller can write rows that break them.
+begin;
+create extension if not exists pgtap with schema extensions;
+set search_path to public, extensions;
+
+select plan(17);
+
+insert into people (id, name) values
+  ('bbbbbbbb-0000-4000-8000-000000000001', 'User'),
+  ('bbbbbbbb-0000-4000-8000-000000000002', 'Friend'),
+  ('bbbbbbbb-0000-4000-8000-000000000003', 'Target'),
+  ('bbbbbbbb-0000-4000-8000-000000000004', 'Other user');
+insert into users (id, person_id, phone) values
+  ('cccccccc-0000-4000-8000-000000000001', 'bbbbbbbb-0000-4000-8000-000000000001', '+14165550181'),
+  ('cccccccc-0000-4000-8000-000000000004', 'bbbbbbbb-0000-4000-8000-000000000004', '+14165550184');
+insert into requests (id, user_id, text) values
+  ('dddddddd-0000-4000-8000-000000000001', 'cccccccc-0000-4000-8000-000000000001', 'first'),
+  ('dddddddd-0000-4000-8000-000000000004', 'cccccccc-0000-4000-8000-000000000004', 'second');
+
+-- Handles
+
+insert into handles (platform, handle, person_id, platform_user_id)
+  values ('instagram', 'friend_demo', 'bbbbbbbb-0000-4000-8000-000000000002', '700000002');
+
+select throws_ok(
+  $$insert into handles (platform, handle, person_id) values ('instagram', 'Friend_Demo', 'bbbbbbbb-0000-4000-8000-000000000003')$$,
+  '23514', null, 'handles must be lowercase');
+
+select throws_ok(
+  $$insert into handles (platform, handle, person_id) values ('instagram', 'friend_demo', 'bbbbbbbb-0000-4000-8000-000000000003')$$,
+  '23505', null, 'a handle belongs to one person per platform');
+
+select throws_ok(
+  $$insert into handles (platform, handle, person_id, platform_user_id) values ('instagram', 'renamed_demo', 'bbbbbbbb-0000-4000-8000-000000000003', '700000002')$$,
+  '23505', null, 'a platform user id belongs to one handle row');
+
+select lives_ok(
+  $$insert into handles (platform, handle, person_id, platform_user_id) values ('x', 'friend_demo', 'bbbbbbbb-0000-4000-8000-000000000002', '700000002')$$,
+  'the same handle and id may exist on another platform');
+
+select throws_ok(
+  $$insert into handles (platform, handle, person_id) values ('myspace', 'friend_demo', 'bbbbbbbb-0000-4000-8000-000000000002')$$,
+  '23514', null, 'unknown platforms are rejected');
+
+-- Users and connections
+
+select throws_ok(
+  $$insert into users (person_id, phone) values ('bbbbbbbb-0000-4000-8000-000000000002', '416-555-0182')$$,
+  '23514', null, 'user phones must be E.164');
+
+select throws_ok(
+  $$insert into connections (user_id, person_id, sources) values ('cccccccc-0000-4000-8000-000000000001', 'bbbbbbbb-0000-4000-8000-000000000002', '{}')$$,
+  '23514', null, 'a connection needs at least one source');
+
+select throws_ok(
+  $$insert into connections (user_id, person_id, sources) values ('cccccccc-0000-4000-8000-000000000001', 'bbbbbbbb-0000-4000-8000-000000000002', '{gossip}')$$,
+  '23514', null, 'connection sources come from a fixed list');
+
+select throws_ok(
+  $$insert into follows (follower_id, followed_id, platform) values ('bbbbbbbb-0000-4000-8000-000000000002', 'bbbbbbbb-0000-4000-8000-000000000002', 'instagram')$$,
+  '23514', null, 'a person cannot follow themselves');
+
+-- Intros
+
+select throws_ok(
+  $$insert into intros (request_id, user_id, friend_id, target_id, score, reason)
+    values ('dddddddd-0000-4000-8000-000000000001', 'cccccccc-0000-4000-8000-000000000001',
+            'bbbbbbbb-0000-4000-8000-000000000003', 'bbbbbbbb-0000-4000-8000-000000000003', 1, 'x')$$,
+  '23514', null, 'the friend cannot be the target');
+
+select throws_ok(
+  $$insert into intros (request_id, user_id, target_id, score, reason, status)
+    values ('dddddddd-0000-4000-8000-000000000001', 'cccccccc-0000-4000-8000-000000000001',
+            'bbbbbbbb-0000-4000-8000-000000000003', 1, 'x', 'pending')$$,
+  '23514', null, 'unknown intro statuses are rejected');
+
+insert into intros (request_id, user_id, friend_id, target_id, score, reason, status, friend_asked_at)
+  values ('dddddddd-0000-4000-8000-000000000001', 'cccccccc-0000-4000-8000-000000000001',
+          'bbbbbbbb-0000-4000-8000-000000000002', 'bbbbbbbb-0000-4000-8000-000000000003', 3, 'x', 'asking_friend', now());
+
+select throws_ok(
+  $$insert into intros (request_id, user_id, friend_id, target_id, score, reason, status, friend_asked_at)
+    values ('dddddddd-0000-4000-8000-000000000004', 'cccccccc-0000-4000-8000-000000000004',
+            'bbbbbbbb-0000-4000-8000-000000000002', 'bbbbbbbb-0000-4000-8000-000000000001', 2, 'x', 'asking_friend', now())$$,
+  '23505', null, 'a friend has at most one open ask, even across users');
+
+select lives_ok(
+  $$insert into intros (request_id, user_id, friend_id, target_id, score, reason, status)
+    values ('dddddddd-0000-4000-8000-000000000004', 'cccccccc-0000-4000-8000-000000000004',
+            'bbbbbbbb-0000-4000-8000-000000000002', 'bbbbbbbb-0000-4000-8000-000000000001', 2, 'x', 'proposed')$$,
+  'a friend with an open ask can still appear in proposed intros');
+
+-- Messages, chats and sales
+
+insert into chats (id, linq_chat_id, kind, user_id)
+  values ('eeeeeeee-0000-4000-8000-000000000001', 'test-dm', 'dm', 'cccccccc-0000-4000-8000-000000000001');
+insert into messages (chat_id, sender_id, direction, body, linq_message_id)
+  values ('eeeeeeee-0000-4000-8000-000000000001', 'bbbbbbbb-0000-4000-8000-000000000001', 'in', 'hi', 'test-msg-1');
+
+select throws_ok(
+  $$insert into messages (chat_id, sender_id, direction, body, linq_message_id)
+    values ('eeeeeeee-0000-4000-8000-000000000001', 'bbbbbbbb-0000-4000-8000-000000000001', 'in', 'hi', 'test-msg-1')$$,
+  '23505', null, 'a retried Linq webhook cannot store the same message twice');
+
+select throws_ok(
+  $$insert into chats (linq_chat_id, kind, user_id) values ('test-dm-2', 'dm', 'cccccccc-0000-4000-8000-000000000001')$$,
+  '23505', null, 'a user has one private thread');
+
+insert into sales (user_id, order_id, amount_cents, currency, sold_at)
+  values ('cccccccc-0000-4000-8000-000000000001', 'order-1', 4900, 'USD', now());
+
+select throws_ok(
+  $$insert into sales (user_id, order_id, amount_cents, currency, sold_at)
+    values ('cccccccc-0000-4000-8000-000000000001', 'order-1', 4900, 'USD', now())$$,
+  '23505', null, 'a retried sale webhook cannot record the same order twice');
+
+-- Deleting a user removes their private data but not the shared cache.
+
+delete from users where id = 'cccccccc-0000-4000-8000-000000000001';
+
+select ok(
+  not exists (select 1 from requests where user_id = 'cccccccc-0000-4000-8000-000000000001')
+  and not exists (select 1 from intros where user_id = 'cccccccc-0000-4000-8000-000000000001')
+  and not exists (select 1 from messages where chat_id = 'eeeeeeee-0000-4000-8000-000000000001')
+  and exists (select 1 from people where id = 'bbbbbbbb-0000-4000-8000-000000000001'),
+  'deleting a user removes their requests, intros and messages and keeps their person row'
+);
+
+select * from finish();
+rollback;
