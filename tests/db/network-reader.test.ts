@@ -54,7 +54,7 @@ describe("pathsTo", () => {
     const rollback = new Error("rollback")
     await assert.rejects(
       sql.begin(async (tx) => {
-        const txReader = postgresNetworkReader(tx as unknown as postgres.Sql)
+        const txReader = postgresNetworkReader(tx)
         const [noor] = await tx<{ last_met_at: Date; last_email_at: Date }[]>`
           update connections
              set met_count = 2, last_met_at = now() - interval '3 days',
@@ -151,7 +151,7 @@ describe("isUser and name", () => {
     const rollback = new Error("rollback")
     await assert.rejects(
       sql.begin(async (tx) => {
-        const txReader = postgresNetworkReader(tx as unknown as postgres.Sql)
+        const txReader = postgresNetworkReader(tx)
         await tx`insert into people (id, name) values (${UNKNOWN}, null)`
         assert.equal(await txReader.name(UNKNOWN), "Someone")
         await tx`insert into handles (platform, handle, person_id, followers) values
@@ -167,7 +167,7 @@ describe("isUser and name", () => {
     const rollback = new Error("rollback")
     await assert.rejects(
       sql.begin(async (tx) => {
-        const txReader = postgresNetworkReader(tx as unknown as postgres.Sql)
+        const txReader = postgresNetworkReader(tx)
         await tx`insert into people (id, name) values (${UNKNOWN}, '   ')`
         // Same followers, and both unknown: ordered by platform, then handle.
         await tx`insert into handles (platform, handle, person_id, followers) values
