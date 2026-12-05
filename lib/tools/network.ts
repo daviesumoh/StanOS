@@ -100,16 +100,19 @@ export async function findPathsTool(store: Store, ctx: ToolContext, targetIds: s
   const result = await findPaths(
     { user_id: ctx.userId, request_id: "tool", target_ids: targetIds },
     new SeedNetwork(store),
-    writer, // Rohan's saveProposed writes the rows; this only collects them
+    writer, // Rohan's saveProposed writes the rows; this collects their link codes and signals
     { now: ctx.now ?? new Date(), perTarget: 3 },
   )
+  // insertProposed gets the rows in result.paths order; they carry the link code and signals.
   return {
-    intros: result.paths.map((p) => ({
+    intros: result.paths.map((p, i) => ({
       intro_id: introId(p.friend_id, p.target_id),
       friend_id: p.friend_id,
       target_id: p.target_id,
       score: p.score,
       reason: p.reason,
+      signals: collected[i]?.signals ?? p.breakdown,
+      link_code: collected[i]?.link_code,
     })),
   }
 }

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto"
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
+import type { IntroSignals } from "@/lib/tools/types"
 
 export type PersonRow = {
   id: string
@@ -90,6 +91,10 @@ export type IntroRow = {
   relay_reason?: "declined" | "expired" | "never_sent" | null
   /** When the intro started waiting for a busy target (waiting_target); expiry counts from here. */
   waiting_since?: string | null
+  /** Ranking's four factors at proposal time (intros.signals); null if not proposed by ranking. */
+  signals?: IntroSignals | null
+  /** Tracked-link code for Stan sale attribution (intros.link_code). */
+  link_code?: string | null
 }
 
 export type AccountRow = {
