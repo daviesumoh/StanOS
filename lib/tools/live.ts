@@ -1,0 +1,134 @@
+// Real tool implementations where they exist, stubs for the rest (issue #3; tool registry #2).
+//
+// - find_paths: Luke's ranking over the network (lib/tools/network.ts).
+// - search_people: hybrid embedding search (lib/embed) when STANOS_SEARCH=hybrid, else the
+//   keyword stub. The local model downloads once (~25 MB) on first use.
+// - load_event: reads the public event page (lib/ingest/load-event.ts), turns hosts and
+//   featured guests into people, and ranks paths to them. STANOS_EVENTS=stub keeps the stub.
+
+import { createHash } from "node:crypto"
+import type { Store } from "@/lib/db/memory"
+import { cached, localEmbedder, type Embedder } from "@/lib/embed/embedder.ts"
+import { semanticSearch } from "@/lib/embed/search.ts"
+import { personId } from "@/lib/ingest/merge.ts"
+import { loadEvent, type LoadedEvent } from "@/lib/ingest/load-event.ts"
+import type { Contact } from "@/lib/ingest/types.ts"
+import { proposal } from "@/lib/ranking/drafts.ts"
+import { findPathsTool } from "@/lib/tools/network"
+import { addPerson, network, personByHandle, type NetHandle, type NetPerson } from "@/lib/tools/network-data"
+import { callStub, connectionsFor, toPerson } from "@/lib/tools/stubs"
+import type { PathIntro, ToolContext, ToolInput, ToolName, ToolOutput } from "@/lib/tools/types"
+
+type Fetch = Parameters<typeof loadEvent>[1]
+
+export interface LiveDeps {
+  embedder?: Embedder
+  fetch?: Fetch
+}
+
+let sharedEmbedder: Embedder | null = null
+const embedderFor = (deps: LiveDeps) => deps.embedder ?? (sharedEmbedder ??= cached(localEmbedder()))
+
+export async function runTool<K extends ToolName>(
+  store: Store,
+  ctx: ToolContext,
+  name: K,
+  input: ToolInput[K],
+  deps: LiveDeps = {},
+): Promise<ToolOutput[K]> {
+  if (name === "find_paths") {
+    return (await findPathsTool(store, ctx, (input as ToolInput["find_paths"]).target_ids)) as ToolOutput[K]
+  }
+  if (name === "search_people" && (deps.embedder || process.env.STANOS_SEARCH === "hybrid")) {
+    try {
+      return (await searchPeople(ctx, input as ToolInput["search_people"], embedderFor(deps))) as ToolOutput[K]
+    } catch {
+      // The model is an optional dependency; without it, keyword search still works.
+    }
+  }
+  if (name === "load_event" && (deps.fetch || process.env.STANOS_EVENTS !== "stub")) {
+    const url = (input as ToolInput["load_event"]).url
+    if (url) return (await loadEventTool(store, ctx, url, deps.fetch)) as unknown as ToolOutput[K]
+  }
+  return callStub(name, ctx, input)
+}
+
+/** Niche search over people the user doesn't already know. */
+async function searchPeople(ctx: ToolContext, input: ToolInput["search_people"], embedder: Embedder): Promise<ToolOutput["search_people"]> {
+  const friends = new Set(connectionsFor(ctx.userId).map((c) => c.person_id))
+  const self = network.users.find((u) => u.id === ctx.userId)?.person_id
+  const pool = network.people.filter((p) => !friends.has(p.id) && p.id !== self).map(toPerson)
+  // Follower counts live on handles. The embedding filter still reads a single number.
+  const searchable = pool.map((person) => {
+    const counts = person.handles.map((handle) => handle.followers).filter((count): count is number => count != null)
+    return { ...person, followers: counts.length ? Math.max(...counts) : null }
+  })
+  const hits = await semanticSearch(input.query, searchable, embedder, { k: 10, filters: input.filters, minScore: 0.3 })
+  const byId = new Map(pool.map((p) => [p.id, p]))
+  return { people: hits.map((h) => byId.get(h.id)!).filter(Boolean) }
+}
+
+export type LiveEventOutput = ToolOutput["load_event"] & {
+  /** The text the requester gets once the event is read (sent by the job runner). */
+  summary: string
+  /** Ranked paths to the people going; the top one is what the summary proposes. */
+  intros: PathIntro[]
+  needs_screenshot: boolean
+}
+
+function normalizeUrl(url: string): string {
+  const u = url.trim()
+  return /^https?:\/\//i.test(u) ? u : `https://${u}`
+}
+
+/** An event guest as a network person: matched by handle, or added with a stable id. */
+function personFor(c: Contact): string | null {
+  for (const h of c.handles) {
+    const found = personByHandle(h.platform, h.handle)
+    if (found) return found.id
+  }
+  const key = c.handles[0] ? `${c.handles[0].platform}:${c.handles[0].handle}` : c.name ? `name:${c.name}` : null
+  if (!key) return null
+  const id = personId(`event:${key}`)
+  addPerson(
+    { id, name: c.name, bio: c.role ?? null, city: null, followers: null, org: c.org ?? null, role: c.role ?? null, refreshed_at: new Date().toISOString() } as unknown as NetPerson,
+    c.handles.map((h) => ({ platform: h.platform, handle: h.handle, person_id: id, url: null }) as unknown as NetHandle),
+  )
+  return id
+}
+
+export async function loadEventTool(store: Store, ctx: ToolContext, url: string, fetchImpl?: Fetch): Promise<LiveEventOutput> {
+  const ev: LoadedEvent = await loadEvent(normalizeUrl(url), fetchImpl)
+  const eventId = `00000000-0000-4000-b000-${createHash("sha256").update(url).digest("hex").slice(0, 12)}`
+  if (!ev.title) {
+    return { event_id: eventId, title: "", attendee_ids: [], intros: [], needs_screenshot: true,
+      summary: "I couldn't read that event page. Send me a screenshot of the guest list and I'll check who you can meet." }
+  }
+  const ids = [...new Set([...ev.hosts, ...ev.guests].map(personFor).filter((id): id is string => Boolean(id)))]
+  const self = network.users.find((u) => u.id === ctx.userId)?.person_id
+  const friends = new Set(connectionsFor(ctx.userId).map((c) => c.person_id))
+  const attendees = ids.filter((id) => id !== self)
+  const known = attendees.filter((id) => friends.has(id))
+  const strangers = attendees.filter((id) => !friends.has(id))
+  const { intros } = strangers.length ? await findPathsTool(store, ctx, strangers) : { intros: [] as PathIntro[] }
+
+  const name = (id: string | null) => network.people.find((p) => p.id === id)?.name?.split(/\s+/)[0] ?? null
+  const handleOf = (id: string) => network.handles.find((h) => h.person_id === id && h.platform === "instagram")?.handle
+  const lines: string[] = []
+  const shown = ev.hosts.length + ev.guests.length
+  lines.push(`${ev.title}: I can see ${shown} of ${ev.guest_count ?? shown} people going.`)
+  if (known.length) {
+    const names = known.map(name).filter(Boolean).slice(0, 3)
+    if (names.length) lines.push(`You already know ${names.join(", ")}.`)
+  }
+  const top = intros[0]
+  if (top) {
+    const target = handleOf(top.target_id) ? `@${handleOf(top.target_id)}` : (name(top.target_id) ?? "them")
+    lines.push(proposal({ user: "you", friend: name(top.friend_id) ?? undefined, target, reason: top.reason, purpose: "meeting up at the event", alternatives: intros.length - 1 }))
+  } else if (ev.needs_screenshot) {
+    lines.push("Nobody you can reach on the public list. Screenshot the full guest list and send it to me, and I'll check again.")
+  } else {
+    lines.push("Nobody on the list is connected to your network yet.")
+  }
+  return { event_id: eventId, title: ev.title, attendee_ids: attendees, intros, needs_screenshot: ev.needs_screenshot, summary: lines.join(" ") }
+}

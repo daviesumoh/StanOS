@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import seed from "@/fixtures/network.json"
+import { network as seed } from "@/lib/tools/network-data"
 import type {
   FindPathsInput,
   LoadEventInput,
@@ -19,27 +19,48 @@ import type {
 type SeedPerson = (typeof seed.people)[number]
 type SeedHandle = (typeof seed.handles)[number]
 
-const handlesByPerson = new Map<string, SeedHandle[]>()
-for (const handle of seed.handles) {
-  const list = handlesByPerson.get(handle.person_id) ?? []
-  list.push(handle)
-  handlesByPerson.set(handle.person_id, list)
+// Rebuilt when load_event adds people at runtime.
+let indexed = -1
+let byPerson = new Map<string, SeedHandle[]>()
+const handlesByPerson = {
+  get(personId: string): SeedHandle[] | undefined {
+    if (indexed !== seed.handles.length) {
+      byPerson = new Map()
+      for (const handle of seed.handles) {
+        const list = byPerson.get(handle.person_id) ?? []
+        list.push(handle)
+        byPerson.set(handle.person_id, list)
+      }
+      indexed = seed.handles.length
+    }
+    return byPerson.get(personId)
+  },
 }
 
 const userPersonIds = new Set(seed.users.map((user) => user.person_id))
 
-function toPerson(row: SeedPerson): Person {
+function followerCount(row: SeedPerson): number | null {
+  const listed = (handlesByPerson.get(row.id) ?? [])
+    .map((handle) => ("followers" in handle && typeof handle.followers === "number" ? handle.followers : null))
+    .filter((count): count is number => count != null)
+  if (listed.length) return Math.max(...listed)
+  return row.followers
+}
+
+export function toPerson(row: SeedPerson): Person {
+  const count = followerCount(row)
   return {
     id: row.id,
     name: row.name,
     bio: row.bio,
     city: row.city,
-    followers: row.followers,
     org: row.org,
     role: row.role,
     handles: (handlesByPerson.get(row.id) ?? []).map((handle) => ({
       platform: handle.platform as Platform,
       handle: handle.handle,
+      followers: "followers" in handle && typeof handle.followers === "number" ? handle.followers : count,
+      platform_user_id: "platform_user_id" in handle && typeof handle.platform_user_id === "string" ? handle.platform_user_id : null,
     })),
     is_user: userPersonIds.has(row.id),
   }
@@ -62,8 +83,9 @@ function searchPeople(ctx: ToolContext, input: SearchPeopleInput): { people: Per
   const people = seed.people.filter((row) => {
     if (friends.has(row.id)) return false
     if (filters?.city && row.city?.toLowerCase() !== filters.city.toLowerCase()) return false
-    if (filters?.followers_min != null && (row.followers ?? 0) < filters.followers_min) return false
-    if (filters?.followers_max != null && (row.followers ?? 0) > filters.followers_max) return false
+    const followers = followerCount(row) ?? 0
+    if (filters?.followers_min != null && followers < filters.followers_min) return false
+    if (filters?.followers_max != null && followers > filters.followers_max) return false
     if (filters?.platform && !(handlesByPerson.get(row.id) ?? []).some((handle) => handle.platform === filters.platform)) return false
     const text = blob(row)
     return tokens.every((token) => text.includes(token))
@@ -86,9 +108,8 @@ function lookupPerson(_ctx: ToolContext, input: LookupPersonInput): { people: Pe
   return { people: people.map(toPerson) }
 }
 
-function connectionsFor(userId: string) {
-  if (userId !== seed.demo_user_id) return []
-  return seed.connections
+export function connectionsFor(userId: string) {
+  return seed.connections.filter((connection) => connection.user_id === userId)
 }
 
 function myNetwork(ctx: ToolContext, input: MyNetworkInput): { people: Person[] } {

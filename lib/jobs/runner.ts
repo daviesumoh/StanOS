@@ -1,5 +1,5 @@
 import type { Messenger } from "@/lib/intros/flow"
-import { askDraft, expireDue, retryQueuedRelays, sendAsk } from "@/lib/intros/flow"
+import { askDraft, expireDue, retryQueuedRelays, sendAsk, tellUser } from "@/lib/intros/flow"
 import { targetAskText } from "@/lib/intros/wording"
 import { fixturePerson } from "@/lib/directory"
 import type { Store } from "@/lib/db/memory"
@@ -44,13 +44,15 @@ async function runDueOnce(store: Store, messenger: Messenger, now: Date): Promis
       store.completeJob(job.id, now.toISOString())
       continue
     }
-    const payload = job.payload as { instagram?: string; x?: string; summary?: string; body?: string }
+    const payload = job.payload as { instagram?: string; x?: string; summary?: string; body?: string; intro_id?: string | null }
     const text = job.kind === "scrape"
       ? `Network scrape finished for @${payload.instagram} and @${payload.x}. Connections show up once Davies's scraper lands.`
       : job.kind === "slow_tool"
         ? (payload.summary ?? "Done.")
         : (payload.body ?? "Reminder.")
-    await messenger.send(user.phone, text)
+    // A slow tool that proposed an intro (load_event) is logged with it, so a YES answers it.
+    if (job.kind === "slow_tool" && payload.intro_id) await tellUser(store, user.id, text, payload.intro_id, messenger)
+    else await messenger.send(user.phone, text)
     store.completeJob(job.id, now.toISOString())
   }
 }

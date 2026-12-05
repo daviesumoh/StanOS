@@ -57,10 +57,10 @@ erDiagram
 
 | Column | Type | Notes |
 | --- | --- | --- |
-| platform | text | `instagram`, `x`, `linkedin`, `tiktok` |
+| platform | text | `instagram`, `x`, `linkedin`, `tiktok`, `facebook`, `snapchat`, `telegram`, `whatsapp`, `discord`, `bluesky`, `github`, `mastodon`, `youtube`, `threads`, `luma` |
 | handle | text | Lowercased |
 | person_id | uuid fk → people | |
-| platform_user_id | text, null | The platform's own id. Usernames change and this doesn't; exports give only usernames, so it can be null |
+| platform_user_id | text, null | The platform's own id. Usernames change and this doesn't. Most exports give only usernames, so it can be null; the X archive gives only ids, so those rows wait for a lookup to fill `handle` |
 | followers | int | Audience on this platform |
 | url | text | |
 | updated_at | timestamptz | |
@@ -108,7 +108,7 @@ Primary key `(person_id, platform)`.
 | Column | Type | Notes |
 | --- | --- | --- |
 | user_id | uuid fk → users | |
-| provider | text | `x`, `gmail`, `stan`, `kernel:luma`, `kernel:linkedin`, `kernel:instagram` |
+| provider | text | `x`, `gmail`, `stan`, `kernel:luma`, `kernel:linkedin`, `kernel:instagram`, `google_calendar`, `luma_host`, `eventbrite`, `browser:luma` |
 | external_id | text | Composio connection id, Stan account id, or Kernel profile id |
 | status | text | `active`, `revoked` |
 | connected_at | timestamptz | |
@@ -123,12 +123,17 @@ Primary key `(user_id, provider)`.
 | person_id | uuid fk → people | |
 | i_follow | bool | User follows them on any platform |
 | follows_me | bool | They follow the user on any platform |
-| dm_count | int | From the Instagram export |
+| dm_count | int | One-to-one messages, from any export (Instagram, Facebook, LinkedIn, X, TikTok, Snapchat, Telegram, WhatsApp, Discord) |
 | last_dm_at | timestamptz | |
 | comment_count | int | Comments either way |
 | like_count | int | |
 | phone | text | From contacts, if known |
-| sources | text[] | `ig_scrape`, `x_scrape`, `ig_export`, `linkedin`, `contacts`, `manual` |
+| met_count | int | Past calendar meetings of 8 people or fewer |
+| last_met_at | timestamptz, null | |
+| email_count | int | Emails both ways; only people the user has written to |
+| last_email_at | timestamptz, null | |
+| connected_on | timestamptz, null | When the platform says they connected (LinkedIn, Facebook, Snapchat) |
+| sources | text[] | `ig_scrape`, `x_scrape`, `ig_export`, `linkedin`, `contacts`, `manual`, `fb_export`, `calendar`, `gmail`, `x_export`, `tiktok_export`, `snapchat_export`, `telegram_export`, `whatsapp_export`, `discord_export`, `bluesky`, `github`, `mastodon`, `event`, `screenshot`, `browser` |
 | updated_at | timestamptz | |
 
 Primary key `(user_id, person_id)`. Index on `person_id`.
@@ -167,7 +172,10 @@ Primary key `(user_id, person_id)`. Index on `person_id`.
 | link_code | text, unique | Tracked link for Stan sales |
 | link_clicks | int | Clicks on the tracked link |
 | awaiting_id | uuid, generated | Who the intro is waiting on; see below |
-| signals | jsonb | Ranking factors at proposal time: `user_friend`, `friend_target`, `availability`, `yes_rate`. Used to fit the point values to outcomes |
+| signals | jsonb, null | Ranking factors at proposal time: `user_friend` and `friend_target` (whole points, 1 to 4), `availability` (0 to 1) and `yes_rate` (0 to 1). Used to fit the point values to outcomes. Null for intros not proposed by ranking |
+| relay | text, null | `queued`, `pending`, `told`, `kept`: the friend's choice about telling the requester after the target declined or went quiet (one hop) |
+| relay_reason | text, null | `declined`, `expired`, `never_sent`, so a retried prompt says the right thing |
+| waiting_since | timestamptz, null | When a `waiting_target` intro started waiting; its expiry counts from here |
 | created_at | timestamptz | |
 
 `awaiting_id` is generated from the status: the friend while `asking_friend`, the target while `asking_target`, otherwise null. A unique index on it means a person has at most one open ask across both roles, even when two senders race.

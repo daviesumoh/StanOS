@@ -77,3 +77,31 @@ test('a friend who says no falls; one who says yes rises', () => {
   const no = score(C('a', base, ft, { yes_count: 0, answered_count: 2 }), NOW).score;
   assert.ok(yes > neutral && neutral > no, `${yes} > ${neutral} > ${no}`);
 });
+
+test('meetings, email threads and contacts count as ties', () => {
+  const ft = { target_follows_friend: true };
+  const met = score(C('m', { met_count: 2, last_met_at: ago(40) }, ft, {}, 'Noor'), NOW);
+  assert.equal(met.breakdown.user_friend, 3);
+  assert.equal(met.reason, 'Jess follows Noor, and you met Noor recently.');
+  // A meeting counts for 180 days; a DM for 90.
+  assert.equal(score(C('m', { met_count: 1, last_met_at: ago(170) }, ft), NOW).breakdown.user_friend, 3);
+  assert.equal(score(C('m', { met_count: 1, last_met_at: ago(190) }, ft), NOW).breakdown.user_friend, 0);
+  const mail = score(C('e', { email_count: 3, last_email_at: ago(3) }, ft, {}, 'Dev'), NOW);
+  assert.equal(mail.breakdown.user_friend, 3);
+  assert.equal(mail.reason, 'Jess follows Dev, and you emailed Dev this week.');
+  assert.equal(score(C('e', { email_count: 3, last_email_at: ago(100) }, ft), NOW).breakdown.user_friend, 0);
+  const saved = score(C('c', { in_contacts: true }, ft, {}, 'Omar'), NOW);
+  assert.equal(saved.breakdown.user_friend, 2);
+  assert.equal(saved.reason, 'Jess follows Omar, and Omar is in your contacts.');
+  // A DM still wins the reason when both are recent.
+  assert.match(score(C('b', { dm_count: 1, last_dm_at: ago(2), met_count: 1, last_met_at: ago(1) }, ft, {}, 'Bo'), NOW).reason, /you DMed Bo/);
+});
+
+test('tie-break uses the latest one-to-one contact of any kind', () => {
+  const ft = { target_follows_friend: true };
+  const r = rankPaths([
+    C('dm_old', { dm_count: 1, last_dm_at: ago(30) }, ft),
+    C('met_new', { met_count: 1, last_met_at: ago(2) }, ft),
+  ], NOW);
+  assert.deepEqual(r.map((p) => p.friend_id), ['met_new', 'dm_old']);
+});

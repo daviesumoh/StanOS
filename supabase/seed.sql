@@ -121,49 +121,51 @@ insert into chats (id, linq_chat_id, kind, user_id) values
   ('50000000-0000-4000-8000-000000000004', 'seed-dm-lena',  'dm',    '20000000-0000-4000-8000-000000000004'),
   ('50000000-0000-4000-8000-000000000005', 'seed-group-1',  'group', '20000000-0000-4000-8000-000000000004');
 
+-- signals are the ranking factors behind each score; their product is the score.
+-- The direct path to Lena has none, so the seed has a null too.
 insert into intros (id, request_id, user_id, friend_id, target_id, score, reason, channel, status,
                     user_yes_at, friend_asked_at, friend_answer, target_asked_at, target_answer,
-                    chat_id, link_code, link_clicks, created_at) values
+                    chat_id, link_code, link_clicks, created_at, signals) values
   -- Request 1 (Avery, makeup creator).
   ('40000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000001',
    '10000000-0000-4000-8000-000000000005', '10000000-0000-4000-8000-000000000009', 1, 'Noor follows Jess.',
-   null, 'proposed', null, null, null, null, null, null, null, 0, now() - interval '2 hours'),
+   null, 'proposed', null, null, null, null, null, null, null, 0, now() - interval '2 hours', '{"user_friend": 2, "friend_target": 1, "availability": 1, "yes_rate": 0.5}'),
   ('40000000-0000-4000-8000-000000000003', '30000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000001',
    '10000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000009', 9, 'Priya and Jess follow each other, and you DMed Priya last week.',
-   'imessage', 'asking_friend', now() - interval '1 hour', now() - interval '1 hour', null, null, null, null, null, 0, now() - interval '2 hours'),
+   'imessage', 'asking_friend', now() - interval '1 hour', now() - interval '1 hour', null, null, null, null, null, 0, now() - interval '2 hours', '{"user_friend": 4, "friend_target": 3, "availability": 1, "yes_rate": 0.75}'),
   -- Request 2 (Avery, Lena): a friend path and a direct path.
   ('40000000-0000-4000-8000-000000000004', '30000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000001',
    '10000000-0000-4000-8000-000000000003', '10000000-0000-4000-8000-000000000004', 4, 'Lena follows Sam on X.',
-   'imessage', 'approved', now() - interval '10 minutes', null, null, null, null, null, null, 0, now() - interval '1 hour'),
+   'imessage', 'approved', now() - interval '10 minutes', null, null, null, null, null, null, 0, now() - interval '1 hour', '{"user_friend": 4, "friend_target": 2, "availability": 1, "yes_rate": 0.5}'),
   ('40000000-0000-4000-8000-000000000005', '30000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000001',
    null, '10000000-0000-4000-8000-000000000004', 1, 'Lena is on StanOS. No mutual friend, but StanOS can ask her directly.',
-   null, 'proposed', null, null, null, null, null, null, null, 0, now() - interval '1 hour'),
+   null, 'proposed', null, null, null, null, null, null, null, 0, now() - interval '1 hour', null),
   -- Request 3 (Avery, Kai, finished): one of each closed status.
   ('40000000-0000-4000-8000-000000000006', '30000000-0000-4000-8000-000000000003', '20000000-0000-4000-8000-000000000001',
    '10000000-0000-4000-8000-000000000006', '10000000-0000-4000-8000-000000000010', 3, 'Theo and Kai follow each other.',
-   'manual', 'connected', now() - interval '29 days', now() - interval '29 days', 'yes', null, null, null, 'seedk7qm2x', 3, now() - interval '30 days'),
+   'manual', 'connected', now() - interval '29 days', now() - interval '29 days', 'yes', null, null, null, 'seedk7qm2x', 3, now() - interval '30 days', '{"user_friend": 2, "friend_target": 3, "availability": 1, "yes_rate": 0.5}'),
   ('40000000-0000-4000-8000-000000000002', '30000000-0000-4000-8000-000000000003', '20000000-0000-4000-8000-000000000001',
    '10000000-0000-4000-8000-000000000005', '10000000-0000-4000-8000-000000000010', 0.5, 'You follow Noor.',
-   null, 'skipped', null, null, null, null, null, null, null, 0, now() - interval '30 days'),
+   null, 'skipped', null, null, null, null, null, null, null, 0, now() - interval '30 days', '{"user_friend": 1, "friend_target": 1, "availability": 1, "yes_rate": 0.5}'),
   ('40000000-0000-4000-8000-000000000007', '30000000-0000-4000-8000-000000000003', '20000000-0000-4000-8000-000000000001',
    '10000000-0000-4000-8000-000000000003', '10000000-0000-4000-8000-000000000010', 2, 'You and Sam follow each other.',
-   'imessage', 'declined', now() - interval '30 days', now() - interval '30 days', 'no', null, null, null, null, 0, now() - interval '30 days'),
+   'imessage', 'declined', now() - interval '30 days', now() - interval '30 days', 'no', null, null, null, null, 0, now() - interval '30 days', '{"user_friend": 3, "friend_target": 1, "availability": 1, "yes_rate": 0.67}'),
   ('40000000-0000-4000-8000-000000000008', '30000000-0000-4000-8000-000000000003', '20000000-0000-4000-8000-000000000001',
    '10000000-0000-4000-8000-000000000007', '10000000-0000-4000-8000-000000000010', 0.5, 'Mia is in your contacts.',
-   'manual', 'expired', now() - interval '35 days', now() - interval '35 days', null, null, null, null, null, 0, now() - interval '35 days'),
+   'manual', 'expired', now() - interval '35 days', now() - interval '35 days', null, null, null, null, null, 0, now() - interval '35 days', '{"user_friend": 1, "friend_target": 1, "availability": 1, "yes_rate": 0.5}'),
   -- Request 4 (Priya, Kai): Omar has an open ask, so he is unavailable to Avery.
   ('40000000-0000-4000-8000-000000000009', '30000000-0000-4000-8000-000000000004', '20000000-0000-4000-8000-000000000002',
    '10000000-0000-4000-8000-000000000008', '10000000-0000-4000-8000-000000000010', 2, 'You and Omar follow each other.',
-   'x_dm', 'asking_friend', now() - interval '2 days', now() - interval '2 days', null, null, null, null, null, 0, now() - interval '2 days'),
+   'x_dm', 'asking_friend', now() - interval '2 days', now() - interval '2 days', null, null, null, null, null, 0, now() - interval '2 days', '{"user_friend": 2, "friend_target": 2, "availability": 1, "yes_rate": 0.5}'),
   -- Request 5 (Sam, Lena): Priya said yes and Lena has an open ask as target.
   ('40000000-0000-4000-8000-000000000010', '30000000-0000-4000-8000-000000000005', '20000000-0000-4000-8000-000000000003',
    '10000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000004', 3, 'Priya is on StanOS.',
-   'imessage', 'asking_target', now() - interval '4 hours', now() - interval '4 hours', 'yes', now() - interval '3 hours', null, null, null, 0, now() - interval '4 hours'),
+   'imessage', 'asking_target', now() - interval '4 hours', now() - interval '4 hours', 'yes', now() - interval '3 hours', null, null, null, 0, now() - interval '4 hours', '{"user_friend": 3, "friend_target": 2, "availability": 1, "yes_rate": 0.5}'),
   -- Request 6 (Lena, Priya): everyone is a user, so the intro opened a group.
   ('40000000-0000-4000-8000-000000000011', '30000000-0000-4000-8000-000000000006', '20000000-0000-4000-8000-000000000004',
    '10000000-0000-4000-8000-000000000003', '10000000-0000-4000-8000-000000000002', 6, 'Sam and Priya follow each other, and you DM Sam.',
    'imessage', 'connected', now() - interval '10 days', now() - interval '10 days', 'yes', now() - interval '9 days', 'yes',
-   '50000000-0000-4000-8000-000000000005', null, 0, now() - interval '10 days');
+   '50000000-0000-4000-8000-000000000005', null, 0, now() - interval '10 days', '{"user_friend": 4, "friend_target": 3, "availability": 1, "yes_rate": 0.5}');
 
 insert into messages (chat_id, sender_id, direction, body, intro_id, linq_message_id, created_at) values
   ('50000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', 'in',
@@ -202,3 +204,10 @@ insert into jobs (kind, user_id, run_at, payload, done_at) values
 
 insert into webhook_deliveries (delivery_id, received_at) values
   ('seed-delivery-1', now() - interval '2 hours');
+
+-- One placeholder vector, so the access test reads every table. Real vectors come from
+-- lib/embed (all-MiniLM-L6-v2, 384-d); this one just points along the first axis.
+insert into person_embeddings (person_id, model, embedding, text_hash) values
+  ('10000000-0000-4000-8000-000000000009', 'seed-placeholder',
+   (array[1::float8] || array_fill(0::float8, array[383]))::extensions.vector,
+   repeat('0', 64));

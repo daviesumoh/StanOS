@@ -7,10 +7,9 @@ export type Person = {
   name: string | null
   bio: string | null
   city: string | null
-  followers: number | null
   org: string | null
   role: string | null
-  handles: Array<{ platform: Platform; handle: string }>
+  handles: Array<{ platform: Platform; handle: string; followers: number | null; platform_user_id: string | null }>
   is_user: boolean
 }
 
@@ -52,7 +51,13 @@ export type PathIntro = {
   target_id: string
   score: number
   reason: string
+  /** The four ranking factors at proposal time (intros.signals), for fitting point values. */
+  signals?: IntroSignals
+  /** Tracked-link code for Stan sale attribution (intros.link_code). */
+  link_code?: string
 }
+
+export type IntroSignals = { user_friend: number; friend_target: number; availability: number; yes_rate: number }
 
 export type LoadEventInput = {
   url?: string

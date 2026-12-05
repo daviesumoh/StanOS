@@ -1,0 +1,123 @@
+// The network the tools read. By default the seed fixture. Set STANOS_NETWORK to one or more
+// files written by `npm run ingest` (comma-separated) to run on real exports instead:
+//
+//   STANOS_NETWORK=data/luke.json,data/rohan.json npm run dev
+//
+// Several files are merged into one graph. The same person in two files (same handle on a
+// platform, or same phone) becomes one person, and every user's connections become follows.
+// That is how a friend → target link appears without scraping: Rohan's export says who Rohan
+// follows, so when Luke asks for someone Rohan follows, Rohan is the path.
+//
+// Until Davies's Postgres store (#17) lands, this is the read side of the network.
+
+import { readFileSync } from "node:fs"
+import seed from "@/fixtures/network.json"
+
+export type Network = typeof seed
+export type NetPerson = Network["people"][number]
+export type NetHandle = Network["handles"][number]
+export type NetFollow = Network["follows"][number]
+export type NetUser = Network["users"][number]
+export type NetConnection = Network["connections"][number]
+
+type Partial = {
+  demo_user_id?: string
+  people?: Array<Record<string, unknown> & { id: string }>
+  handles?: Array<{ platform: string; handle: string; person_id: string; url?: string | null }>
+  follows?: Array<{ follower_id: string; followed_id: string; platform?: string; seen_at?: string }>
+  users?: Array<Record<string, unknown> & { id: string; person_id: string; phone?: string | null }>
+  connections?: Array<Record<string, unknown> & { user_id: string; person_id: string; phone?: string | null; i_follow?: boolean; follows_me?: boolean }>
+}
+
+/** Merge networks into one, unifying people who share a handle or a phone number. */
+export function mergeNetworks(parts: Partial[], now = new Date()): Network {
+  const at = now.toISOString()
+  const canon = new Map<string, string>() // any person id → canonical id
+  const byKey = new Map<string, string>() // "instagram:priya" or "phone:+1…" → canonical id
+  const root = (id: string): string => {
+    let r = id
+    while (canon.has(r) && canon.get(r) !== r) r = canon.get(r)!
+    return r
+  }
+  const claim = (key: string, id: string) => {
+    const seen = byKey.get(key)
+    if (!seen) byKey.set(key, root(id))
+    else if (root(seen) !== root(id)) canon.set(root(id), root(seen))
+  }
+  for (const p of parts) {
+    for (const h of p.handles ?? []) claim(`${h.platform}:${h.handle.toLowerCase()}`, h.person_id)
+    for (const u of p.users ?? []) if (u.phone) claim(`phone:${u.phone}`, u.person_id)
+    for (const c of p.connections ?? []) if (c.phone) claim(`phone:${c.phone}`, c.person_id)
+  }
+
+  const people = new Map<string, NetPerson>()
+  const handles = new Map<string, NetHandle>()
+  const follows = new Map<string, NetFollow>()
+  const users = new Map<string, NetUser>()
+  const connections = new Map<string, NetConnection>()
+  const follow = (a: string, b: string, platform = "instagram") => {
+    if (a === b) return
+    const k = `${a}>${b}`
+    if (!follows.has(k)) follows.set(k, { follower_id: a, followed_id: b, platform, seen_at: at })
+  }
+  for (const p of parts) {
+    for (const row of p.people ?? []) {
+      const id = root(row.id)
+      const prev = people.get(id) as Record<string, unknown> | undefined
+      const merged: Record<string, unknown> = { ...row, id }
+      // Keep what the first file knew; fill gaps from later ones.
+      if (prev) for (const [k, v] of Object.entries(prev)) if (v != null) merged[k] = v
+      people.set(id, merged as unknown as NetPerson)
+    }
+    for (const h of p.handles ?? []) {
+      const k = `${h.platform}:${h.handle.toLowerCase()}`
+      if (!handles.has(k)) handles.set(k, { platform: h.platform, handle: h.handle, person_id: root(h.person_id), url: h.url ?? null } as NetHandle)
+    }
+    for (const f of p.follows ?? []) follow(root(f.follower_id), root(f.followed_id), f.platform)
+    for (const u of p.users ?? []) {
+      if (!users.has(u.id)) users.set(u.id, { city: null, created_at: at, name: null, ...u, person_id: root(u.person_id) } as unknown as NetUser)
+    }
+    const userPerson = new Map((p.users ?? []).map((u) => [u.id, root(u.person_id)]))
+    for (const c of p.connections ?? []) {
+      const person = root(c.person_id)
+      const k = `${c.user_id}>${person}`
+      if (!connections.has(k)) connections.set(k, { ...c, person_id: person } as unknown as NetConnection)
+      // The user's own follows, from their export, are public facts others can route through.
+      const me = userPerson.get(c.user_id)
+      if (me && c.i_follow) follow(me, person)
+      if (me && c.follows_me) follow(person, me)
+    }
+  }
+  for (const u of users.values()) {
+    if (!people.has(u.person_id)) people.set(u.person_id, { id: u.person_id, name: u.name ?? null, bio: null, city: null, followers: null, org: null, role: null, refreshed_at: at } as unknown as NetPerson)
+  }
+  return {
+    demo_user_id: parts.find((p) => p.demo_user_id)?.demo_user_id ?? [...users.keys()][0] ?? "",
+    people: [...people.values()],
+    handles: [...handles.values()],
+    follows: [...follows.values()],
+    users: [...users.values()],
+    connections: [...connections.values()],
+  } as Network
+}
+
+function load(): Network {
+  const files = (process.env.STANOS_NETWORK ?? "").split(",").map((s) => s.trim()).filter(Boolean)
+  if (!files.length) return seed
+  return mergeNetworks(files.map((f) => JSON.parse(readFileSync(f, "utf8")) as Partial))
+}
+
+export const network: Network = load()
+
+/** People added at runtime (event guests not in anyone's network yet). */
+export function addPerson(person: NetPerson, personHandles: NetHandle[]): void {
+  if (!network.people.some((p) => p.id === person.id)) network.people.push(person)
+  for (const h of personHandles) {
+    if (!network.handles.some((x) => x.platform === h.platform && x.handle.toLowerCase() === h.handle.toLowerCase())) network.handles.push(h)
+  }
+}
+
+export function personByHandle(platform: string, handle: string): NetPerson | null {
+  const h = network.handles.find((x) => x.platform === platform && x.handle.toLowerCase() === handle.toLowerCase())
+  return h ? network.people.find((p) => p.id === h.person_id) ?? null : null
+}

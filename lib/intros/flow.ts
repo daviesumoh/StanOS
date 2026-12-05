@@ -10,13 +10,12 @@ export type Messenger = {
   group(phones: string[], text: string): Promise<SentMessage>
 }
 
-const OPEN_ASK = new Set(["asking_friend", "asking_target"])
 const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000
 
 export function blankIntro(input: {
   id: string
   userId: string
-  requestId: string | null
+  requestId: string
   path: PathIntro
 }): IntroRow {
   return {
@@ -37,6 +36,8 @@ export function blankIntro(input: {
     chat_id: null,
     draft: null,
     relay: null,
+    signals: input.path.signals ?? null,
+    link_code: input.path.link_code ?? null,
   }
 }
 
@@ -46,13 +47,14 @@ function proposalId(userId: string, requestId: string | null, friendId: string |
 }
 
 export function saveProposed(store: Store, userId: string, requestId: string | null, paths: PathIntro[]): IntroRow | null {
+  if (!requestId) return null
   let top: IntroRow | null = null
   for (const path of paths) {
     let id = proposalId(userId, requestId, path.friend_id, path.target_id)
     const existing = store.findIntro(id)
     if (existing && !(existing.user_id === userId && existing.status === "proposed")) id = randomUUID()
     const row = store.insertIntro(blankIntro({ id, userId, requestId, path }))
-    if (!top || (row.score ?? 0) > (top.score ?? 0)) top = row
+    if (!top || row.score > top.score) top = row
   }
   return top
 }
@@ -78,10 +80,6 @@ function person(personId: string | null) {
   return fixturePerson(personId)
 }
 
-function hasOpenAsk(store: Store, personId: string, exceptId: string): boolean {
-  return store.listIntros().some((intro) => intro.id !== exceptId && OPEN_ASK.has(intro.status) && (intro.friend_id === personId || intro.target_id === personId))
-}
-
 function userHasX(store: Store, userId: string): boolean {
   return store.listAccounts(userId).some((account) => account.provider === "x")
 }
@@ -102,7 +100,18 @@ export async function sendAsk(input: {
   const whoId = input.to === "friend" ? intro.friend_id : intro.target_id
   const who = person(whoId)
   const name = who?.name ?? "them"
-  if (whoId && hasOpenAsk(input.store, whoId, intro.id)) {
+  const open = whoId ? openAskFor(input.store, whoId) : null
+  if (open && open.id !== intro.id) {
+    const stamp = input.now.toISOString()
+    // awaiting_id is only set while asking someone. A second ask to that person waits,
+    // and only the target leg has a status for that wait.
+    if (input.to === "target") {
+      input.store.updateIntro(intro.id, {
+        status: "waiting_target",
+        draft: input.draft,
+        waiting_since: intro.waiting_since ?? stamp,
+      })
+    }
     return { waiting: true, channel: "manual", text: `${name} already has an open ask. I'll send this when it clears.` }
   }
   const stamp = input.now.toISOString()
@@ -154,7 +163,7 @@ export async function openIntro(input: {
   if (everyone && requester?.phone && target?.phone) {
     const phones = [requester.phone, friend?.phone, target.phone].filter((phone): phone is string => Boolean(phone))
     const sent = await input.messenger.group([...new Set(phones)], blurb)
-    const chat = input.store.createChat({ linqChatId: sent.chatId, kind: "group", userId: null })
+    const chat = input.store.createChat({ linqChatId: sent.chatId, kind: "group", userId: intro.user_id })
     input.store.updateIntro(intro.id, { status: "connected", chat_id: chat.id, channel: "imessage" })
     return `You're in a group with ${names}.`
   }
@@ -168,7 +177,7 @@ export function offerNext(store: Store, requestId: string | null, userId: string
   const next = store
     .listIntros()
     .filter((intro) => intro.user_id === userId && intro.request_id === requestId && intro.status === "proposed")
-    .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))[0]
+    .sort((a, b) => b.score - a.score)[0]
   if (!next) return null
   return { text: proposalText(store, next), introId: next.id }
 }
