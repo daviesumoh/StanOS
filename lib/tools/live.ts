@@ -116,7 +116,9 @@ export async function loadEventTool(store: Store, ctx: ToolContext, url: string,
   const handleOf = (id: string) => network.handles.find((h) => h.person_id === id && h.platform === "instagram")?.handle
   const lines: string[] = []
   const shown = ev.hosts.length + ev.guests.length
-  lines.push(`${ev.title}: I can see ${shown} of ${ev.guest_count ?? shown} people going.`)
+  // Some events hide the count (0 or missing); never say "3 of 0".
+  const total = Math.max(ev.guest_count ?? 0, shown)
+  lines.push(total > shown ? `${ev.title}: I can see ${shown} of ${total} people going.` : `${ev.title}: I can see ${shown} people going.`)
   if (known.length) {
     const names = known.map(name).filter(Boolean).slice(0, 3)
     if (names.length) lines.push(`You already know ${names.join(", ")}.`)
