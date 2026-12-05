@@ -1,4 +1,4 @@
-import seed from "@/fixtures/network.json"
+import { network as seed } from "@/lib/tools/network-data"
 
 export type KnownPerson = {
   personId: string

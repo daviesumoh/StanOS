@@ -15,6 +15,12 @@ export interface PathRow {
   follows_me: boolean;
   dm_count: number;
   last_dm_at: string | null;
+  /** From imports (calendar, email, contacts); optional until the columns land (#1). */
+  met_count?: number;
+  last_met_at?: string | null;
+  email_count?: number;
+  last_email_at?: string | null;
+  in_contacts?: boolean;
   target_follows_friend: boolean;
   friend_follows_target: boolean;
 }
@@ -106,6 +112,11 @@ export async function findPaths(
           follows_me: row.follows_me,
           dm_count: row.dm_count,
           last_dm_at: row.last_dm_at,
+          met_count: row.met_count,
+          last_met_at: row.last_met_at,
+          email_count: row.email_count,
+          last_email_at: row.last_email_at,
+          in_contacts: row.in_contacts,
           friend_is_user: await net.isUser(row.friend_id),
         },
         friend_target: {

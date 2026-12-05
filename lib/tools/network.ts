@@ -1,11 +1,11 @@
 // Bridges Rohan's seed network + store to Luke's ranking (lib/ranking).
 //
-// Public facts (people, follows, connections) come from fixtures/network.json until Davies's
-// lib/network lands; intro history (open asks, answers, past connections) comes from the live
+// Public facts (people, follows, connections) come from lib/tools/network-data.ts (the seed, or
+// real exports via STANOS_NETWORK) until Davies's lib/network lands; intro history (open asks, answers, past connections) comes from the live
 // store, so availability and yes rates change as the demo runs.
 
 import { createHash } from "node:crypto"
-import seed from "@/fixtures/network.json"
+import { network as seed } from "@/lib/tools/network-data"
 import type { Store } from "@/lib/db/memory"
 import type { IntroWriter, NetworkReader, PathRow, ProposedIntro } from "@/lib/ranking/find-paths.ts"
 import { findPaths } from "@/lib/ranking/find-paths.ts"
@@ -13,7 +13,16 @@ import type { History } from "@/lib/ranking/rank.ts"
 import type { Tie } from "@/lib/ranking/drafts.ts"
 import type { PathIntro, ToolContext } from "@/lib/tools/types"
 
-const follows = (a: string, b: string) => seed.follows.some((f) => f.follower_id === a && f.followed_id === b)
+// A set, since a real export has thousands of follows; rebuilt if the list grows.
+let followSet = new Set<string>()
+let followCount = -1
+const follows = (a: string, b: string) => {
+  if (followCount !== seed.follows.length) {
+    followSet = new Set(seed.follows.map((f) => `${f.follower_id}>${f.followed_id}`))
+    followCount = seed.follows.length
+  }
+  return followSet.has(`${a}>${b}`)
+}
 
 export class SeedNetwork implements NetworkReader {
   constructor(private store: Store) {}
@@ -29,15 +38,24 @@ export class SeedNetwork implements NetworkReader {
   async pathsTo(user: string, target: string): Promise<PathRow[]> {
     return seed.connections
       .filter((c) => c.user_id === user && (follows(target, c.person_id) || follows(c.person_id, target)))
-      .map((c) => ({
+      .map((row) => {
+        // Imported networks (npm run ingest) carry these; the seed doesn't.
+        const c = row as typeof row & { met_count?: number; last_met_at?: string | null; email_count?: number; last_email_at?: string | null }
+        return {
         friend_id: c.person_id,
         i_follow: c.i_follow,
         follows_me: c.follows_me,
         dm_count: c.dm_count,
         last_dm_at: c.last_dm_at,
+        met_count: c.met_count,
+        last_met_at: c.last_met_at,
+        email_count: c.email_count,
+        last_email_at: c.last_email_at,
+        in_contacts: c.sources.includes("contacts"),
         target_follows_friend: follows(target, c.person_id),
         friend_follows_target: follows(c.person_id, target),
-      }))
+        }
+      })
   }
 
   async connectedBefore(friend: string, target: string) {
@@ -91,16 +109,19 @@ export async function findPathsTool(store: Store, ctx: ToolContext, targetIds: s
   const result = await findPaths(
     { user_id: ctx.userId, request_id: "tool", target_ids: targetIds },
     new SeedNetwork(store),
-    writer, // Rohan's saveProposed writes the rows; this only collects them
+    writer, // Rohan's saveProposed writes the rows; this collects their link codes and signals
     { now: ctx.now ?? new Date(), perTarget: 3 },
   )
+  // insertProposed gets the rows in result.paths order; they carry the link code and signals.
   return {
-    intros: result.paths.map((p) => ({
+    intros: result.paths.map((p, i) => ({
       intro_id: introId(p.friend_id, p.target_id),
       friend_id: p.friend_id,
       target_id: p.target_id,
       score: p.score,
       reason: p.reason,
+      signals: collected[i]?.signals ?? p.breakdown,
+      link_code: collected[i]?.link_code,
     })),
   }
 }
