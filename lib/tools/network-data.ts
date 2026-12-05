@@ -10,7 +10,9 @@
 //
 // Until Davies's Postgres store (#17) lands, this is the read side of the network.
 
-import { readFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
+import path from "node:path"
+import { dataDir, persistent } from "@/lib/cache"
 import seed from "@/fixtures/network.json"
 import { parseTeam, teamNetwork } from "@/lib/demo/team.ts"
 
@@ -145,8 +147,53 @@ function load(): Network {
 
 export const network: Network = load()
 
+// ---- Saved writes. Scrapes, Google sync and event guests change the network at runtime; each
+// change is logged to data/network-overlay.json and replayed at startup, so a restart keeps
+// them. In memory only under tests or STANOS_PERSIST=0. The Postgres write side replaces this.
+
+type Op = ["person", NetPerson, NetHandle[]] | ["connection", ConnectionWrite] | ["follow", string, string, string]
+const overlayFile = () => path.join(dataDir(), "network-overlay.json")
+const ops: Op[] = []
+const seenOps = new Set<string>() // a re-sync repeats identical writes; log each once
+let replaying = false
+let saveTimer: ReturnType<typeof setTimeout> | null = null
+
+function record(op: Op): void {
+  if (replaying) return
+  const key = JSON.stringify(op[0] === "connection" ? ["connection", { ...op[1], updated_at: undefined }] : op)
+  if (seenOps.has(key)) return
+  seenOps.add(key)
+  ops.push(op)
+  if (!persistent() || saveTimer) return
+  saveTimer = setTimeout(() => {
+    saveTimer = null
+    mkdirSync(path.dirname(overlayFile()), { recursive: true })
+    writeFileSync(`${overlayFile()}.tmp`, JSON.stringify(ops))
+    renameSync(`${overlayFile()}.tmp`, overlayFile())
+  }, 1000)
+  saveTimer.unref?.()
+}
+
+function replay(): void {
+  if (!persistent() || !existsSync(overlayFile())) return
+  let saved: Op[] = []
+  try { saved = JSON.parse(readFileSync(overlayFile(), "utf8")) as Op[] } catch { return }
+  replaying = true
+  try {
+    for (const op of saved) {
+      if (op[0] === "person") addPerson(op[1], op[2])
+      else if (op[0] === "connection") addConnection(op[1])
+      else addFollow(op[1], op[2], op[3])
+    }
+  } finally {
+    replaying = false
+  }
+  for (const op of saved) { ops.push(op); seenOps.add(JSON.stringify(op)) }
+}
+
 /** People added at runtime (event guests not in anyone's network yet). */
 export function addPerson(person: NetPerson, personHandles: NetHandle[]): void {
+  record(["person", person, personHandles])
   if (!network.people.some((p) => p.id === person.id)) network.people.push(person)
   for (const h of personHandles) {
     if (!network.handles.some((x) => x.platform === h.platform && x.handle.toLowerCase() === h.handle.toLowerCase())) network.handles.push(h)
@@ -177,6 +224,7 @@ export type ConnectionWrite = {
 }
 
 export function addConnection(row: ConnectionWrite): void {
+  record(["connection", row])
   let prev = network.connections.find((c) => c.user_id === row.user_id && c.person_id === row.person_id) as Record<string, unknown> | undefined
   if (!prev) {
     prev = {
@@ -198,5 +246,8 @@ export function addConnection(row: ConnectionWrite): void {
 export function addFollow(follower: string, followed: string, platform: string): void {
   if (follower === followed) return
   if (network.follows.some((f) => f.follower_id === follower && f.followed_id === followed)) return
+  record(["follow", follower, followed, platform])
   network.follows.push({ follower_id: follower, followed_id: followed, platform, seen_at: new Date().toISOString() } as NetFollow)
 }
+
+replay()

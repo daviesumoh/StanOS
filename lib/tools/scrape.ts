@@ -8,6 +8,7 @@
 // Budget: every run is capped at $0.50 (runActor), and STANOS_APIFY_MAX_RUNS (default 30) caps
 // runs per server process. A target is scraped at most once per process.
 
+import { DAY, remember } from "@/lib/cache"
 import { followingOf, type ApifyOptions } from "@/lib/ingest/apify.ts"
 import { personId } from "@/lib/ingest/merge.ts"
 import { handle as norm } from "@/lib/ingest/util.ts"
@@ -20,10 +21,13 @@ let runs = 0
 const maxRuns = () => Number(process.env.STANOS_APIFY_MAX_RUNS ?? 30)
 export const apifyOn = (o: ApifyOptions = {}) => Boolean(o.token ?? process.env.APIFY_TOKEN)
 
+/** Who an account follows: cached 7 days (data/cache.json), so a restart or a second ask doesn't pay again. */
 async function following(platform: Platform, handle: string, limit: number, o: ApifyOptions) {
-  if (runs >= maxRuns()) throw new Error(`Apify run cap (${maxRuns()}) reached`)
-  runs++
-  return followingOf(platform, handle, limit, o)
+  return remember("apify:following", `${platform}:${handle}:${limit}`, 7 * DAY, async () => {
+    if (runs >= maxRuns()) throw new Error(`Apify run cap (${maxRuns()}) reached`)
+    runs++
+    return followingOf(platform, handle, limit, o)
+  })
 }
 
 /** The person for an account, found by handle or added. */

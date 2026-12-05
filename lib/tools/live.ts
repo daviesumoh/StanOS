@@ -14,6 +14,7 @@ import { personId } from "@/lib/ingest/merge.ts"
 import { loadEvent, type LoadedEvent } from "@/lib/ingest/load-event.ts"
 import type { Contact } from "@/lib/ingest/types.ts"
 import { proposal } from "@/lib/ranking/drafts.ts"
+import { cacheGet, cacheSet, HOUR } from "@/lib/cache"
 import { type ApifyOptions } from "@/lib/ingest/apify.ts"
 import { saveProposed } from "@/lib/intros/flow"
 import { purposeOf } from "@/lib/intros/wording"
@@ -132,7 +133,13 @@ function personFor(c: Contact): string | null {
 }
 
 export async function loadEventTool(store: Store, ctx: ToolContext, url: string, fetchImpl?: Fetch): Promise<LiveEventOutput> {
-  const ev: LoadedEvent = await loadEvent(normalizeUrl(url), fetchImpl)
+  // Successful reads are cached for an hour: the same link from several people is one fetch.
+  const page = normalizeUrl(url)
+  let ev = cacheGet<LoadedEvent>("event", page)
+  if (!ev) {
+    ev = await loadEvent(page, fetchImpl)
+    if (ev.title) cacheSet("event", page, ev, HOUR)
+  }
   const eventId = `00000000-0000-4000-b000-${createHash("sha256").update(url).digest("hex").slice(0, 12)}`
   if (!ev.title) {
     return { event_id: eventId, title: "", attendee_ids: [], intros: [], needs_screenshot: true,

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
-import { describe, it } from "node:test"
+import { beforeEach, describe, it } from "node:test"
+import { clearCache } from "@/lib/cache"
 import seed from "@/fixtures/network.json"
 import { createMemoryStore } from "@/lib/db/memory"
 import { hashEmbedder } from "@/lib/embed/embedder.ts"
@@ -23,6 +24,8 @@ const lumaPage = (guests: Array<Record<string, string>>) => `<html><body><script
 const fakeFetch = (html: string) => async () => ({ ok: true, status: 200, text: async () => html })
 
 describe("load_event on a real page", () => {
+  beforeEach(() => clearCache("event")) // each test serves its own page for the same URL
+
   it("matches guests to the network by handle and proposes the best path", async () => {
     const store = createMemoryStore()
     const ev = await loadEventTool(store, ctx, "lu.ma/glam", fakeFetch(lumaPage([
