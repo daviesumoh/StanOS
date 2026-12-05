@@ -15,7 +15,7 @@ export function purposeOf(goal: Partial<Goal> | null | undefined): string {
     case "sponsor": return "a brand partnership"
     case "event": return "meeting up at the event"
     case "sale": return goal.offering_hint ? `their ${goal.offering_hint}` : "a collab"
-    default: return "connecting"
+    default: return "" // no purpose given: drafts leave out "about …"
   }
 }
 

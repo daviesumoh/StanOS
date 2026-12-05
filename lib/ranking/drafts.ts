@@ -8,6 +8,9 @@
 import type { ScoredPath } from './rank.ts';
 import { safeFirstName, safePhrase } from './safe-text.ts';
 
+/** " about a collab", or nothing when the request named no purpose ("I want to meet Davies"). */
+const about = (c: { purpose: string }) => (c.purpose ? ` about ${c.purpose}` : '');
+
 /** The friend -> target signal behind a path. Asks state only this, never "you know them". */
 export type Tie = 'connected_before' | 'mutual_follow' | 'target_follows_friend' | 'friend_follows_target';
 
@@ -51,7 +54,7 @@ const offerPhrase = (c: DraftContext) => (c.offer ? ` around ${c.offer.title}` :
 export function proposal(raw: DraftContext): string {
   const c = clean(raw);
   const more = c.alternatives ? ` (${c.alternatives} other ${c.alternatives === 1 ? 'path' : 'paths'} if not.)` : '';
-  if (!c.friend) return trim(`${c.reason} Want me to ask ${c.target} about ${c.purpose}? YES or NO.${more}`);
+  if (!c.friend) return trim(`${c.reason} Want me to ask ${c.target}${about(c)}? YES or NO.${more}`);
   return trim(`${c.reason} Ask ${c.friend} to introduce you to ${c.target}? YES or NO.${more}`);
 }
 
@@ -71,7 +74,7 @@ export function askFriend(raw: DraftContext): string {
   if (!c.friend) throw new Error('askFriend needs a friend');
   if (!c.tie) throw new Error('askFriend needs the tie, from tieOf(path)');
   return trim(
-    `Hey ${c.friend}, ${c.user} wants to connect with ${c.target} about ${c.purpose}${offerPhrase(c)}. ` +
+    `Hey ${c.friend}, ${c.user} wants to connect with ${c.target}${about(c)}${offerPhrase(c)}. ` +
     `${tieLine(c.tie, c.target)} Up for it? YES or NO.`,
   );
 }
@@ -81,7 +84,7 @@ export function askTarget(raw: DraftContext): string {
   const c = clean(raw);
   const who = c.user_blurb ? `${c.user} (${c.user_blurb})` : c.user;
   const via = c.friend ? `${c.friend} wants to introduce you to ${who}` : `${who} would like to connect with you`;
-  return trim(`Hi ${c.target}, ${via} about ${c.purpose}${offerPhrase(c)}. Want me to put you in a group chat? YES or NO.`);
+  return trim(`Hi ${c.target}, ${via}${about(c)}${offerPhrase(c)}. Want me to put you in a group chat? YES or NO.`);
 }
 
 /** Forward blurb the friend sends wherever they already talk to the target. */
@@ -90,7 +93,7 @@ export function forwardBlurb(raw: DraftContext): string {
   const who = c.user_blurb ? `${c.user}, ${c.user_blurb}` : c.user;
   const offer = c.offer ? ` They're thinking ${c.offer.title}${c.link ? ` (${c.link})` : ''}.` : '';
   return trim(
-    `Hey ${c.target}! Want to introduce you to ${who}. They'd love to talk about ${c.purpose}.${offer} ` +
+    `Hey ${c.target}! Want to introduce you to ${who}. ${c.purpose ? `They'd love to talk about ${c.purpose}.` : `They'd love to connect.`}${offer} ` +
     `Happy to make a group chat if you're up for it.`,
   );
 }

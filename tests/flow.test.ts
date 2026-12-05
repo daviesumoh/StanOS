@@ -59,7 +59,7 @@ describe("intro lifecycle", () => {
     assert.match(replyOf(first), /Instagram and X/)
     const handles = await text(h, "+14165550100", "@alexplans @alexplans_x", "m2")
     assert.equal(replyOf(handles), "On it.")
-    assert.ok(h.sent.some((line) => line.includes("Network scrape finished")))
+    assert.ok(h.sent.some((line) => line.includes("You're set up")))
     const user = h.store.findUserByPhone("+14165550100")
     h.store.setHandles(user!.person_id, [
       { platform: "instagram", handle: "alexplans" },
