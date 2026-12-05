@@ -18,12 +18,25 @@
     "composio:check": "tsx scripts/composio-check.ts"
   },
   "dependencies": {
+    "@radix-ui/react-checkbox": "^1.4.2",
+    "@radix-ui/react-label": "^2.1.18",
+    "@radix-ui/react-progress": "^1.2.2",
+    "@radix-ui/react-separator": "^1.2.1",
+    "@radix-ui/react-slot": "^1.5.1",
+    "@tailwindcss/postcss": "^4.3.5",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "framer-motion": "^15.0.1",
+    "lucide-react": "^1.88.0",
     "next": "^15.5.4",
     "passkit-generator": "^3.7.0",
     "postgres": "^4.2.0",
     "qrcode": "^1.5.4",
     "react": "^19.1.1",
-    "react-dom": "^19.1.1"
+    "react-dom": "^19.1.1",
+    "tailwind-merge": "^3.7.3",
+    "tailwindcss": "^4.3.5",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^22.18.0",

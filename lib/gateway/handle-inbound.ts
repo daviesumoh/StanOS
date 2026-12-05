@@ -3,7 +3,10 @@ import { parseRules, type Goal } from "@/lib/ranking/parse-request.ts"
 import { isNewAsk, mergeGoal } from "@/lib/agent/goal"
 import { CARD_COMMAND, cardCommand, GROUP_COMMAND, groupCommand, routeCard, routeGroupConsent } from "@/lib/cards/cards"
 import { CONNECT_GOOGLE, startGoogleConnect } from "@/lib/sync/flow"
-import { parseHandles, shortReply } from "@/lib/approval"
+import { shortReply } from "@/lib/approval"
+import { hashPassword } from "@/lib/auth/password"
+import { EmailTakenError, createAccount, updateProfile } from "@/lib/auth/store"
+import { continueSignup } from "@/lib/auth/signup-turn"
 import { fixtureUserByPhone } from "@/lib/directory"
 import type { Store, UserRow } from "@/lib/db/memory"
 import { runDue } from "@/lib/jobs/runner"
@@ -25,6 +28,8 @@ export async function handleInbound(input: {
   send?: (to: string, text: string) => Promise<SentMessage>
   group?: (phones: string[], text: string) => Promise<SentMessage>
   now?: Date
+  /** Keep the text in the thread when a reply fails. Web send uses this. Linq retries do not. */
+  keepOnError?: boolean
 }): Promise<HandleResult> {
   const store = input.store
   const message = input.message
@@ -76,6 +81,18 @@ export async function handleInbound(input: {
     }
     return { status: "replied", userId: created.id, createdUser: !existing, reply: reply.text }
   } catch (error) {
+    if (!acknowledged && input.keepOnError) {
+      const fallback = "I couldn't answer that just now. Your message is here. Send it again in a moment."
+      store.insertMessage({
+        chatId: chat.id,
+        senderId: null,
+        direction: "out",
+        body: fallback,
+        linqMessageId: `web-error-${input.deliveryId}`,
+        introId: null,
+      })
+      return { status: "replied", userId: created.id, createdUser: !existing, reply: fallback }
+    }
     if (!acknowledged) {
       store.deleteMessageByLinqId(message.messageId)
       store.releaseEvent(input.deliveryId)
@@ -124,27 +141,56 @@ async function decideReply(input: {
   }
 
   const handles = input.store.listHandles(input.user.person_id)
-  const ready = handles.some((handle) => handle.platform === "instagram") && handles.some((handle) => handle.platform === "x")
-  if (!ready) {
+  const signup = continueSignup(
+    {
+      name: input.user.name,
+      email: input.user.email ?? null,
+      hasPassword: Boolean(input.user.password_hash),
+      socialsSkipped: input.user.socials_skipped,
+      handles: handles.flatMap((handle) =>
+        handle.platform === "instagram" || handle.platform === "x" || handle.platform === "linkedin" || handle.platform === "tiktok"
+          ? [{ platform: handle.platform, handle: handle.handle }]
+          : [],
+      ),
+    },
+    input.text,
+  )
+  if (!signup.done) {
     // Someone answering an ask, or deciding on a relay, is never sent into sign-up.
     if (openAskFor(input.store, input.user.person_id)) return { text: "Just reply YES or NO.", introId: null }
     const relay = pendingRelays(input.store, input.user.person_id)[0]
-    if (relay && !parseHandles(input.text)) return { text: relayReminder(input.store, relay), introId: null }
-    const parsed = parseHandles(input.text)
-    if (!parsed) {
-      return { text: "Text me your Instagram and X handles, like @name and @name.", introId: null }
+    const advancing = Boolean(signup.name || signup.email || signup.password || signup.handles?.length || signup.socialsSkipped)
+    if (relay && !advancing) return { text: relayReminder(input.store, relay), introId: null }
+    if (signup.name || signup.email || signup.password || signup.socialsSkipped) {
+      input.store.updateUser(input.user.id, {
+        name: signup.name,
+        email: signup.email,
+        password: signup.password ? await hashPassword(signup.password) : undefined,
+        socialsSkipped: signup.socialsSkipped,
+      })
     }
-    input.store.setHandles(input.user.person_id, [
-      { platform: "instagram", handle: parsed.instagram },
-      { platform: "x", handle: parsed.x },
-    ])
-    input.store.enqueueJob({
-      kind: "scrape",
-      userId: input.user.id,
-      runAt: input.now.toISOString(),
-      payload: parsed,
-    })
-    return { text: "On it.", introId: null }
+    if (signup.password && input.user.name && input.user.email) {
+      try {
+        const account = await createAccount({ name: input.user.name, email: input.user.email, password: signup.password, phone: input.user.phone })
+        await updateProfile(account.id, { phone: input.user.phone })
+      } catch (error) {
+        if (!(error instanceof EmailTakenError)) throw error
+      }
+    }
+    if (signup.handles?.length) {
+      input.store.setHandles(input.user.person_id, signup.handles)
+      const instagram = signup.handles.find((handle) => handle.platform === "instagram")?.handle
+      const x = signup.handles.find((handle) => handle.platform === "x")?.handle
+      if (instagram && x) {
+        input.store.enqueueJob({
+          kind: "scrape",
+          userId: input.user.id,
+          runAt: input.now.toISOString(),
+          payload: { instagram, x },
+        })
+      }
+    }
+    return { text: signup.reply, introId: null }
   }
 
   // "connect google": Gmail, Calendar and Contacts sync through Composio (lib/sync).

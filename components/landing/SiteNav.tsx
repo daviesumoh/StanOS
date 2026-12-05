@@ -1,0 +1,185 @@
+"use client"
+
+import Link from "next/link"
+import { useEffect, useState } from "react"
+import { useSession } from "@/components/auth/use-session"
+import { Lockup } from "@/components/brand/Mark"
+import { LINQ_NUMBER_DISPLAY, LINQ_SMS } from "@/lib/linq/number"
+
+const MENUS = [
+  {
+    label: "Product",
+    items: [
+      { href: "#intro", label: "How it works", detail: "Name who you want to meet" },
+      { href: "#private", label: "In private", detail: "Each person is asked alone" },
+      { href: "#after", label: "The group", detail: "After everyone says yes" },
+    ],
+  },
+  {
+    label: "The app",
+    items: [
+      { href: "/inbox", label: "Inbox", detail: "Intros in progress" },
+      { href: "/people", label: "People", detail: "Who you can reach" },
+      { href: "/graph", label: "Graph", detail: "How they connect" },
+      { href: "/connect", label: "Connect", detail: "iMessage, X, and exports" },
+    ],
+  },
+]
+
+export function SiteNav() {
+  const [open, setOpen] = useState<string | null>(null)
+  const [mobile, setMobile] = useState(false)
+  const session = useSession()
+  const firstName = session?.profile.name.split(" ")[0]
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setOpen(null)
+        setMobile(false)
+      }
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [])
+
+  return (
+    <header className="sticky top-0 z-40 border-b border-line bg-white">
+      <div className="flex h-16 items-center gap-6 px-5 md:px-8">
+        <Link href="/" aria-label="StanOS" className="flex shrink-0 items-center">
+          <Lockup size={30} />
+        </Link>
+        <nav className="hidden items-center lg:flex" onMouseLeave={() => setOpen(null)}>
+          {MENUS.map((menu) => (
+            <div key={menu.label} className="relative" onMouseEnter={() => setOpen(menu.label)}>
+              <button
+                type="button"
+                aria-expanded={open === menu.label}
+                onClick={() => setOpen(open === menu.label ? null : menu.label)}
+                className="inline-flex items-center gap-1 rounded-lg px-3 py-2 text-[14px] font-medium text-ink-soft transition-colors duration-150 hover:text-ink"
+              >
+                {menu.label}
+                <Chevron />
+              </button>
+              {open === menu.label ? <MenuPanel items={menu.items} onPick={() => setOpen(null)} /> : null}
+            </div>
+          ))}
+          <span className="mx-3 h-5 w-px bg-line" />
+          <a href={LINQ_SMS} className="px-3 py-2 text-[14px] font-medium text-ink-soft transition-colors duration-150 hover:text-ink">
+            {LINQ_NUMBER_DISPLAY}
+          </a>
+        </nav>
+        <div className="ml-auto flex items-center gap-2">
+          {session ? (
+            <Link href="/onboarding" className="hidden px-2 py-2 text-[14px] font-medium text-ink-soft transition-colors duration-150 hover:text-ink lg:inline">
+              {firstName}
+            </Link>
+          ) : (
+            <Link href="/login" className="hidden px-2 py-2 text-[14px] font-medium text-ink-soft transition-colors duration-150 hover:text-ink lg:inline">
+              Log in
+            </Link>
+          )}
+          {session ? (
+            <Link href="/inbox" className="hidden rounded-full border border-line bg-white px-4 py-2 text-[14px] font-medium text-ink transition-colors duration-150 hover:bg-page lg:inline-flex">
+              Open app
+            </Link>
+          ) : null}
+          <a href={LINQ_SMS} className="rounded-full bg-ink px-4 py-2 text-[14px] font-medium text-white transition-transform duration-150 ease-out active:scale-[0.98]">
+            Text
+          </a>
+          <button
+            type="button"
+            aria-expanded={mobile}
+            aria-label="Menu"
+            onClick={() => setMobile((value) => !value)}
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-line lg:hidden"
+          >
+            <span className="flex w-3.5 flex-col gap-[3px]">
+              <span className="h-px bg-ink" />
+              <span className="h-px bg-ink" />
+              <span className="h-px bg-ink" />
+            </span>
+          </button>
+        </div>
+      </div>
+      {mobile ? (
+        <div className="border-t border-line px-5 py-4 lg:hidden">
+          {MENUS.map((menu) => (
+            <div key={menu.label} className="py-2">
+              <p className="px-1 text-[12px] font-semibold text-faint">{menu.label}</p>
+              <ul className="mt-1">
+                {menu.items.map((item) => (
+                  <li key={item.href}>
+                    <NavLink item={item} className="block rounded-lg px-1 py-2" onPick={() => setMobile(false)} />
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+          <div className="mt-2 flex gap-2">
+            {session ? (
+              <Link href="/inbox" onClick={() => setMobile(false)} className="inline-flex rounded-full border border-line px-4 py-2 text-[14px] font-medium">
+                Open app
+              </Link>
+            ) : (
+              <Link href="/login" onClick={() => setMobile(false)} className="inline-flex rounded-full border border-line px-4 py-2 text-[14px] font-medium">
+                Log in
+              </Link>
+            )}
+          </div>
+        </div>
+      ) : null}
+    </header>
+  )
+}
+
+function MenuPanel({ items, onPick }: { items: { href: string; label: string; detail: string }[]; onPick: () => void }) {
+  return (
+    <div className="absolute left-0 top-full z-50 w-[280px] pt-2">
+      <ul className="rounded-2xl border border-line bg-white p-2 shadow-[0_16px_40px_-24px_rgba(27,23,48,0.45)]">
+        {items.map((item) => (
+          <li key={item.href}>
+            <NavLink item={item} className="block rounded-xl px-3 py-2.5 hover:bg-page" onPick={onPick} />
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+function NavLink({
+  item,
+  className,
+  onPick,
+}: {
+  item: { href: string; label: string; detail: string }
+  className: string
+  onPick: () => void
+}) {
+  const body = (
+    <>
+      <span className="block text-[14px] font-medium text-ink">{item.label}</span>
+      <span className="mt-0.5 block text-[13px] text-mute">{item.detail}</span>
+    </>
+  )
+  if (item.href.startsWith("/")) {
+    return (
+      <Link href={item.href} className={className} onClick={onPick}>
+        {body}
+      </Link>
+    )
+  }
+  return (
+    <a href={item.href} className={className} onClick={onPick}>
+      {body}
+    </a>
+  )
+}
+
+function Chevron() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden className="text-faint">
+      <path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}

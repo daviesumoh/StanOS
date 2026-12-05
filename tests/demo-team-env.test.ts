@@ -31,6 +31,8 @@ describe("demo team from env", () => {
       const r = await handleInbound({ store, deliveryId: id, send, group: send as never, now, message: { eventId: id, messageId: id, chatId: `c-${from}`, isGroup: false, from, text, sentAt: now.toISOString() } })
       return r.status === "replied" ? r.reply : ""
     }
+    await say(LUKE, "luke.user@example.com")
+    await say(LUKE, "correct-horse")
     await say(LUKE, "@luke.stanos @luke_x")
     assert.match(await say(LUKE, "I want to meet @davies.u about a collab"), /Ask Rohan to introduce you to @davies\.u/)
   })

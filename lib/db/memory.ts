@@ -19,6 +19,10 @@ export type UserRow = {
   phone: string
   name: string | null
   city: string | null
+  email?: string | null
+  password_salt?: string | null
+  password_hash?: string | null
+  socials_skipped?: boolean
   created_at: string
 }
 
@@ -213,6 +217,10 @@ export type Store = {
   adoptUser(input: { phone: string; personId: string; name: string | null; userId?: string }): UserRow
   /** The user's name, e.g. given while onboarding from someone's card. */
   renameUser(userId: string, name: string): UserRow | null
+  updateUser(
+    id: string,
+    patch: { name?: string; email?: string; password?: { salt: string; hash: string }; socialsSkipped?: boolean },
+  ): UserRow | null
   setHandles(personId: string, handles: Array<{ platform: string; handle: string; followers?: number | null; platformUserId?: string | null }>): void
   listHandles(personId: string): HandleRow[]
   upsertAccount(input: { userId: string; provider: string; externalId: string }): AccountRow
@@ -447,6 +455,22 @@ export function createMemoryStore(saved?: {
       users.push(user)
       return user
     },
+    updateUser(id, patch) {
+      const user = users.find((item) => item.id === id)
+      if (!user) return null
+      if (patch.name !== undefined) {
+        user.name = patch.name
+        const person = people.find((item) => item.id === user.person_id)
+        if (person) person.name = patch.name
+      }
+      if (patch.email !== undefined) user.email = patch.email
+      if (patch.password) {
+        user.password_salt = patch.password.salt
+        user.password_hash = patch.password.hash
+      }
+      if (patch.socialsSkipped) user.socials_skipped = true
+      return user
+    },
     setHandles(personId, next) {
       for (let i = handles.length - 1; i >= 0; i -= 1) {
         if (handles[i]?.person_id === personId) handles.splice(i, 1)
@@ -566,6 +590,11 @@ function persist(store: Store): Store {
 }
 
 export function getStore(): Store {
+  // A dev server keeps this object across hot reloads. Rebuild it when a new method is missing.
+  if (globalStore.__stanosStore && typeof globalStore.__stanosStore.updateUser === "function") {
+    return globalStore.__stanosStore
+  }
+  globalStore.__stanosStore = undefined
   if (!globalStore.__stanosStore) {
     let saved: Parameters<typeof createMemoryStore>[0]
     if (shouldPersist() && existsSync(storePath)) {
