@@ -81,6 +81,15 @@ export type IntroRow = {
   target_answer: "yes" | "no" | null
   chat_id: string | null
   draft: string | null
+  /**
+   * After the target declines or goes quiet, the friend chooses whether the requester hears
+   * about it: "queued" = prompt not yet delivered (retried by the job runner), "pending" =
+   * friend has been asked, "told" = friend said to tell them, "kept" = friend said not to.
+   */
+  relay?: "queued" | "pending" | "told" | "kept" | null
+  relay_reason?: "declined" | "expired" | "never_sent" | null
+  /** When the intro started waiting for a busy target (waiting_target); expiry counts from here. */
+  waiting_since?: string | null
 }
 
 export type AccountRow = {

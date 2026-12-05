@@ -2,6 +2,7 @@
 //
 //   npm run demo              prints each phone's texts and what the backend did
 //   npm run demo -- --json    writes demo-trace.json too (feeds the backend explainer page)
+//   npm run demo -- --decline Jess says no: shows the one-hop rule (Priya decides what Alex hears)
 //
 // Real code paths: Rohan's gateway, reply routing, intro flow and job runner; Luke's parser,
 // ranking, find_paths and drafts. Only Linq is faked: sends are captured instead of delivered.
@@ -101,7 +102,13 @@ async function main() {
   print(await text(ALEX, "make it more casual"))
   print(await text(ALEX, "send"))
   print(await text(PRIYA, "yes"))
-  print(await text(JESS, "sure!"))
+  if (process.argv.includes("--decline")) {
+    // Jess passes: Priya hears it, Alex hears nothing until Priya says TELL.
+    print(await text(JESS, "no thanks"))
+    print(await text(PRIYA, "tell him"))
+  } else {
+    print(await text(JESS, "sure!"))
+  }
 
   const final = store.snapshot().intros.filter((i) => i.status !== "proposed").map(introView)
   console.log(`\nfinal: ${final.map((i) => `${i.friend ?? "direct"}→${i.target} ${i.status}`).join("; ")}`)

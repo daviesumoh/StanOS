@@ -5,7 +5,9 @@ import { parseHandles, shortReply } from "@/lib/approval"
 import { fixtureUserByPhone } from "@/lib/directory"
 import type { Store, UserRow } from "@/lib/db/memory"
 import { runDue } from "@/lib/jobs/runner"
-import { routeReview, routeShortReply } from "@/lib/gateway/route-reply"
+import { routeRelay, routeReview, routeShortReply } from "@/lib/gateway/route-reply"
+import { openAskFor } from "@/lib/intros/flow"
+import { pendingRelays, relayReminder } from "@/lib/gateway/route-reply"
 import type { InboundMessage } from "@/lib/linq/parse"
 import { createLinqGroup, sendLinqMessage, type SentMessage } from "@/lib/linq/send"
 
@@ -82,6 +84,10 @@ async function decideReply(input: {
   messenger: { send: (to: string, text: string) => Promise<SentMessage>; group: (phones: string[], text: string) => Promise<SentMessage> }
   now: Date
 }): Promise<{ text: string; introId: string | null }> {
+  // Explicit TELL / DON'T TELL first: they're never draft feedback or a yes to something else.
+  const relayed = await routeRelay({ store: input.store, user: input.user, text: input.text, messenger: input.messenger })
+  if (relayed) return { text: relayed.reply, introId: relayed.introId }
+
   const reviewed = await routeReview({ store: input.store, user: input.user, text: input.text, messenger: input.messenger, now: input.now })
   if (reviewed) return { text: reviewed.reply, introId: reviewed.introId }
 
@@ -101,6 +107,10 @@ async function decideReply(input: {
   const handles = input.store.listHandles(input.user.person_id)
   const ready = handles.some((handle) => handle.platform === "instagram") && handles.some((handle) => handle.platform === "x")
   if (!ready) {
+    // Someone answering an ask, or deciding on a relay, is never sent into sign-up.
+    if (openAskFor(input.store, input.user.person_id)) return { text: "Just reply YES or NO.", introId: null }
+    const relay = pendingRelays(input.store, input.user.person_id)[0]
+    if (relay && !parseHandles(input.text)) return { text: relayReminder(input.store, relay), introId: null }
     const parsed = parseHandles(input.text)
     if (!parsed) {
       return { text: "Text me your Instagram and X handles, like @name and @name.", introId: null }

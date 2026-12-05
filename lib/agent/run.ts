@@ -19,6 +19,16 @@ export const SYSTEM_PROMPT = `${INSTRUCTIONS}
 - Call search_people or lookup_person, then find_paths. Reply with the top path only: the reason from find_paths verbatim, then "Ask {friend} to introduce you to {target}? YES or NO."
 - Do not call send_ask or open_intro: the gateway sends asks after it records a YES.`
 
+/**
+ * What the requester may know about an intro's progress. Anything past the friend's YES is the
+ * friend's to share, so the model never sees (and can't repeat) the target's stage.
+ */
+export function requesterView(status: string, friendId: string | null = "friend"): string {
+  // A direct ask (no friend) is the requester's own leg, so they can see it as it is.
+  if (!friendId) return status
+  return ["asking_target", "waiting_target"].includes(status) ? "friend_said_yes" : status
+}
+
 export type AgentModel = (input: {
   system: string
   messages: ThreadMessage[]
@@ -44,7 +54,7 @@ export async function runAgent(input: {
   const system = [
     SYSTEM_PROMPT,
     `Open requests: ${JSON.stringify(openRequests.map((request) => ({ id: request.id, text: request.text })))}`,
-    `Open intros: ${JSON.stringify(openIntros.map((intro) => ({ id: intro.id, status: intro.status, reason: intro.reason })))}`,
+    `Open intros: ${JSON.stringify(openIntros.map((intro) => ({ id: intro.id, status: requesterView(intro.status, intro.friend_id), reason: intro.reason })))}`,
   ].join("\n")
 
   const model = input.model ?? scriptedModel

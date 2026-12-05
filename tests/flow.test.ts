@@ -79,7 +79,7 @@ describe("intro lifecycle", () => {
     const toPriya = h.sent.find((line) => line.startsWith(PRIYA))
     assert.ok(toPriya?.includes("Alex says: I run the Brand Deals Workshop."), "the revised draft is what Priya gets")
     const priya = await text(h, PRIYA, "yes", "m5")
-    assert.match(replyOf(priya), /I'll ask them/)
+    assert.match(replyOf(priya), /I'll ask Jess/)
     assert.ok(h.sent.some((line) => line.startsWith(JESS)))
     const jess = await text(h, JESS, "sure", "m6")
     assert.match(replyOf(jess), /group/i)
