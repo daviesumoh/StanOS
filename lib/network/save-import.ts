@@ -215,12 +215,15 @@ async function save(tx: postgres.TransactionSql, file: NetworkImport): Promise<I
 
   const me = resolved.get(file.user.person_id)!
   if (!existingUser) {
-    const [other] = await withTimeout(tx, (t) => t<{ id: string }[]>`select id from users where person_id = ${me}`)
-    if (other) throw new Error("invalid import: users[0] matches a person who is already a StanOS user with another phone")
+    const others = await withTimeout(tx, (t) => t<{ id: string; person_id: string }[]>`
+      select id, person_id from users where person_id = ${me} or id = ${file.user.id}`)
+    if (others.some((u) => u.person_id === me)) throw new Error("invalid import: users[0] matches a person who is already a StanOS user with another phone")
+    if (others.length) throw new Error("invalid import: users[0].id belongs to another StanOS user")
   }
 
-  const created = file.people.filter((p) => resolved.get(p.id) === p.id && !existingIds.has(p.id))
-  const matched = file.people.filter((p) => !created.includes(p))
+  const created: NetworkImport["people"] = []
+  const matched: NetworkImport["people"] = []
+  for (const p of file.people) (resolved.get(p.id) === p.id && !existingIds.has(p.id) ? created : matched).push(p)
   if (created.length) {
     await withTimeout(tx, (t) => t`
       insert into people (id, name, bio, city, org, role, refreshed_at)
@@ -229,13 +232,20 @@ async function save(tx: postgres.TransactionSql, file: NetworkImport): Promise<I
         as r (id uuid, name text, bio text, city text, org text, role text)`)
   }
   if (matched.length) {
-    const fills = matched.map((p) => ({ ...p, id: resolved.get(p.id)! }))
+    // Several of the file's rows can be one existing person; each fills what the others left empty.
+    const fills = new Map<string, NetworkImport["people"][number]>()
+    for (const p of matched) {
+      const id = resolved.get(p.id)!
+      const prev = fills.get(id)
+      fills.set(id, prev
+        ? { id, name: prev.name ?? p.name, bio: prev.bio ?? p.bio, city: prev.city ?? p.city, org: prev.org ?? p.org, role: prev.role ?? p.role }
+        : { ...p, id })
+    }
     await withTimeout(tx, (t) => t`
       update people p
          set name = coalesce(p.name, r.name), bio = coalesce(p.bio, r.bio), city = coalesce(p.city, r.city),
              org = coalesce(p.org, r.org), role = coalesce(p.role, r.role), refreshed_at = now()
-      from (select distinct on (id) * from jsonb_to_recordset(${t.json(fills)})
-              as r (id uuid, name text, bio text, city text, org text, role text)) r
+      from jsonb_to_recordset(${t.json([...fills.values()])}) as r (id uuid, name text, bio text, city text, org text, role text)
       where p.id = r.id`)
   }
 
@@ -243,6 +253,9 @@ async function save(tx: postgres.TransactionSql, file: NetworkImport): Promise<I
   if (!existingUser) {
     await withTimeout(tx, (t) => t`
       insert into users (id, person_id, phone, name) values (${userId}, ${me}, ${file.user.phone}, ${file.user.name})`)
+  } else if (file.user.name) {
+    // A user created from their first text has no name yet.
+    await withTimeout(tx, (t) => t`update users set name = ${file.user.name} where id = ${userId} and name is null`)
   }
 
   const newHandles = file.handles
