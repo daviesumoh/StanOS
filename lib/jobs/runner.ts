@@ -2,7 +2,8 @@ import type { Messenger } from "@/lib/intros/flow"
 import { askDraft, expireDue, retryQueuedRelays, sendAsk, tellUser } from "@/lib/intros/flow"
 import { targetAskText } from "@/lib/intros/wording"
 import { fixturePerson } from "@/lib/directory"
-import type { Store } from "@/lib/db/memory"
+import type { Store, UserRow } from "@/lib/db/memory"
+import { apifyOn, scrapeUserFollowing } from "@/lib/tools/scrape"
 
 let running: Promise<void> | null = null
 
@@ -46,7 +47,7 @@ async function runDueOnce(store: Store, messenger: Messenger, now: Date): Promis
     }
     const payload = job.payload as { instagram?: string; x?: string; summary?: string; body?: string; intro_id?: string | null }
     const text = job.kind === "scrape"
-      ? "You're set up. Text me who you want to meet: a person, a niche, or an event link."
+      ? await signUpScrape(user, payload)
       : job.kind === "slow_tool"
         ? (payload.summary ?? "Done.")
         : (payload.body ?? "Reminder.")
@@ -67,4 +68,16 @@ export function ensureJobLoop(store: Store, messenger: Messenger): void {
     void runDue(store, messenger).catch(() => undefined)
   }, 60_000)
   timer.unref()
+}
+
+/** Sign-up: with Apify, who the user follows becomes their network before they ask for anyone. */
+async function signUpScrape(user: UserRow, handles: { instagram?: string; x?: string }): Promise<string> {
+  const ready = "Text me who you want to meet: a person, a niche, or an event link."
+  if (!apifyOn()) return `You're set up. ${ready}`
+  try {
+    const n = await scrapeUserFollowing(user, handles)
+    return `You're set up. I can see ${n} accounts you follow. ${ready}`
+  } catch {
+    return `You're set up, though I couldn't read who you follow just now. ${ready}`
+  }
 }

@@ -50,6 +50,7 @@ export const scriptedModel: AgentModel = async ({ messages, callTool, goal: stor
   const target = people.find((person) => person.id === top?.target_id) ?? people[0]
   const handle = handleFor(target)
   if (!top || !target) {
+    if (paths.scraping?.length) return `Checking who ${handle ? `@${handle}` : "they"} follow${handle ? "s" : ""} on Instagram. I'll text you as soon as I find a way in.`
     return handle ? `I found @${handle}, and nobody in your network is connected to them yet.` : "I couldn't find anyone for that yet."
   }
 

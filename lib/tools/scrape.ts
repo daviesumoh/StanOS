@@ -1,0 +1,114 @@
+// Apify scrapes (lib/ingest/apify.ts) wired into the app, when APIFY_TOKEN is set:
+//
+// - At sign-up, who the user follows on Instagram (and X) becomes their network: one person per
+//   account, a connection with i_follow, and a follow edge others can route through.
+// - In find_paths, who a target follows, so "the target follows your friend" paths appear.
+//   Only accounts already in the network are kept: the rest can't be a path.
+//
+// Budget: every run is capped at $0.50 (runActor), and STANOS_APIFY_MAX_RUNS (default 30) caps
+// runs per server process. A target is scraped at most once per process.
+
+import { followingOf, type ApifyOptions } from "@/lib/ingest/apify.ts"
+import { personId } from "@/lib/ingest/merge.ts"
+import { handle as norm } from "@/lib/ingest/util.ts"
+import { addConnection, addFollow, addPerson, network, personByHandle, type NetHandle, type NetPerson } from "@/lib/tools/network-data"
+
+type Platform = "instagram" | "x"
+const URLS: Record<Platform, (h: string) => string> = { instagram: (h) => `https://instagram.com/${h}`, x: (h) => `https://x.com/${h}` }
+
+let runs = 0
+const maxRuns = () => Number(process.env.STANOS_APIFY_MAX_RUNS ?? 30)
+export const apifyOn = (o: ApifyOptions = {}) => Boolean(o.token ?? process.env.APIFY_TOKEN)
+
+async function following(platform: Platform, handle: string, limit: number, o: ApifyOptions) {
+  if (runs >= maxRuns()) throw new Error(`Apify run cap (${maxRuns()}) reached`)
+  runs++
+  return followingOf(platform, handle, limit, o)
+}
+
+/** The person for an account, found by handle or added. */
+function personFor(platform: Platform, handle: string, name: string | null): string {
+  const found = personByHandle(platform, handle)
+  if (found) return found.id
+  const id = personId(`${platform}:${handle}`)
+  addPerson(
+    { id, name, bio: null, city: null, followers: null, org: null, role: null, refreshed_at: new Date().toISOString() } as unknown as NetPerson,
+    [{ platform, handle, person_id: id, url: URLS[platform](handle) } as unknown as NetHandle],
+  )
+  return id
+}
+
+/** Sign-up: who the user follows becomes their connections. Returns how many accounts. */
+export async function scrapeUserFollowing(
+  user: { id: string; person_id: string },
+  handles: Partial<Record<Platform, string>>,
+  o: ApifyOptions & { limit?: number } = {},
+): Promise<number> {
+  let n = 0
+  for (const platform of ["instagram", "x"] as const) {
+    const h = handles[platform]
+    if (!h) continue
+    const list = await following(platform, norm(h), o.limit ?? 1000, o)
+    for (const acct of list.following) {
+      const pid = personFor(platform, acct.handle, acct.name)
+      if (pid === user.person_id) continue
+      addConnection({ user_id: user.id, person_id: pid, i_follow: true, source: platform === "instagram" ? "apify_instagram" : "apify_x" })
+      addFollow(user.person_id, pid, platform)
+      n++
+    }
+  }
+  return n
+}
+
+const targetScrapes = new Map<string, Promise<number>>() // person id → follows added
+
+/** The target's handle we can scrape: Instagram first, then X. */
+function scrapeHandle(target: string): { platform: Platform; handle: string } | null {
+  for (const platform of ["instagram", "x"] as const) {
+    const h = network.handles.find((x) => x.person_id === target && x.platform === platform && !x.handle.startsWith("id:"))
+    if (h) return { platform, handle: h.handle }
+  }
+  return null
+}
+
+/** Who a target follows, kept only where it's someone in the network. Once per target. */
+export function scrapeTarget(target: string, o: ApifyOptions & { limit?: number } = {}): Promise<number> | null {
+  if (!apifyOn(o)) return null
+  const existing = targetScrapes.get(target)
+  if (existing) return existing
+  const h = scrapeHandle(target)
+  if (!h) return null
+  const p = following(h.platform, h.handle, o.limit ?? 500, o).then((list) => {
+    let added = 0
+    for (const acct of list.following) {
+      const known = personByHandle(h.platform, acct.handle)
+      if (!known || known.id === target) continue
+      addFollow(target, known.id, h.platform)
+      added++
+    }
+    return added
+  })
+  p.catch(() => targetScrapes.delete(target)) // a failed run can be retried later
+  targetScrapes.set(target, p)
+  return p
+}
+
+/** Starts scrapes for the targets and waits up to waitMs. Returns the ones still running. */
+export async function scrapeTargets(targets: string[], waitMs: number, o: ApifyOptions & { limit?: number } = {}): Promise<Map<string, Promise<number>>> {
+  const running = new Map<string, Promise<number>>()
+  for (const t of targets) {
+    const p = scrapeTarget(t, o)
+    if (p) running.set(t, p.catch(() => 0))
+  }
+  if (!running.size) return running
+  const settled = new Set<string>()
+  for (const [t, p] of running) void p.then(() => settled.add(t))
+  await Promise.race([Promise.all(running.values()), new Promise((r) => setTimeout(r, waitMs))])
+  for (const t of settled) running.delete(t)
+  return running
+}
+
+export function resetScrapes(): void {
+  runs = 0
+  targetScrapes.clear()
+}
