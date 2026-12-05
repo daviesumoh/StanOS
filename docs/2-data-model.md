@@ -33,6 +33,7 @@ erDiagram
     users ||--o{ sales : "sold"
     intros ||--o{ sales : "credited to"
     users ||--o{ tool_calls : "logged"
+    users ||--o{ jobs : "scheduled for"
 ```
 
 ## Tables
@@ -156,6 +157,7 @@ Primary key `(user_id, person_id)`. Index on `person_id`.
 | reason | text | One line shown to the user |
 | channel | text | `imessage`, `x_dm`, `manual` |
 | status | text | See lifecycle below |
+| draft | text | The message for the current ask, kept so a queued ask goes out as approved |
 | user_yes_at | timestamptz | |
 | friend_asked_at | timestamptz | |
 | friend_answer | text | `yes`, `no`, null |
@@ -233,6 +235,22 @@ A group chat is found from its intro through `intros.chat_id`.
 | currency | text | |
 | sold_at | timestamptz | |
 
+**`jobs`**: work the job runner does later: scrapes, slow tools, reminders.
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| id | uuid pk | |
+| kind | text | `scrape`, `slow_tool`, `reminder` |
+| user_id | uuid fk → users | Who gets the result |
+| run_at | timestamptz | Not before this time |
+| payload | jsonb | Kind-specific input |
+| done_at | timestamptz, null | Null until finished |
+| created_at | timestamptz | |
+
+Partial index on `run_at` for unfinished jobs, so finding due work stays cheap.
+
+**`webhook_deliveries`**: Linq delivery ids already handled. Inserting the id claims the delivery, so a retried webhook is processed once even across server instances. Primary key `delivery_id`, plus `received_at`.
+
 **`tool_calls`**: what StanOS looked at and sent for each user.
 
 | Column | Type | Notes |
@@ -255,6 +273,9 @@ stateDiagram-v2
     approved --> asking_friend: send_ask (friend)
     approved --> asking_target: send_ask (direct path)
     asking_friend --> asking_target: friend YES, target is a user
+    asking_friend --> waiting_target: friend YES, target has an open ask
+    waiting_target --> asking_target: target's open ask closes
+    waiting_target --> expired: 3 days
     asking_friend --> connected: friend YES, forward blurb
     asking_target --> connected: target YES, group opened
     asking_friend --> declined: NO
@@ -267,7 +288,7 @@ stateDiagram-v2
     skipped --> [*]
 ```
 
-A `declined` or `expired` intro prompts StanOS to offer the next `proposed` intro for the same request.
+A `declined` or `expired` intro prompts StanOS to offer the next `proposed` intro for the same request. In `waiting_target` nobody has been asked yet, so `awaiting_id` is null and the intro doesn't count as an open ask.
 
 ## Key queries
 
@@ -312,4 +333,6 @@ where friend_id = :person or target_id = :person;
 | Following lists (`follows`) | Refreshed when a target is ranked again |
 | Event guest lists | Deleted at `delete_after` |
 | Uploaded exports | Deleted from Storage once parsed into `connections` |
+| `jobs` | Kept while the account exists; deleting a user deletes them |
+| `webhook_deliveries` | Kept; nothing prunes them yet |
 | `messages`, `intros`, `sales`, `tool_calls` | Kept while the account exists; deleting a user deletes them |
