@@ -58,7 +58,12 @@ async function searchPeople(ctx: ToolContext, input: ToolInput["search_people"],
   const friends = new Set(connectionsFor(ctx.userId).map((c) => c.person_id))
   const self = network.users.find((u) => u.id === ctx.userId)?.person_id
   const pool = network.people.filter((p) => !friends.has(p.id) && p.id !== self).map(toPerson)
-  const hits = await semanticSearch(input.query, pool, embedder, { k: 10, filters: input.filters, minScore: 0.3 })
+  // Follower counts live on handles. The embedding filter still reads a single number.
+  const searchable = pool.map((person) => {
+    const counts = person.handles.map((handle) => handle.followers).filter((count): count is number => count != null)
+    return { ...person, followers: counts.length ? Math.max(...counts) : null }
+  })
+  const hits = await semanticSearch(input.query, searchable, embedder, { k: 10, filters: input.filters, minScore: 0.3 })
   const byId = new Map(pool.map((p) => [p.id, p]))
   return { people: hits.map((h) => byId.get(h.id)!).filter(Boolean) }
 }

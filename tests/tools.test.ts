@@ -20,6 +20,9 @@ describe("tool stubs", () => {
       { query: "toronto makeup creator", filters: { city: "Toronto", followers_min: 20_000, followers_max: 100_000 } },
     )
     const handles = result.people.flatMap((person) => person.handles.map((handle) => handle.handle))
+    const jess = result.people.find((person) => person.handles.some((handle) => handle.handle === "glambyjess"))
+    assert.ok((jess?.handles[0]?.followers ?? 0) >= 20_000)
+    assert.equal(jess && "followers" in jess, false)
     assert.ok(handles.includes("glambyjess"))
     assert.ok(handles.includes("niaglows"))
     assert.equal(handles.includes("rinabeauty"), false)

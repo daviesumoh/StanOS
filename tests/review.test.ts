@@ -31,7 +31,8 @@ describe("Qodo fixes on #14 (review routing)", () => {
     const h = await reviewing()
     const alex = h.store.findUserByPhone(ALEX)!
     // Someone else's intro asks Alex (as the friend) for an intro.
-    h.store.insertIntro({ id: "other", user_id: "someone", request_id: null, friend_id: alex.person_id, target_id: "00000000-0000-4000-8000-000000000065", score: 1, reason: "", status: "asking_friend", channel: "imessage", user_yes_at: "x", friend_asked_at: "2026-12-05T14:00:00Z", friend_answer: null, target_asked_at: null, target_answer: null, chat_id: null, draft: "d" })
+    const request = h.store.insertRequest({ userId: "someone", text: "intro" })
+    h.store.insertIntro({ id: "other", user_id: "someone", request_id: request.id, friend_id: alex.person_id, target_id: "00000000-0000-4000-8000-000000000065", score: 1, reason: "", status: "asking_friend", channel: "imessage", user_yes_at: "x", friend_asked_at: "2026-12-05T14:00:00Z", friend_answer: null, target_asked_at: null, target_answer: null, chat_id: null, draft: "d" })
     const r = await routeReview({ store: h.store, user: alex, text: "yes", messenger: { send: h.send, group: h.send as any }, now: new Date() })
     assert.equal(r, null, "left to the ask router")
     assert.equal(h.store.listIntros().find((i) => i.user_id === alex.id && i.friend_id !== null && i.status === "reviewing") !== undefined, true, "draft still in review")
