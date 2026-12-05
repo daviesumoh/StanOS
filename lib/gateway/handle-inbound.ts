@@ -1,0 +1,121 @@
+import { runAgent } from "@/lib/agent/run"
+import { parseHandles, shortReply } from "@/lib/approval"
+import { fixtureUserByPhone } from "@/lib/directory"
+import type { Store, UserRow } from "@/lib/db/memory"
+import { runDue } from "@/lib/jobs/runner"
+import { routeShortReply } from "@/lib/gateway/route-reply"
+import type { InboundMessage } from "@/lib/linq/parse"
+import { createLinqGroup, sendLinqMessage, type SentMessage } from "@/lib/linq/send"
+
+export type HandleResult =
+  | { status: "duplicate" }
+  | { status: "ignored" }
+  | { status: "replied"; userId: string; createdUser: boolean; reply: string }
+
+export async function handleInbound(input: {
+  store: Store
+  deliveryId: string
+  message: InboundMessage
+  send?: (to: string, text: string) => Promise<SentMessage>
+  group?: (phones: string[], text: string) => Promise<SentMessage>
+  now?: Date
+}): Promise<HandleResult> {
+  const store = input.store
+  const message = input.message
+  const now = input.now ?? new Date()
+  const send = input.send ?? sendLinqMessage
+  const messenger = { send, group: input.group ?? createLinqGroup }
+  if (message.isGroup) return { status: "ignored" }
+  if (!store.claimEvent(input.deliveryId)) return { status: "duplicate" }
+  if (store.findMessageByLinqId(message.messageId)) return { status: "duplicate" }
+
+  const known = fixtureUserByPhone(message.from)
+  const existing = store.findUserByPhone(message.from) ?? (known ? store.adoptUser({ phone: known.phone ?? message.from, personId: known.personId, name: known.name, userId: known.userId ?? undefined }) : null)
+  const created = existing ?? store.createUser({ phone: message.from }).user
+  const chat =
+    store.findChatByLinqId(message.chatId) ??
+    store.createChat({ linqChatId: message.chatId, kind: "dm", userId: created.id })
+
+  store.insertMessage({
+    chatId: chat.id,
+    senderId: created.person_id,
+    direction: "in",
+    body: message.text,
+    linqMessageId: message.messageId,
+  })
+
+  let acknowledged = false
+  try {
+    const reply = await decideReply({ store, user: created, chatId: chat.id, text: message.text, messenger, now })
+    const sent = await send(message.from, reply.text)
+    acknowledged = true
+    store.insertMessage({
+      chatId: chat.id,
+      senderId: null,
+      direction: "out",
+      body: reply.text,
+      linqMessageId: sent.messageId,
+      introId: reply.introId,
+    })
+    try {
+      await runDue(store, messenger, now)
+    } catch {
+      // The reply is already delivered. A job failure must not make Linq redeliver this text.
+    }
+    return { status: "replied", userId: created.id, createdUser: !existing, reply: reply.text }
+  } catch (error) {
+    if (!acknowledged) {
+      store.deleteMessageByLinqId(message.messageId)
+      store.releaseEvent(input.deliveryId)
+    }
+    throw error
+  }
+}
+
+async function decideReply(input: {
+  store: Store
+  user: UserRow
+  chatId: string
+  text: string
+  messenger: { send: (to: string, text: string) => Promise<SentMessage>; group: (phones: string[], text: string) => Promise<SentMessage> }
+  now: Date
+}): Promise<{ text: string; introId: string | null }> {
+  const answer = shortReply(input.text)
+  if (answer) {
+    const routed = await routeShortReply({
+      store: input.store,
+      user: input.user,
+      text: input.text,
+      answer,
+      messenger: input.messenger,
+      now: input.now,
+    })
+    if (routed) return { text: routed.reply, introId: routed.introId }
+  }
+
+  const handles = input.store.listHandles(input.user.person_id)
+  const ready = handles.some((handle) => handle.platform === "instagram") && handles.some((handle) => handle.platform === "x")
+  if (!ready) {
+    const parsed = parseHandles(input.text)
+    if (!parsed) {
+      return { text: "Text me your Instagram and X handles, like @name and @name.", introId: null }
+    }
+    input.store.setHandles(input.user.person_id, [
+      { platform: "instagram", handle: parsed.instagram },
+      { platform: "x", handle: parsed.x },
+    ])
+    input.store.enqueueJob({
+      kind: "scrape",
+      userId: input.user.id,
+      runAt: input.now.toISOString(),
+      payload: parsed,
+    })
+    return { text: "On it.", introId: null }
+  }
+
+  if (input.text.trim() && input.store.listOpenRequests(input.user.id).length === 0) {
+    input.store.insertRequest({ userId: input.user.id, text: input.text })
+  }
+  const turned = await runAgent({ store: input.store, userId: input.user.id, chatId: input.chatId })
+  return { text: turned.reply, introId: turned.introId }
+}

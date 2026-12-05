@@ -1,1 +1,27 @@
+# Local agent instructions
+CLAUDE.local.md
+.claude/settings.local.json
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# Dependencies and build output
+node_modules/
+.next/
+out/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+
+# Uploaded exports and the local in-memory store file
+data
+
+# Eval data (private networks and labels)
 eval/**/data/
