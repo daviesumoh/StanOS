@@ -162,18 +162,36 @@ export function personByHandle(platform: string, handle: string): NetPerson | nu
 // (Davies, #2 step 3); scrape code only calls these two.
 
 /** A user's tie to a person, e.g. from their Instagram following. Merges into an existing row. */
-export function addConnection(row: { user_id: string; person_id: string; i_follow?: boolean; follows_me?: boolean; source: string }): void {
-  const prev = network.connections.find((c) => c.user_id === row.user_id && c.person_id === row.person_id) as Record<string, unknown> | undefined
-  if (prev) {
-    if (row.i_follow) prev.i_follow = true
-    if (row.follows_me) prev.follows_me = true
-    prev.sources = [...new Set([...((prev.sources as string[]) ?? []), row.source])].sort()
-    return
+export type ConnectionWrite = {
+  user_id: string
+  person_id: string
+  source: string
+  i_follow?: boolean
+  follows_me?: boolean
+  phone?: string | null
+  /** Totals over a sync's window: a re-sync replaces them (the larger value wins). */
+  email_count?: number
+  last_email_at?: string | null
+  met_count?: number
+  last_met_at?: string | null
+}
+
+export function addConnection(row: ConnectionWrite): void {
+  let prev = network.connections.find((c) => c.user_id === row.user_id && c.person_id === row.person_id) as Record<string, unknown> | undefined
+  if (!prev) {
+    prev = {
+      user_id: row.user_id, person_id: row.person_id, i_follow: false, follows_me: false, dm_count: 0, last_dm_at: null, comment_count: 0, like_count: 0,
+      phone: null, sources: [], updated_at: new Date().toISOString(), met_count: 0, last_met_at: null, email_count: 0, last_email_at: null,
+    }
+    network.connections.push(prev as unknown as NetConnection)
   }
-  network.connections.push({
-    user_id: row.user_id, person_id: row.person_id, i_follow: Boolean(row.i_follow), follows_me: Boolean(row.follows_me),
-    dm_count: 0, last_dm_at: null, comment_count: 0, like_count: 0, phone: null, sources: [row.source], updated_at: new Date().toISOString(),
-  } as unknown as NetConnection)
+  if (row.i_follow) prev.i_follow = true
+  if (row.follows_me) prev.follows_me = true
+  if (row.phone && !prev.phone) prev.phone = row.phone
+  for (const k of ["email_count", "met_count"] as const) if (row[k] != null) prev[k] = Math.max(Number(prev[k] ?? 0), row[k]!)
+  for (const k of ["last_email_at", "last_met_at"] as const) if (row[k] && (!prev[k] || String(prev[k]) < row[k]!)) prev[k] = row[k]
+  prev.sources = [...new Set([...((prev.sources as string[]) ?? []), row.source])].sort()
+  prev.updated_at = new Date().toISOString()
 }
 
 /** follower → followed, once. */
