@@ -8,11 +8,17 @@
 // That is how a friend → target link appears without scraping: Rohan's export says who Rohan
 // follows, so when Luke asks for someone Rohan follows, Rohan is the path.
 //
-// Until Davies's Postgres store (#17) lands, this is the read side of the network.
+// With STANOS_STORE=postgres, the server keeps the network in Postgres instead (lib/network/
+// network-store.ts): it is loaded at startup and every change is saved there, while the tools
+// keep reading this in-memory copy. That needs one server instance; see issue #1.
 
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import path from "node:path"
-import { dataDir, onShutdown, persistent } from "@/lib/cache"
+import { dataDir, onShutdown, persistent, usesPostgres } from "@/lib/cache"
+import { db } from "@/lib/db/client"
+import { postgresWrites, type WriteQueue } from "@/lib/db/write-behind"
+import { applyNetworkOps, loadNetwork, type NetworkOp, type PrivateOwner } from "@/lib/network/network-store"
+import { CONTACT_SOURCES } from "@/lib/network/save-import"
 import seed from "@/fixtures/network.json"
 import { parseTeam, teamNetwork } from "@/lib/demo/team.ts"
 
@@ -136,6 +142,8 @@ export function mergeNetworks(parts: Partial[], now = new Date()): Network {
 }
 
 function load(): Network {
+  // Filled from Postgres at startup (loadNetworkFromDatabase); the team is in the database.
+  if (usesPostgres()) return { demo_user_id: "", people: [], handles: [], follows: [], users: [], connections: [] } as unknown as Network
   const files = (process.env.STANOS_NETWORK ?? "").split(",").map((s) => s.trim()).filter(Boolean)
   // A missing or broken file is skipped with a warning: it must never stop the server starting.
   const parts: Partial[] = files.flatMap((f) => {
@@ -151,47 +159,137 @@ function load(): Network {
   return mergeNetworks(parts)
 }
 
-export const network: Network = load()
+// Next.js bundles instrumentation.ts apart from the routes, so one process can load this module
+// twice. Everything that changes lives here, on globalThis, so both copies share the network the
+// startup load filled, its index, and the queue of unsaved changes.
+type NetworkState = {
+  network: Network
+  ops: Op[]
+  seenOps: Set<string> // a re-sync repeats identical writes; log each once
+  replaying: boolean
+  saveTimer: ReturnType<typeof setTimeout> | null
+  writes: WriteQueue<NetworkOp> | null
+  idx: Index | null
+  // Forgetting and loading change rows in place, which the lengths can miss.
+  rewrites: number
+  // Whose private email or phone handles are whose (privateKey -> user ids): uploads put a
+  // user's contact email on a shared public person, and only that user's tie may save it.
+  privateOwners: PrivateOwners
+}
+export type PrivateOwners = Map<string, Set<string>>
+const privateKey = (personId: string, platform: string, handle: string) => `${personId}|${platform}|${handle.toLowerCase()}`
+const isPrivate = (platform: string) => platform === "email" || platform === "phone"
 
-// ---- Saved writes. Scrapes, Google sync and event guests change the network at runtime; each
-// change is logged to data/network-overlay.json and replayed at startup, so a restart keeps
-// them. In memory only under tests or STANOS_PERSIST=0. The Postgres write side replaces this.
+/** Ownership as loadNetwork reads it from ties. */
+export function privateOwnersOf(owners: PrivateOwner[]): PrivateOwners {
+  const map: PrivateOwners = new Map()
+  for (const o of owners) {
+    const k = privateKey(o.person_id, o.platform, o.handle)
+    const set = map.get(k)
+    if (set) set.add(o.user_id); else map.set(k, new Set([o.user_id]))
+  }
+  return map
+}
+const shared = globalThis as unknown as { __stanosNetwork?: NetworkState }
+const firstCopy = !shared.__stanosNetwork
+const state: NetworkState = (shared.__stanosNetwork ??= {
+  network: load(), ops: [], seenOps: new Set(), replaying: false, saveTimer: null, writes: null, idx: null, rewrites: 0, privateOwners: new Map(),
+})
+export const network: Network = state.network
 
-type Op = ["person", NetPerson, NetHandle[]] | ["connection", ConnectionWrite] | ["follow", string, string, string] | ["user", UserWrite] | ["forget", string, string[]] | ["update", string, PersonPatch]
+type Rows = Pick<Network, "people" | "handles" | "follows" | "users" | "connections">
+
+/** Replaces the network's rows in place: other modules hold its arrays. */
+export function fillNetwork(net: Network, rows: Rows & { owners?: PrivateOwner[] }): void {
+  state.privateOwners = privateOwnersOf(rows.owners ?? [])
+  for (const k of ["people", "handles", "follows", "users", "connections"] as const) {
+    const into = net[k] as unknown[]
+    into.length = 0
+    for (const row of rows[k] as unknown[]) into.push(row)
+  }
+  // The index notices only a change in a list's length.
+  state.idx = null
+  state.rewrites++
+}
+
+/** Loads the network from Postgres, before the server takes requests (instrumentation-node.ts). */
+export async function loadNetworkFromDatabase(): Promise<void> {
+  fillNetwork(network, await loadNetwork(db()))
+  console.log(`[network] loaded from Postgres: ${network.people.length} people, ${network.connections.length} connections, ${network.follows.length} follows`)
+}
+
+// ---- Saved writes. Scrapes, Google sync and event guests change the network at runtime. Each
+// change is saved to Postgres a moment later (usesPostgres), or else logged to
+// data/network-overlay.json and replayed at startup, so a restart keeps them. In memory only
+// under tests or STANOS_PERSIST=0.
+
+type Op = ["person", NetPerson, NetHandle[], owner?: string] | ["connection", ConnectionWrite] | ["follow", string, string, string] | ["user", UserWrite] | ["forget", string, string[]] | ["update", string, PersonPatch]
 const overlayFile = () => path.join(dataDir(), "network-overlay.json")
-const ops: Op[] = []
-const seenOps = new Set<string>() // a re-sync repeats identical writes; log each once
-let replaying = false
-let saveTimer: ReturnType<typeof setTimeout> | null = null
+
+/**
+ * A change as Postgres saves it: a connection carries its person's private email and phone
+ * handles, which the database keeps on the user's tie rather than in the shared handles table.
+ */
+export function toDatabaseOp(op: Op, handles: Network["handles"] = network.handles, owners: PrivateOwners = state.privateOwners): NetworkOp {
+  if (op[0] === "person") return ["person", op[1], op[2]]
+  if (op[0] !== "connection") return op
+  const { user_id, person_id } = op[1]
+  const own = handles
+    .filter((h) => h.person_id === person_id && isPrivate(h.platform) && owners.get(privateKey(person_id, h.platform, h.handle))?.has(user_id))
+    .map((h) => ({ platform: h.platform, handle: h.handle }))
+  return ["connection", own.length ? { ...op[1], private: own } : op[1]]
+}
+
+function databaseWrites(): WriteQueue<NetworkOp> {
+  if (state.writes) return state.writes
+  const writes = (state.writes = postgresWrites<NetworkOp>("network", applyNetworkOps))
+  onShutdown(() => writes.flush())
+  return writes
+}
+
+/** For /api/health: where the network is saved, and changes not saved yet. */
+export function networkStoreStatus() {
+  return { store: usesPostgres() ? "postgres" : "files", pending_writes: state.writes?.pending ?? 0, write_error: state.writes?.lastError ?? null }
+}
 
 function record(op: Op): void {
-  if (replaying) return
-  const key = JSON.stringify(op[0] === "connection" ? ["connection", { ...op[1], updated_at: undefined }] : op)
-  if (seenOps.has(key)) return
-  seenOps.add(key)
-  ops.push(op)
-  if (!persistent() || saveTimer) return
-  saveTimer = setTimeout(saveOverlay, 1000)
-  saveTimer.unref?.()
+  if (state.replaying) return
+  const dbOp = usesPostgres() ? toDatabaseOp(op) : null
+  const saved = dbOp ?? op
+  // A repeated disconnect undoes the reconnect before it, so it is never skipped. A connection
+  // is compared with the private handles it carries: an email learned since is a new write.
+  if (op[0] !== "forget") {
+    const key = JSON.stringify(saved[0] === "connection" ? ["connection", { ...saved[1], updated_at: undefined }] : saved)
+    if (state.seenOps.has(key)) return
+    state.seenOps.add(key)
+  }
+  if (dbOp) {
+    databaseWrites().push(dbOp)
+    return
+  }
+  state.ops.push(op)
+  if (!persistent() || state.saveTimer) return
+  state.saveTimer = setTimeout(saveOverlay, 1000)
+  state.saveTimer.unref?.()
   onShutdown(saveOverlay)
 }
 
 function saveOverlay(): void {
-  if (saveTimer) { clearTimeout(saveTimer); saveTimer = null }
-  if (!persistent() || !ops.length) return
+  if (state.saveTimer) { clearTimeout(state.saveTimer); state.saveTimer = null }
+  if (!persistent() || !state.ops.length) return
   mkdirSync(path.dirname(overlayFile()), { recursive: true })
-  writeFileSync(`${overlayFile()}.tmp`, JSON.stringify(ops))
+  writeFileSync(`${overlayFile()}.tmp`, JSON.stringify(state.ops))
   renameSync(`${overlayFile()}.tmp`, overlayFile())
 }
 
 function replay(): void {
-  if (!persistent() || !existsSync(overlayFile())) return
+  if (!persistent() || usesPostgres() || !existsSync(overlayFile())) return
   let saved: Op[] = []
   try { saved = JSON.parse(readFileSync(overlayFile(), "utf8")) as Op[] } catch { return }
-  replaying = true
+  state.replaying = true
   try {
     for (const op of saved) {
-      if (op[0] === "person") addPerson(op[1], op[2])
+      if (op[0] === "person") addPerson(op[1], op[2], op[3])
       else if (op[0] === "connection") addConnection(op[1])
       else if (op[0] === "user") addUser(op[1])
       else if (op[0] === "forget") forgetSources(op[1], op[2])
@@ -199,9 +297,9 @@ function replay(): void {
       else addFollow(op[1], op[2], op[3])
     }
   } finally {
-    replaying = false
+    state.replaying = false
   }
-  for (const op of saved) { ops.push(op); seenOps.add(JSON.stringify(op)) }
+  for (const op of saved) { state.ops.push(op); state.seenOps.add(JSON.stringify(op)) }
 }
 
 // ---- Indexes. An import adds tens of thousands of records; scanning the lists for each one
@@ -213,46 +311,73 @@ type Index = {
   people: Map<string, NetPerson>
   conns: Map<string, NetConnection> // "user|person"
   byUser: Map<string, NetConnection[]>
+  byPerson: Map<string, NetConnection[]>
   byUserPhone: Map<string, NetConnection> // "user|phone"
   users: Map<string, NetUser> // by id
   usersByPhone: Map<string, NetUser> // phone or iMessage email, lowercase
+  userPersons: Set<string> // person ids of StanOS users
   follows: Set<string> // "follower>followed"
 }
-let idx: Index | null = null
 const lens = () => [network.handles.length, network.people.length, network.connections.length, network.users.length, network.follows.length]
 const hkey = (platform: string, handle: string) => `${platform}:${handle.toLowerCase()}`
 function index(): Index {
   const now = lens()
-  if (idx && idx.lens.every((v, i) => v === now[i])) return idx
-  const i: Index = { lens: now, handles: new Map(), people: new Map(), conns: new Map(), byUser: new Map(), byUserPhone: new Map(), users: new Map(), usersByPhone: new Map(), follows: new Set() }
+  if (state.idx && state.idx.lens.every((v, i) => v === now[i])) return state.idx
+  const i: Index = { lens: now, handles: new Map(), people: new Map(), conns: new Map(), byUser: new Map(), byPerson: new Map(), byUserPhone: new Map(), users: new Map(), usersByPhone: new Map(), userPersons: new Set(), follows: new Set() }
   const push = <K, V>(m: Map<K, V[]>, k: K, v: V) => { const a = m.get(k); if (a) a.push(v); else m.set(k, [v]) }
   for (const h of network.handles) push(i.handles, hkey(h.platform, h.handle), h)
   for (const p of network.people) if (!i.people.has(p.id)) i.people.set(p.id, p)
-  for (const c of network.connections) { i.conns.set(`${c.user_id}|${c.person_id}`, c); push(i.byUser, c.user_id, c); if (c.phone && !i.byUserPhone.has(`${c.user_id}|${c.phone}`)) i.byUserPhone.set(`${c.user_id}|${c.phone}`, c) }
+  for (const c of network.connections) { i.conns.set(`${c.user_id}|${c.person_id}`, c); push(i.byUser, c.user_id, c); push(i.byPerson, c.person_id, c); if (c.phone && !i.byUserPhone.has(`${c.user_id}|${c.phone}`)) i.byUserPhone.set(`${c.user_id}|${c.phone}`, c) }
   // First match wins, as users.find did.
-  for (const u of network.users) { i.users.set(u.id, u); const k = String(u.phone ?? "").toLowerCase(); if (k && !i.usersByPhone.has(k)) i.usersByPhone.set(k, u) }
+  for (const u of network.users) { i.users.set(u.id, u); i.userPersons.add(u.person_id); const k = String(u.phone ?? "").toLowerCase(); if (k && !i.usersByPhone.has(k)) i.usersByPhone.set(k, u) }
   for (const f of network.follows) i.follows.add(`${f.follower_id}>${f.followed_id}`)
-  idx = i
+  state.idx = i
   return i
 }
 /** After an add* pushed to a list it keeps indexed itself. */
-const synced = () => { if (idx) idx.lens = lens() }
+const synced = () => { if (state.idx) state.idx.lens = lens() }
 
-let forgets = 0
 /** Changes whenever the network does: lets caches of derived data (reach) notice. */
-export const networkVersion = () => `${lens().join(".")}.${forgets}`
+export const networkVersion = () => `${lens().join(".")}.${state.rewrites}`
 
 export const personById = (id: string): NetPerson | null => index().people.get(id) ?? null
 export const connectionOf = (userId: string, personId: string): NetConnection | null => index().conns.get(`${userId}|${personId}`) ?? null
 export const connectionsOfUser = (userId: string): NetConnection[] => index().byUser.get(userId) ?? []
+
+/**
+ * Whether a user may see or use a handle. Public handles are everyone's. An email or phone is
+ * the user's whose contacts it came from: as recorded when it was added or loaded, or, for one
+ * saved before owners were recorded, theirs only if theirs is the one tie to the person from a
+ * contact source (the rule migrate-disk uses).
+ */
+export function ownsPrivateHandle(userId: string, h: { platform: string; handle: string; person_id: string }): boolean {
+  if (!isPrivate(h.platform)) return true
+  const owners = state.privateOwners.get(privateKey(h.person_id, h.platform, h.handle))
+  if (owners) return owners.has(userId)
+  const fromContacts = new Set((index().byPerson.get(h.person_id) ?? [])
+    .filter((c) => (c.sources as string[]).some((s) => CONTACT_SOURCES.includes(s))).map((c) => c.user_id))
+  return fromContacts.size === 1 && fromContacts.has(userId)
+}
+export const isUserPerson = (personId: string): boolean => index().userPersons.has(personId)
 export const userByPhone = (phone: string): NetUser | null => index().usersByPhone.get(phone.toLowerCase()) ?? null
 /** This user's tie that carries this phone number (their own contacts only). */
 export const connectionByPhone = (userId: string, phone: string): NetConnection | null => index().byUserPhone.get(`${userId}|${phone}`) ?? null
 export const handlesFor = (platform: string, handle: string): NetHandle[] => index().handles.get(hkey(platform, handle)) ?? []
 
-/** People added at runtime (event guests not in anyone's network yet). */
-export function addPerson(person: NetPerson, personHandles: NetHandle[]): void {
-  record(["person", person, personHandles])
+/**
+ * People added at runtime (event guests not in anyone's network yet). `owner` is the user whose
+ * contacts the email and phone handles came from; without one they are saved to no one's tie.
+ */
+export function addPerson(person: NetPerson, personHandles: NetHandle[], owner?: string): void {
+  if (owner) {
+    for (const h of personHandles) {
+      if (!isPrivate(h.platform)) continue
+      const k = privateKey(h.person_id, h.platform, h.handle)
+      const set = state.privateOwners.get(k)
+      if (set) set.add(owner); else state.privateOwners.set(k, new Set([owner]))
+    }
+  }
+  record(owner ? ["person", person, personHandles, owner] : ["person", person, personHandles])
   const i = index()
   if (!i.people.has(person.id)) { network.people.push(person); i.people.set(person.id, person) }
   for (const h of personHandles) {
@@ -311,6 +436,8 @@ export function addConnection(row: ConnectionWrite): void {
     i.conns.set(`${row.user_id}|${row.person_id}`, prev as unknown as NetConnection)
     const list = i.byUser.get(row.user_id)
     if (list) list.push(prev as unknown as NetConnection); else i.byUser.set(row.user_id, [prev as unknown as NetConnection])
+    const others = i.byPerson.get(row.person_id)
+    if (others) others.push(prev as unknown as NetConnection); else i.byPerson.set(row.person_id, [prev as unknown as NetConnection])
     synced()
   }
   if (row.i_follow) prev.i_follow = true
@@ -333,9 +460,9 @@ export function addConnection(row: ConnectionWrite): void {
  */
 export function forgetSources(userId: string, sources: string[]): number {
   record(["forget", userId, sources])
-  forgets++
+  state.rewrites++
   // A later re-sync would log identical writes again; let them through.
-  for (const k of [...seenOps]) if (k.startsWith('["connection"') && k.includes(`"user_id":${JSON.stringify(userId)}`)) seenOps.delete(k)
+  for (const k of [...state.seenOps]) if (k.startsWith('["connection"') && k.includes(`"user_id":${JSON.stringify(userId)}`)) state.seenOps.delete(k)
   const drop = new Set(sources)
   let n = 0
   // In place: other modules hold this array.
@@ -395,4 +522,5 @@ export function addUser(u: UserWrite): void {
   network.users.push({ id: u.id, person_id: u.person_id, phone: u.phone, name: u.name, city: null, created_at: new Date().toISOString() } as unknown as NetUser)
 }
 
-replay()
+// Once per process: a second copy shares the network the first one replayed into.
+if (firstCopy) replay()

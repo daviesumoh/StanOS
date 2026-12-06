@@ -57,19 +57,24 @@ describe("parseImport", () => {
     assert.deepEqual([parsed.connections[1].topics, parsed.connections[1].label], [[], null])
   })
 
+  it("keeps a tie's email addresses lowercased and once each, and reads none as an empty list", () => {
+    const parsed = parseImport(mutate((raw) => { raw.connections[0].emails = [" Rae@Example.com", "rae@example.com", "rae@work.example"] }))
+    assert.deepEqual([parsed.connections[0].emails, parsed.connections[1].emails], [["rae@example.com", "rae@work.example"], []])
+  })
+
   it("accepts a user with no connections yet", () => {
     const parsed = parseImport(toNetwork([], { id: USER, phone: "+14165550190" }))
     assert.equal(parsed.connections.length, 0)
   })
 
-  it("requires the user's phone, since users are found by phone", () => {
-    assert.throws(() => parseImport(ingestOutput(null)), /users\[0\]\.phone is required/)
+  it("requires how StanOS reaches the user: a phone, an Apple ID email, an X id or a web token", () => {
+    assert.throws(() => parseImport(ingestOutput(null)), /users\[0\]\.phone must be a phone, an Apple ID email, x:<id> or web:<token>/)
   })
 
   const rejects: Array<[string, (raw: Record<string, any>) => void, RegExp]> = [
     ["users that aren't a list", (raw) => { raw.users = "x" }, /users must be an array/],
     ["two users in one file", (raw) => { raw.users.push({ ...raw.users[0] }) }, /users must hold exactly the one user/],
-    ["a phone not in E.164", (raw) => { raw.users[0].phone = "416-555-0190" }, /users\[0\]\.phone must be an E\.164 number/],
+    ["a user's address that is none of those", (raw) => { raw.users[0].phone = "416-555-0190" }, /users\[0\]\.phone must be a phone, an Apple ID email/],
     ["a person id that isn't a uuid", (raw) => { raw.people[1].id = "rae" }, /people\[1\]\.id must be a uuid/],
     ["an unknown platform", (raw) => { raw.handles[0].platform = "myspace" }, /handles\[0\]\.platform is not a known platform/],
     ["a blank handle", (raw) => { raw.handles[1].handle = "  " }, /handles\[1\]\.handle must be non-empty text/],
@@ -97,6 +102,9 @@ describe("parseImport", () => {
     ["more than 6 topics", (raw) => { raw.connections[0].topics = ["a", "b", "c", "d", "e", "f", "g"] }, /connections\[0\]\.topics must hold at most 6/],
     ["a label that isn't text", (raw) => { raw.connections[0].label = 7 }, /connections\[0\]\.label must be text or null/],
     ["a label over 30 characters", (raw) => { raw.connections[0].label = "x".repeat(31) }, /connections\[0\]\.label must be at most 30 characters/],
+    ["emails that aren't a list", (raw) => { raw.connections[0].emails = "a@x.co" }, /connections\[0\]\.emails must be an array/],
+    ["an email that isn't an address", (raw) => { raw.connections[0].emails = ["rae at example"] }, /connections\[0\]\.emails\[0\] must be an email address/],
+    ["more than 10 emails", (raw) => { raw.connections[0].emails = Array.from({ length: 11 }, (_, i) => `n${i}@x.co`) }, /connections\[0\]\.emails must hold at most 10/],
     ["a separate follows list", (raw) => { raw.follows = [{ follower_id: USER, followed_id: USER }] }, /follows must be empty/],
   ]
   for (const [name, change, error] of rejects) {

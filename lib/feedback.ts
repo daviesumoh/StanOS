@@ -2,12 +2,16 @@
 //   - A tapback on a StanOS message (Linq reaction.added): 👍 ❤️ ‼️ count as good; 👎 and ❓ ask
 //     "What should I have said?" and the next text is saved as the reason.
 //   - "feedback: <anything>" saves a note on the last reply.
-// Each entry is one line in <data>/feedback.jsonl: the reply, the text it answered, the rating
-// and the comment. A user's recent comments go into the agent's instructions for them.
+// Each entry is the reply, the text it answered, the rating and the comment: a row in Postgres
+// with STANOS_STORE=postgres (lib/feedback-store.ts), else one line in <data>/feedback.jsonl.
+// A user's recent comments go into the agent's instructions for them.
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs"
 import path from "node:path"
-import { cacheGet, cacheSet, dataDir } from "@/lib/cache"
+import { cacheGet, cacheSet, dataDir, onShutdown, usesPostgres } from "@/lib/cache"
+import { db } from "@/lib/db/client"
+import { postgresWrites, type WriteQueue } from "@/lib/db/write-behind"
+import { applyFeedbackOps, readFeedbackRows, type FeedbackOp } from "@/lib/feedback-store"
 import type { LiveStore, MessageRow, UserRow } from "@/lib/db/memory"
 import { openAskFor } from "@/lib/intros/flow"
 import { shortReply } from "@/lib/approval"
@@ -18,14 +22,30 @@ export type FeedbackEntry = { at: string; user_id: string; rating: Rating | null
 const file = () => path.join(dataDir(), "feedback.jsonl")
 const RATING: Record<string, Rating> = { like: "good", love: "good", emphasize: "good", dislike: "bad", question: "unclear", laugh: "funny" }
 
+// On globalThis, like the cache's: one queue however many copies of this module are loaded.
+const g = globalThis as unknown as { __stanosFeedbackWrites?: WriteQueue<FeedbackOp> }
+
 export function logFeedback(e: FeedbackEntry): void {
+  if (usesPostgres()) {
+    if (!g.__stanosFeedbackWrites) {
+      const writes = (g.__stanosFeedbackWrites = postgresWrites<FeedbackOp>("feedback", applyFeedbackOps))
+      onShutdown(() => writes.flush())
+    }
+    g.__stanosFeedbackWrites.push(["feedback", e])
+    return
+  }
   try {
     mkdirSync(path.dirname(file()), { recursive: true })
     appendFileSync(file(), JSON.stringify(e) + "\n")
   } catch (error) { console.warn(`[feedback] not saved: ${String(error).slice(0, 120)}`) }
 }
 
-export function readFeedback(limit = 500): FeedbackEntry[] {
+/** The newest `limit` entries, oldest first. */
+export async function readFeedback(limit = 500): Promise<FeedbackEntry[]> {
+  if (usesPostgres()) {
+    await g.__stanosFeedbackWrites?.flush() // include entries still queued
+    return readFeedbackRows(db(), limit)
+  }
   if (!existsSync(file())) return []
   const out: FeedbackEntry[] = []
   for (const l of readFileSync(file(), "utf8").trim().split("\n").filter(Boolean).slice(-limit)) {

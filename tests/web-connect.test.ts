@@ -63,7 +63,7 @@ describe("web connect review fixes", () => {
     cacheSet("sync-off", `${user.id}:google`, true, 60_000) // texted "disconnect google" before
     const s = await startComposioConnect(user.id, "gmail", "https://stanos.example")
     await completeComposioConnect(store, s.state, s.state, new Date())
-    assert.equal(cacheGet("sync-off", `${user.id}:google`), null)
+    assert.equal(cacheGet("sync-off", `${user.id}:google`), undefined)
     const account = store.listAccounts(user.id)[0].external_id
     store.upsertAccount({ userId: user.id, provider: `gmail:${account}`, externalId: account }) // what runGoogleJob writes
     assert.equal(connectedCounts(store.listAccounts(user.id)).gmail, 1)

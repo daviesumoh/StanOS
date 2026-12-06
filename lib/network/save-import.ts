@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto"
 import type postgres from "postgres"
 import { limitStatements } from "@/lib/db/client"
+import { EMAIL, PHONE, userColumn } from "@/lib/db/user-address"
 import type { Platform, Source } from "@/lib/ingest/types.ts"
 import { handle as cleanHandle } from "@/lib/ingest/util.ts"
 
@@ -26,6 +27,8 @@ export type NetworkImport = {
     /** Private to the user: what they talk about with this person (tags only) and how they know them. */
     topics: string[]
     label: string | null
+    /** Private to the user, like phone: the contact's addresses from their contacts or mail. */
+    emails: string[]
   }>
 }
 
@@ -39,6 +42,8 @@ export type ImportSummary = {
   handles_added: number
   connections: number
   follows: number
+  /** Incoming person ids saved as an existing person with another id: incoming id -> saved id. */
+  remapped: Record<string, string>
 }
 
 // The same lists as the schema's check constraints; tests/db/save-import.test.ts compares them.
@@ -55,6 +60,8 @@ export const CONNECTION_SOURCES: Array<Source | ScrapeSource | TextSource> = [
   "tiktok_export", "snapchat_export", "telegram_export", "whatsapp_export", "discord_export",
   "bluesky", "github", "mastodon", "event", "screenshot", "browser", "phone_contacts", "imessage",
 ]
+/** Sources that read the user's own contacts or messages: the only ones that can bring an email or phone. */
+export const CONTACT_SOURCES: string[] = ["contacts", "phone_contacts", "gmail", "calendar", "linkedin", "imessage"]
 
 // The import says that the user follows someone, not on which platform. The follow is stored
 // on every platform its sources name, so a complete following list from one platform can't
@@ -64,12 +71,14 @@ const FOLLOW_PLATFORM: Array<[source: string, platform: string]> = [
   ["bluesky", "bluesky"], ["github", "github"], ["mastodon", "mastodon"],
 ]
 
-export const PHONE = /^\+[1-9][0-9]{6,14}$/
 /** connections.topics holds at most this many; the live app keeps the first six too. */
 export const MAX_TOPICS = 6
 /** The longest topic and label the live app writes (app/api/admin/ties). */
 export const MAX_TOPIC_LENGTH = 40
 export const MAX_LABEL_LENGTH = 30
+/** connections.emails holds at most this many addresses. */
+export const MAX_EMAILS = 10
+export { EMAIL, PHONE }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /** Checks an import file's shape; the error names the first bad field. */
@@ -95,6 +104,15 @@ export function parseImport(value: unknown): NetworkImport {
     const unique = [...new Set(tags)]
     return unique.length <= MAX_TOPICS ? unique : fail(field, `must hold at most ${MAX_TOPICS} topics`)
   }
+  const emails = (v: unknown, field: string) => {
+    if (v == null) return []
+    const all = list(v, field).map((e, i) => {
+      const a = typeof e === "string" ? e.trim().toLowerCase() : ""
+      return EMAIL.test(a) ? a : fail(`${field}[${i}]`, "must be an email address")
+    })
+    const unique = [...new Set(all)]
+    return unique.length <= MAX_EMAILS ? unique : fail(field, `must hold at most ${MAX_EMAILS} addresses`)
+  }
   const label = (v: unknown, field: string) => {
     const l = text(v, field)?.trim()
     return !l ? null : l.length <= MAX_LABEL_LENGTH ? l : fail(field, `must be at most ${MAX_LABEL_LENGTH} characters`)
@@ -107,7 +125,8 @@ export function parseImport(value: unknown): NetworkImport {
   const user = {
     id: uuid(u.id, "users[0].id"),
     person_id: uuid(u.person_id, "users[0].person_id"),
-    phone: phone(u.phone, "users[0].phone") ?? fail("users[0].phone", "is required: StanOS finds users by phone"),
+    // A number, an Apple ID email, "x:<id>" or "web:<token>": how StanOS reaches them (users columns).
+    phone: typeof u.phone === "string" && userColumn(u.phone) ? u.phone : fail("users[0].phone", "must be a phone, an Apple ID email, x:<id> or web:<token>"),
     name: text(u.name, "users[0].name"),
   }
 
@@ -160,6 +179,7 @@ export function parseImport(value: unknown): NetworkImport {
       sources: sources as string[],
       topics: topics(c.topics, at("topics")),
       label: label(c.label, at("label")),
+      emails: emails(c.emails, at("emails")),
     }
   })
 
@@ -194,9 +214,10 @@ async function save(tx: postgres.TransactionSql, file: NetworkImport): Promise<I
   await limitStatements(tx)
   await lockPeople(tx)
 
-  const phones = [...new Set([file.user.phone, ...file.connections.flatMap((c) => (c.phone ? [c.phone] : []))])]
+  const reach = userColumn(file.user.phone)!
+  const phones = [...new Set([...(reach.column === "phone" ? [reach.value] : []), ...file.connections.flatMap((c) => (c.phone ? [c.phone] : []))])]
   const [existingUser] = await tx<{ id: string; person_id: string }[]>`
-    select id, person_id from users where phone = ${file.user.phone}`
+    select id, person_id from users where ${tx(reach.column)} = ${reach.value}`
   const handleOwners = await tx<{ platform: string; handle: string; person_id: string }[]>`
     select h.platform, h.handle, h.person_id
     from handles h
@@ -278,7 +299,7 @@ async function save(tx: postgres.TransactionSql, file: NetworkImport): Promise<I
   const userId = existingUser?.id ?? file.user.id
   if (!existingUser) {
     await tx`
-      insert into users (id, person_id, phone, name) values (${userId}, ${me}, ${file.user.phone}, ${file.user.name})`
+      insert into users (id, person_id, ${tx(reach.column)}, name) values (${userId}, ${me}, ${reach.value}, ${file.user.name})`
   } else if (file.user.name) {
     // A user created from their first text has no name yet.
     await tx`update users set name = ${file.user.name} where id = ${userId} and name is null`
@@ -321,6 +342,7 @@ async function save(tx: postgres.TransactionSql, file: NetworkImport): Promise<I
             sources: [...new Set([...prev.sources, ...c.sources])].sort(),
             topics: [...new Set([...prev.topics, ...c.topics])].slice(0, MAX_TOPICS),
             label: prev.label ?? c.label,
+            emails: [...new Set([...prev.emails, ...c.emails])].slice(0, MAX_EMAILS),
           }
         : { ...c, person_id: person, sources: [...new Set(c.sources)].sort() },
     )
@@ -330,13 +352,13 @@ async function save(tx: postgres.TransactionSql, file: NetworkImport): Promise<I
     // A saved row and a new import are two snapshots of one tie: the larger count wins.
     await tx`
       insert into connections (user_id, person_id, i_follow, follows_me, dm_count, last_dm_at, comment_count, like_count,
-                               met_count, last_met_at, email_count, last_email_at, phone, sources, topics, label)
+                               met_count, last_met_at, email_count, last_email_at, phone, sources, topics, label, emails)
       select ${userId}, person_id, i_follow, follows_me, dm_count, last_dm_at, comment_count, like_count,
-             met_count, last_met_at, email_count, last_email_at, phone, sources, topics, label
+             met_count, last_met_at, email_count, last_email_at, phone, sources, topics, label, emails
       from jsonb_to_recordset(${tx.json(connections)}) as r (
         person_id uuid, i_follow boolean, follows_me boolean, dm_count int, last_dm_at timestamptz, comment_count int,
         like_count int, met_count int, last_met_at timestamptz, email_count int, last_email_at timestamptz, phone text, sources text[],
-        topics text[], label text)
+        topics text[], label text, emails text[])
       on conflict (user_id, person_id) do update set
         i_follow = connections.i_follow or excluded.i_follow,
         follows_me = connections.follows_me or excluded.follows_me,
@@ -353,6 +375,9 @@ async function save(tx: postgres.TransactionSql, file: NetworkImport): Promise<I
         -- Topics and the label come from one read of the user's texts; a newer read replaces them.
         topics = case when cardinality(excluded.topics) > 0 then excluded.topics else connections.topics end,
         label = coalesce(excluded.label, connections.label),
+        emails = (select coalesce(array_agg(e order by first), '{}') from (
+          select e, min(o) as first from unnest(connections.emails || excluded.emails) with ordinality as x (e, o) group by e
+          order by min(o) limit ${MAX_EMAILS}) kept),
         updated_at = now()`
   }
 
@@ -384,6 +409,7 @@ async function save(tx: postgres.TransactionSql, file: NetworkImport): Promise<I
     handles_added: added,
     connections: connections.length,
     follows: follows.length,
+    remapped: Object.fromEntries([...resolved].filter(([incoming, saved]) => incoming !== saved)),
   }
 }
 

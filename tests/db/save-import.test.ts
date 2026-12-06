@@ -32,6 +32,7 @@ type Contact = {
   sources?: string[]
   topics?: string[]
   label?: string
+  emails?: string[]
 }
 
 /** An import in `npm run ingest`'s shape, for a user identified by phone. */
@@ -48,7 +49,7 @@ function importFile(user: { n: number; phone: string; handles?: Array<[string, s
     connections: contacts.map((c) => ({
       user_id: userId, person_id: c.id, i_follow: c.i_follow ?? false, follows_me: c.follows_me ?? false,
       dm_count: c.dm_count ?? 0, met_count: c.met_count ?? 0, phone: c.phone ?? null, sources: c.sources ?? ["ig_export"],
-      topics: c.topics, label: c.label,
+      topics: c.topics, label: c.label, emails: c.emails,
     })),
   })
 }
@@ -86,6 +87,7 @@ describe("saveImport", () => {
       assert.deepEqual(summary, {
         user_id: id(1001), user_created: true, people_created: 2, people_matched: 2, people_unmerged: 0,
         handles_added: 2, connections: 3, follows: 5,
+        remapped: { [id(1)]: seedPerson(PRIYA), [id(2)]: seedPerson(JESS) },
       })
       assert.equal(await count(tx, "people"), peopleBefore + 2, "the user and Rae are new; Priya and Jess are not")
 
@@ -222,6 +224,19 @@ describe("saveImport", () => {
       assert.deepEqual(await tie(), { topics: ["climbing"], label: "teammate" }, "an import with no topics, e.g. an Instagram export, keeps them")
       await saveImport(tx, priya({ label: "cofounder" }))
       assert.equal((await tie()).label, "cofounder", "a newer label replaces the old one")
+    })
+  })
+
+  test("a tie's emails are kept on the user's connection, joined across imports, and never become shared handles", async () => {
+    await inRollback(async (tx) => {
+      const user = { n: 15, phone: "+14165550215" }
+      const rae = (emails: string[]) => importFile(user, [{ id: id(95), name: "Rae", handles: [["instagram", "rae_mail_demo"]], sources: ["gmail"], emails }])
+      await saveImport(tx, rae(["rae@example.com"]))
+      await saveImport(tx, rae(["rae@work.example", "rae@example.com"]))
+      const [tie] = await tx<{ emails: string[] }[]>`select emails from connections where user_id = ${id(1015)}`
+      assert.deepEqual(tie.emails, ["rae@example.com", "rae@work.example"])
+      const [shared] = await tx<{ n: number }[]>`select count(*)::int as n from handles where handle like 'rae@%'`
+      assert.equal(shared.n, 0)
     })
   })
 

@@ -34,7 +34,10 @@ erDiagram
     intros ||--o{ sales : "credited to"
     users ||--o{ tool_calls : "logged"
     users ||--o{ jobs : "scheduled for"
+    users ||--o{ feedback : "rates replies"
 ```
+
+`cache_entries` and `webhook_deliveries` reference no other table, so the diagram leaves them out.
 
 ## Tables
 
@@ -93,13 +96,16 @@ Primary key `(person_id, platform)`.
 
 ### Per user
 
-**`users`**
+**`users`**: a StanOS user. Every user has at least one way StanOS reaches them: `phone`, `imessage_email`, `x_user_id` or `web_token`. The app names a user by one string (`+1…`, `a@icloud.com`, `x:<id>`, `web:<token>`), mapped to these columns by `lib/db/user-address.ts`.
 
 | Column | Type | Notes |
 | --- | --- | --- |
 | id | uuid pk | |
 | person_id | uuid fk → people, unique | |
-| phone | text, unique | E.164; taken from the first iMessage |
+| phone | text, null, unique | E.164; taken from the first iMessage or text |
+| imessage_email | text, null, unique | Lowercased Apple ID email, for an iMessage sender with no number |
+| x_user_id | text, null, unique | Digits; for a user who DMs @stanos__ on X |
+| web_token | text, null, unique | 32 hex characters; for a web card sign-up, whom StanOS never texts |
 | name | text | |
 | city | text | |
 | email | text, null, unique | Lowercased; from web sign-up. iMessage sign-up has none |
@@ -113,12 +119,12 @@ Primary key `(person_id, platform)`.
 | Column | Type | Notes |
 | --- | --- | --- |
 | user_id | uuid fk → users | |
-| provider | text | `x`, `instagram`, `linkedin`, `gmail`, `stan`, `kernel:luma`, `kernel:linkedin`, `kernel:instagram`, `google_calendar`, `luma_host`, `eventbrite`, `browser:luma` |
+| provider | text | `x`, `instagram`, `linkedin`, `gmail`, `stan`, `kernel:luma`, `kernel:linkedin`, `kernel:instagram`, `google_calendar`, `luma_host`, `eventbrite`, `browser:luma`; `gmail:<id>`, `google_calendar:<id>` and `outlook:<id>`, one row per connected account; `ics:<hash>` for an Apple Calendar link (10 hex characters of the link's hash); `import:<kind>` for an uploaded export (`instagram`, `facebook`, `linkedin`, `contacts`, `calendar`, `mbox`, `x`, `tiktok`, `snapchat`, `telegram`, `whatsapp`, `discord`) |
 | external_id | text | Composio connection id, Stan account id, or Kernel profile id |
 | status | text | `active`, `expired` (the provider stopped honouring the sign-in; ask the user to reconnect), `revoked` |
 | connected_at | timestamptz | |
 
-Primary key `(user_id, provider)`.
+Primary key `(user_id, provider)`. Since the account id is part of the provider, a user can connect several Gmail, Google Calendar or Outlook accounts.
 
 **`connections`**: one row per person the user knows, combining every source.
 
@@ -133,6 +139,7 @@ Primary key `(user_id, provider)`.
 | comment_count | int | Comments either way |
 | like_count | int | |
 | phone | text | From contacts, if known |
+| emails | text[] | Up to 10 lowercase addresses the user has for them, from contacts or Gmail; used to send an intro by email |
 | met_count | int | Past calendar meetings of 8 people or fewer |
 | last_met_at | timestamptz, null | |
 | email_count | int | Emails both ways; only people the user has written to |
@@ -145,7 +152,7 @@ Primary key `(user_id, provider)`.
 
 Primary key `(user_id, person_id)`. Index on `person_id`, and on `phone` where set, so a saved import can match a person by phone. A number matches a StanOS user's own phone or one of the importing user's own contacts, never another user's contact card, which may tie the number to handles only that user knows.
 
-`topics` and `label` are private to the user. `paths_to` doesn't return them, so a friend's tie never shows another user what the two of them talk about. A newer read of the texts replaces both; an import without them keeps the saved ones.
+`topics`, `label`, `phone` and `emails` are private to the user: a contact card's number or address stays on the tie, never in the shared `handles` table. Saving again adds new addresses after the saved ones. `paths_to` doesn't return them, so a friend's tie never shows another user what the two of them talk about. A newer read of the texts replaces both; an import without them keeps the saved ones.
 
 **`requests`**: what the user asked for.
 
@@ -281,6 +288,23 @@ Partial index on `run_at` for unfinished jobs, so finding due work stays cheap.
 | site | text, null | For logged-in reads |
 | created_at | timestamptz | |
 
+**`feedback`**: a user's tapback or "feedback: …" on a StanOS reply, for evals and for the agent's per-user instructions (`lib/feedback.ts`).
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| id | bigint pk | |
+| user_id | uuid fk → users | Deleting the user deletes their feedback |
+| at | timestamptz | |
+| rating | text, null | `good`, `bad`, `unclear`, `funny`; null for a reaction with no rating |
+| reaction | text, null | Linq's reaction type, e.g. `dislike` |
+| reply | text, null | The StanOS reply the feedback is on |
+| asked | text, null | The user's message that reply answered |
+| comment | text, null | Why, at most 500 characters |
+
+It quotes the user's conversation, so it is private to them like `messages`. Saving an entry identical to one already saved adds nothing, so a retried save keeps one row. Feedback from a user who isn't in `users` is refused and logged; until the store moves to Postgres (#66), a user only `store.json` knows is one. Indexes on `(user_id, at)` and `at`.
+
+**`cache_entries`**: the app's key-value cache (`lib/cache.ts`), with an optional expiry. Besides real caches it holds state that must survive a restart: cards, intro hand-offs, opt-ins, sign-in attempts, and @StanOS's own X access and refresh tokens (`x-auth`), which only the server can read like every table here. With `STANOS_STORE=postgres` the server loads every live entry at startup and saves each change a moment later. Primary key `(namespace, key)`; a namespace is a lowercase name with at most one colon part (`gmail:headers`); `value` is jsonb and never null, since a cleared key is deleted. Partial index on `expires_at` for removing expired rows.
+
 ## Intro lifecycle
 
 ```mermaid
@@ -359,4 +383,5 @@ where friend_id = :person or target_id = :person;
 | Uploaded exports | Deleted from Storage once parsed into `connections` |
 | `jobs` | Kept while the account exists; deleting a user deletes them |
 | `webhook_deliveries` | Kept; nothing prunes them yet |
-| `messages`, `intros`, `sales`, `tool_calls` | Kept while the account exists; deleting a user deletes them |
+| `messages`, `intros`, `sales`, `tool_calls`, `feedback` | Kept while the account exists; deleting a user deletes them |
+| `cache_entries` | Until `expires_at`, deleted at the next startup; entries with no expiry are kept until the app clears them |

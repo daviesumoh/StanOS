@@ -55,28 +55,68 @@ describe("planDiskMigration", () => {
     assert.equal(holders.length, 2)
   })
 
-  test("email and phone handles are private to one user's contacts and never become shared handles", () => {
+  const jessPrivate = [
+    ...network().handles,
+    { platform: "email", handle: "Jess@Example.com", person_id: JESS, url: null },
+    { platform: "phone", handle: "+14165550399", person_id: JESS, url: null },
+    { platform: "email", handle: "leo@example.com", person_id: LEO, url: null },
+  ]
+  const tiesTo = (plan: ReturnType<typeof planDiskMigration>, pid: string) =>
+    plan.imports.flatMap((i) => (i.connections as Array<{ user_id: string; person_id: string; emails: string[]; phone: string | null }>).filter((c) => c.person_id === pid))
+
+  test("an email or phone goes only onto the tie of the user whose contacts it came from, never into shared handles", () => {
     const plan = planDiskMigration(network({
-      handles: [
-        ...network().handles,
-        { platform: "email", handle: "jess@example.com", person_id: JESS, url: null },
-        { platform: "phone", handle: "+14165550399", person_id: JESS, url: null },
-      ],
+      handles: jessPrivate,
+      connections: [tie(AVA_USER, JESS, { sources: ["contacts"] }), tie(AVA_USER, KAI, { sources: ["x_scrape"] }), tie(BEN_USER, JESS, { follows_me: true })],
     }))
     const platforms = plan.imports.flatMap((i) => (i.handles as Array<{ platform: string }>).map((h) => h.platform))
     assert.ok(!platforms.includes("email") && !platforms.includes("phone"))
-    assert.equal(plan.skipped.private_handles, 2)
+    assert.deepEqual(tiesTo(plan, JESS).map((c) => [c.user_id, c.emails, c.phone]), [
+      [AVA_USER, ["jess@example.com"], "+14165550399"],
+      [BEN_USER, [], null],
+    ], "Ben only follows Jess on Instagram: her address isn't his")
+    assert.equal(plan.skipped.private_handles, 1, "nobody is tied to Leo, so his address has no tie to go on")
+    for (const file of plan.imports) assert.doesNotThrow(() => parseImport(file))
   })
 
-  test("a user whose number is not a phone (an Apple ID email, a web or X sign-in) is skipped and counted", () => {
+  test("when two users' contacts both could have brought it, it goes onto neither tie and is counted", () => {
+    const plan = planDiskMigration(network({
+      handles: jessPrivate,
+      connections: [tie(AVA_USER, JESS, { sources: ["gmail"] }), tie(BEN_USER, JESS, { sources: ["phone_contacts"] })],
+    }))
+    assert.deepEqual(tiesTo(plan, JESS).map((c) => [c.emails, c.phone]), [[[], null], [[], null]])
+    assert.equal(plan.skipped.private_handles_ambiguous, 2)
+  })
+
+  test("a tie that only follows the person gets no address, even when it is the only tie", () => {
+    const plan = planDiskMigration(network({ handles: jessPrivate, connections: [tie(BEN_USER, JESS)] }))
+    assert.deepEqual(tiesTo(plan, JESS).map((c) => [c.emails, c.phone]), [[[], null]])
+    assert.equal(plan.skipped.private_handles, 3)
+  })
+
+  test("a tie's own phone wins over a phone handle", () => {
+    const plan = planDiskMigration(network({
+      handles: [...network().handles, { platform: "phone", handle: "+14165550399", person_id: JESS, url: null }],
+      connections: [tie(AVA_USER, JESS, { phone: "+14165550398" })],
+    }))
+    assert.equal((plan.imports[0].connections as Array<{ phone: string }>)[0].phone, "+14165550398")
+  })
+
+  test("a user reached by an Apple ID email or on X is planned like any other", () => {
     const plan = planDiskMigration(network({
       users: [
         { id: AVA_USER, person_id: AVA, phone: "ava@icloud.com", name: "Ava" },
         { id: BEN_USER, person_id: BEN, phone: "x:12345", name: "Ben" },
       ],
     }))
+    assert.equal(plan.imports.length, 2)
+    for (const file of plan.imports) assert.doesNotThrow(() => parseImport(file))
+  })
+
+  test("a user whose address is no phone, Apple ID email, X id or web token is skipped and counted", () => {
+    const plan = planDiskMigration(network({ users: [{ id: AVA_USER, person_id: AVA, phone: "4165550301", name: "Ava" }] }))
     assert.equal(plan.imports.length, 0)
-    assert.equal(plan.skipped.users_without_phone, 2)
+    assert.equal(plan.skipped.users_without_address, 1)
   })
 
   test("a source the database doesn't know is dropped, and a tie left with no source is skipped, not guessed", () => {
@@ -162,9 +202,10 @@ describe("planDiskMigration", () => {
         ...network().handles,
         { platform: "x", handle: " @ ", person_id: JESS, url: null },
         { platform: "instagram", handle: "Jess.Demo", person_id: KAI, url: null },
+        { platform: "email", handle: "jess at example", person_id: JESS, url: null },
       ],
       connections: [
-        tie(AVA_USER, JESS, { phone: "(416) 555-0199", topics: [" hockey ", "", "x".repeat(41), "hockey"], label: "x".repeat(31) }),
+        tie(AVA_USER, JESS, { sources: ["contacts"], phone: "(416) 555-0199", topics: [" hockey ", "", "x".repeat(41), "hockey"], label: "x".repeat(31) }),
         tie(AVA_USER, KAI, { phone: "", label: " teammate " }),
       ],
     }))
@@ -175,8 +216,8 @@ describe("planDiskMigration", () => {
     assert.deepEqual((ava.handles as Array<{ handle: string; person_id: string }>).map((h) => [h.handle, h.person_id]),
       [["ava.demo", AVA], ["jess.demo", JESS], ["kai_demo", KAI]], "Kai's copy of Jess's handle is not a second owner")
     assert.deepEqual(
-      [plan.skipped.bad_phones, plan.skipped.bad_handles, plan.skipped.handles_of_another_person, plan.skipped.bad_topics, plan.skipped.bad_labels],
-      [2, 1, 1, 2, 1])
+      [plan.skipped.bad_phones, plan.skipped.bad_handles, plan.skipped.handles_of_another_person, plan.skipped.bad_topics, plan.skipped.bad_labels, plan.skipped.bad_emails],
+      [2, 1, 1, 2, 1, 1])
   })
 
   test("an empty network plans nothing", () => {

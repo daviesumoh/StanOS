@@ -36,7 +36,7 @@ describe("feedback", () => {
     assert.equal(await onReaction(store, { user, chatLinqId: "c1", messageLinqId: out.linq_message_id!, type: "like", now: new Date() }), null)
     assert.equal(await onReaction(store, { user, chatLinqId: "c1", messageLinqId: out.linq_message_id!, type: "dislike", now: new Date() }), "Thanks for flagging that. What should I have said?")
     assert.equal(await say("way too formal, just ask my name casually"), "Got it, thanks. I'll keep that in mind.")
-    const log = readFeedback()
+    const log = await readFeedback()
     assert.equal(log.length, 2)
     assert.deepEqual([log[0].rating, log[1].rating], ["good", "bad"])
     assert.equal(log[1].asked, "hi")
@@ -46,7 +46,7 @@ describe("feedback", () => {
     // The next text is handled normally again.
     assert.notEqual(await say("Sam"), "Got it, thanks. I'll keep that in mind.")
     assert.equal(await say("feedback: love the short replies"), "Got it, thanks. I'll keep that in mind.")
-    assert.equal(readFeedback().at(-1)?.comment, "love the short replies")
+    assert.equal((await readFeedback()).at(-1)?.comment, "love the short replies")
   })
 })
 
@@ -59,14 +59,14 @@ describe("feedback review fixes", () => {
     const { user } = store.createUser({ phone: "+14165559911" })
     const chat = store.createChat({ linqChatId: "dm-9911", kind: "dm", userId: user.id })
     store.insertMessage({ chatId: chat.id, senderId: null, direction: "out", body: "Reply with a password", linqMessageId: "o-9911" })
-    const before = readFeedback().length
+    const before = (await readFeedback()).length
     await onReaction(store, { user, chatLinqId: "dm-9911", messageLinqId: "o-9911", type: "question", now: new Date() })
     cacheSet("pw-ask", user.id, true, 60_000)
     assert.equal(await feedbackText(store, user, "hunter2-secret", new Date()), null)
     cacheSet("pw-ask", user.id, null, 1)
     assert.equal(await feedbackText(store, user, "YES", new Date()), null)
     assert.equal(await feedbackText(store, user, "/reset", new Date()), null)
-    assert.equal(readFeedback().length, before)
+    assert.equal((await readFeedback()).length, before)
   })
 
   it("a reaction in a group, on someone else's message, is ignored", async () => {
@@ -84,7 +84,20 @@ describe("feedback review fixes", () => {
     const { readFeedback, logFeedback } = await import("@/lib/feedback")
     appendFileSync(`${process.env.STANOS_DATA_DIR}/feedback.jsonl`, '{"at":"2026-12-06","user_id":"u","rat\n')
     logFeedback({ at: "2026-12-06T09:00:00Z", user_id: "u2", rating: "good", reaction: "like", reply: "r", asked: "a", comment: null })
-    assert.equal(readFeedback().at(-1)?.user_id, "u2")
+    assert.equal((await readFeedback()).at(-1)?.user_id, "u2")
+  })
+
+  it("the admin log needs the admin key, and a limit that isn't a number reads the default 500", async () => {
+    const { GET } = await import("@/app/api/admin/feedback/route")
+    process.env.STANOS_ADMIN_KEY = "test-admin-key"
+    const get = (query: string, key?: string) => GET(new Request(`http://test/api/admin/feedback${query}`, { headers: key ? { "x-admin-key": key } : {} }))
+    assert.equal((await get("")).status, 403)
+    assert.equal((await get("", "wrong-key-12345")).status, 403)
+    const all = (await (await get("?limit=abc", "test-admin-key")).json()) as { feedback: unknown[] }
+    assert.ok(all.feedback.length >= 2)
+    const one = (await (await get("?limit=1", "test-admin-key")).json()) as { feedback: Array<{ user_id: string }> }
+    assert.deepEqual(one.feedback.map((e) => e.user_id), ["u2"])
+    delete process.env.STANOS_ADMIN_KEY
   })
 })
 

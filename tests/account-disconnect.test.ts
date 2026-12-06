@@ -34,7 +34,7 @@ describe("account disconnect", () => {
     cacheSet("stan-store", user.id, { username: "test" }, null)
     cacheSet("stan-store", "another-user", { username: "keep" }, null)
     assert.equal(await disconnectProvider(store, user.id, "stan"), true)
-    assert.equal(cacheGet("stan-store", user.id), null)
+    assert.equal(cacheGet("stan-store", user.id), undefined)
     assert.deepEqual(cacheGet("stan-store", "another-user"), { username: "keep" })
     assert.deepEqual(store.listAccounts(user.id), [])
     for (const provider of ["gmail", "__proto__", "constructor", ""]) assert.equal(isDisconnectProvider(provider), false)
