@@ -55,22 +55,43 @@ describe("planDiskMigration", () => {
     assert.equal(holders.length, 2)
   })
 
-  test("email and phone handles go onto each user's own tie to that person, never into shared handles", () => {
+  const jessPrivate = [
+    ...network().handles,
+    { platform: "email", handle: "Jess@Example.com", person_id: JESS, url: null },
+    { platform: "phone", handle: "+14165550399", person_id: JESS, url: null },
+    { platform: "email", handle: "leo@example.com", person_id: LEO, url: null },
+  ]
+  const tiesTo = (plan: ReturnType<typeof planDiskMigration>, pid: string) =>
+    plan.imports.flatMap((i) => (i.connections as Array<{ user_id: string; person_id: string; emails: string[]; phone: string | null }>).filter((c) => c.person_id === pid))
+
+  test("an email or phone goes only onto the tie of the user whose contacts it came from, never into shared handles", () => {
     const plan = planDiskMigration(network({
-      handles: [
-        ...network().handles,
-        { platform: "email", handle: "Jess@Example.com", person_id: JESS, url: null },
-        { platform: "phone", handle: "+14165550399", person_id: JESS, url: null },
-        { platform: "email", handle: "leo@example.com", person_id: LEO, url: null },
-      ],
+      handles: jessPrivate,
+      connections: [tie(AVA_USER, JESS, { sources: ["contacts"] }), tie(AVA_USER, KAI, { sources: ["x_scrape"] }), tie(BEN_USER, JESS, { follows_me: true })],
     }))
     const platforms = plan.imports.flatMap((i) => (i.handles as Array<{ platform: string }>).map((h) => h.platform))
     assert.ok(!platforms.includes("email") && !platforms.includes("phone"))
-    const jessTies = plan.imports.flatMap((i) => (i.connections as Array<{ person_id: string; emails: string[]; phone: string | null }>).filter((c) => c.person_id === JESS))
-    assert.deepEqual(jessTies.map((c) => [c.emails, c.phone]), [[["jess@example.com"], "+14165550399"], [["jess@example.com"], "+14165550399"]],
-      "both Ava's and Ben's ties to Jess")
+    assert.deepEqual(tiesTo(plan, JESS).map((c) => [c.user_id, c.emails, c.phone]), [
+      [AVA_USER, ["jess@example.com"], "+14165550399"],
+      [BEN_USER, [], null],
+    ], "Ben only follows Jess on Instagram: her address isn't his")
     assert.equal(plan.skipped.private_handles, 1, "nobody is tied to Leo, so his address has no tie to go on")
     for (const file of plan.imports) assert.doesNotThrow(() => parseImport(file))
+  })
+
+  test("when two users' contacts both could have brought it, it goes onto neither tie and is counted", () => {
+    const plan = planDiskMigration(network({
+      handles: jessPrivate,
+      connections: [tie(AVA_USER, JESS, { sources: ["gmail"] }), tie(BEN_USER, JESS, { sources: ["phone_contacts"] })],
+    }))
+    assert.deepEqual(tiesTo(plan, JESS).map((c) => [c.emails, c.phone]), [[[], null], [[], null]])
+    assert.equal(plan.skipped.private_handles_ambiguous, 2)
+  })
+
+  test("a tie that only follows the person gets no address, even when it is the only tie", () => {
+    const plan = planDiskMigration(network({ handles: jessPrivate, connections: [tie(BEN_USER, JESS)] }))
+    assert.deepEqual(tiesTo(plan, JESS).map((c) => [c.emails, c.phone]), [[[], null]])
+    assert.equal(plan.skipped.private_handles, 3)
   })
 
   test("a tie's own phone wins over a phone handle", () => {
@@ -178,7 +199,7 @@ describe("planDiskMigration", () => {
         { platform: "email", handle: "jess at example", person_id: JESS, url: null },
       ],
       connections: [
-        tie(AVA_USER, JESS, { phone: "(416) 555-0199", topics: [" hockey ", "", "x".repeat(41), "hockey"], label: "x".repeat(31) }),
+        tie(AVA_USER, JESS, { sources: ["contacts"], phone: "(416) 555-0199", topics: [" hockey ", "", "x".repeat(41), "hockey"], label: "x".repeat(31) }),
         tie(AVA_USER, KAI, { phone: "", label: " teammate " }),
       ],
     }))
