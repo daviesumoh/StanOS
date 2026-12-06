@@ -23,6 +23,10 @@ Environment:
 | `LINQ_WEBHOOK_SECRET` | the webhook subscription's `whsec_…` |
 | `STANOS_DEMO_TEAM` | `luke=<handle>,rohan=<handle>,davies=<handle>`; optional `luke_ig=…`, `rohan_ig=…`, `davies_ig=…` |
 | `STANOS_SEARCH` | `hybrid` (falls back to keywords if the model can't load) |
+| `STANOS_MODEL` | `openai:anthropic/claude-sonnet-5.5` |
+| `OPENAI_BASE_URL` | `https://openrouter.ai/api/v1` |
+| `OPENAI_API_KEY` | OpenRouter API key; keep it in Railway variables or `.env.local` |
+| `STANOS_REASONING_EFFORT` | `medium` |
 
 - A handle is a phone number or the Apple ID email someone's iMessage sends from.
 - `STANOS_DEMO_TEAM` builds the team network in memory (`lib/demo/team.ts`), with no file to deploy.
