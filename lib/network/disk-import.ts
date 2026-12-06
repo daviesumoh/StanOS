@@ -3,7 +3,9 @@
 // any import. planDiskMigration is pure; saveDiskMigration writes the plan in one transaction.
 //
 // What can't be copied faithfully is counted, never guessed:
-// - email and phone "handles" came from one user's contacts and would become shared facts;
+// - email and phone "handles" came from one user's contacts: they go onto each user's own tie to
+//   that person (connections.emails and phone), never into the shared handles table; one on a
+//   person nobody is tied to has nowhere to go and is counted;
 // - a field the database would refuse (a contact phone not in E.164, a blank handle, a handle two
 //   people hold once lowercased, an overlong topic or label) is dropped, so one bad row can't
 //   stop the run;
@@ -16,7 +18,7 @@ import type postgres from "postgres"
 import type { Platform } from "@/lib/ingest/types.ts"
 import { handle as cleanHandle } from "@/lib/ingest/util.ts"
 import {
-  CONNECTION_SOURCES, FOLLOW_PLATFORMS, HANDLE_PLATFORMS, MAX_LABEL_LENGTH, MAX_TOPIC_LENGTH, MAX_TOPICS, PHONE, parseImport,
+  CONNECTION_SOURCES, EMAIL, FOLLOW_PLATFORMS, HANDLE_PLATFORMS, MAX_EMAILS, MAX_LABEL_LENGTH, MAX_TOPIC_LENGTH, MAX_TOPICS, PHONE, parseImport,
   saveFollowingList, saveImport,
   type FollowingList, type ImportSummary,
 } from "@/lib/network/save-import"
@@ -65,6 +67,7 @@ export type DiskMigration = {
     handles_of_another_person: number
     bad_topics: number
     bad_labels: number
+    bad_emails: number
   }
 }
 
@@ -75,7 +78,7 @@ export function planDiskMigration(net: DiskNetwork): DiskMigration {
   const skipped: DiskMigration["skipped"] = {
     users_without_phone: 0, private_handles: 0, unknown_platform_handles: 0, connections_without_person: 0, unknown_sources: 0, connections_without_source: 0,
     follows_without_platform: 0, follows_without_handle: 0, people_unreached: 0,
-    bad_phones: 0, bad_handles: 0, handles_of_another_person: 0, bad_topics: 0, bad_labels: 0,
+    bad_phones: 0, bad_handles: 0, handles_of_another_person: 0, bad_topics: 0, bad_labels: 0, bad_emails: 0,
   }
   const personById = new Map(net.people.map((p) => [p.id, p]))
   // Handles as the database stores them, each owned by the first person that has it.
@@ -90,8 +93,9 @@ export function planDiskMigration(net: DiskNetwork): DiskMigration {
     return [{ ...h, handle }]
   })
   const handlesOf = Map.groupBy(shared, (h) => h.person_id)
-  skipped.private_handles = net.handles.filter((h) => h.platform === "email" || h.platform === "phone").length
-  skipped.unknown_platform_handles = net.handles.filter((h) => !sharedPlatform(h.platform)).length - skipped.private_handles
+  const privateHandles = net.handles.filter((h) => h.platform === "email" || h.platform === "phone")
+  const privateOf = Map.groupBy(privateHandles, (h) => h.person_id)
+  skipped.unknown_platform_handles = net.handles.filter((h) => !sharedPlatform(h.platform)).length - privateHandles.length
   const tiesOf = Map.groupBy(net.connections, (c) => c.user_id)
   const reached = new Set<string>()
 
@@ -104,7 +108,7 @@ export function planDiskMigration(net: DiskNetwork): DiskMigration {
       if (!sources.length) { skipped.connections_without_source++; return [] }
       if (c.person_id === u.person_id) return []
       if (!personById.has(c.person_id)) { skipped.connections_without_person++; return [] }
-      return [{ ...c, sources, ...cleanTie(c, skipped) }]
+      return [{ ...c, sources, ...cleanTie(c, privateOf.get(c.person_id) ?? [], skipped) }]
     })
     const ids = [...new Set([u.person_id, ...ties.map((c) => c.person_id)])]
     for (const pid of ids) reached.add(pid)
@@ -119,7 +123,7 @@ export function planDiskMigration(net: DiskNetwork): DiskMigration {
         user_id: u.id, person_id: c.person_id, i_follow: c.i_follow, follows_me: c.follows_me,
         dm_count: c.dm_count, last_dm_at: c.last_dm_at, comment_count: c.comment_count, like_count: c.like_count,
         met_count: c.met_count ?? 0, last_met_at: c.last_met_at ?? null, email_count: c.email_count ?? 0, last_email_at: c.last_email_at ?? null,
-        phone: c.phone, sources: c.sources, topics: c.topics, label: c.label,
+        phone: c.phone, sources: c.sources, topics: c.topics, label: c.label, emails: c.emails,
       })),
     })
   }
@@ -136,21 +140,31 @@ export function planDiskMigration(net: DiskNetwork): DiskMigration {
     reached.add(f.follower_id).add(f.followed_id)
   }
   skipped.people_unreached = net.people.filter((p) => !reached.has(p.id)).length
+  const tied = new Set(imports.flatMap((i) => (i.connections as Array<{ person_id: string }>).map((c) => c.person_id)))
+  skipped.private_handles = privateHandles.filter((h) => !tied.has(h.person_id)).length
 
   return { imports, followingLists: [...lists.values()], skipped }
 }
 
-/** The tie's phone, topics and label as parseImport accepts them; what it would refuse is counted and dropped. */
-function cleanTie(c: Tie, skipped: DiskMigration["skipped"]) {
-  const phone = c.phone && PHONE.test(c.phone) ? c.phone : null
-  if (c.phone != null && !phone) skipped.bad_phones++
+/**
+ * The tie's phone, emails, topics and label as parseImport accepts them; what it would refuse is
+ * counted and dropped. The person's private email and phone handles fill in the user's tie.
+ */
+function cleanTie(c: Tie, own: Handle[], skipped: DiskMigration["skipped"]) {
+  const valid = (p: string | null | undefined) => (p && PHONE.test(p) ? p : null)
+  if (c.phone != null && !valid(c.phone)) skipped.bad_phones++
+  const phone = valid(c.phone) ?? own.filter((h) => h.platform === "phone").map((h) => valid(h.handle)).find(Boolean) ?? null
+  const addresses = own.filter((h) => h.platform === "email").map((h) => h.handle.trim().toLowerCase())
+  const goodAddresses = [...new Set(addresses.filter((a) => EMAIL.test(a)))]
+  skipped.bad_emails += addresses.filter((a) => !EMAIL.test(a)).length + Math.max(0, goodAddresses.length - MAX_EMAILS)
+  const emails = goodAddresses.slice(0, MAX_EMAILS)
   const tags = (c.topics ?? []).map((t) => (typeof t === "string" ? t.trim() : ""))
   const fit = tags.filter((t) => t.length >= 1 && t.length <= MAX_TOPIC_LENGTH)
   const topics = [...new Set(fit)].slice(0, MAX_TOPICS)
   skipped.bad_topics += tags.length - fit.length + Math.max(0, new Set(fit).size - MAX_TOPICS)
   const trimmed = typeof c.label === "string" ? c.label.trim() : ""
   if (trimmed.length > MAX_LABEL_LENGTH) skipped.bad_labels++
-  return { phone, topics, label: trimmed && trimmed.length <= MAX_LABEL_LENGTH ? trimmed : null }
+  return { phone, emails, topics, label: trimmed && trimmed.length <= MAX_LABEL_LENGTH ? trimmed : null }
 }
 
 export type DiskMigrationSummary = {
