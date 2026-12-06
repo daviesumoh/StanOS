@@ -52,20 +52,26 @@ function scheduleSave(): void {
 }
 
 // ---- Shutdown: Railway sends SIGTERM on redeploy. Pending writes (batched for a second) are
-// flushed first, so a job marked done never loses the data it produced.
-const flushers = new Set<() => void>()
+// flushed first, so a job marked done never loses the data it produced. A flush may be async
+// (the network's Postgres writes): the exit waits for it, up to 5 seconds. If another handler
+// (Next.js) exits the process first, changes from the last second can be lost.
+const flushers = new Set<() => void | Promise<unknown>>()
 let hooked = false
-export function onShutdown(flush: () => void): void {
+export function onShutdown(flush: () => void | Promise<unknown>): void {
   flushers.add(flush)
   if (hooked) return
   hooked = true
-  const run = () => { for (const f of flushers) { try { f() } catch { /* keep flushing the rest */ } } }
-  process.on("beforeExit", run)
+  let flushing: Promise<unknown> | null = null
+  const run = () => (flushing ??= Promise.allSettled([...flushers].map(async (f) => f()))
+    .finally(() => { flushing = null }))
+  process.on("beforeExit", () => { void run() })
   for (const sig of ["SIGTERM", "SIGINT"] as const) {
     const handler = () => {
-      run()
-      // If nothing else (Next.js) handles the signal, exit as the default would have.
-      if (process.listenerCount(sig) === 1) process.exit(sig === "SIGTERM" ? 143 : 130)
+      const limit = new Promise((resolve) => setTimeout(resolve, 5000).unref())
+      void Promise.race([run(), limit]).then(() => {
+        // If nothing else (Next.js) handles the signal, exit as the default would have.
+        if (process.listenerCount(sig) === 1) process.exit(sig === "SIGTERM" ? 143 : 130)
+      })
     }
     process.on(sig, handler)
   }
