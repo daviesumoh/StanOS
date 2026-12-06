@@ -5,7 +5,7 @@
 
 import { randomBytes } from "node:crypto"
 import { cacheGet, cacheSet } from "@/lib/cache"
-import type { Store } from "@/lib/db/memory"
+import type { LiveStore } from "@/lib/db/memory"
 import { POLL_MS } from "@/lib/sync/flow"
 import { accountStatus, connectLink, type ComposioOptions } from "@/lib/sync/composio"
 
@@ -31,19 +31,19 @@ export async function startComposioConnect(userId: string, toolkit: WebToolkit, 
 }
 
 /** Composio sent the browser back: check it's the same browser and the account is live, then sync. */
-export async function completeComposioConnect(store: Store, state: string, browserState: string | undefined, now: Date, o: ComposioOptions = {}): Promise<WebToolkit | null> {
+export async function completeComposioConnect(store: LiveStore, state: string, browserState: string | undefined, now: Date, o: ComposioOptions = {}): Promise<WebToolkit | null> {
   if (!state || state !== browserState) return null
   const a = cacheGet<Attempt>("composio-connect", state)
-  if (!a || !store.findUserById(a.userId)) return null
+  if (!a || !await store.findUserById(a.userId)) return null
   cacheSet("composio-connect", state, null, 1) // claimed: a second callback can't also finish it
   if ((await accountStatus(a.accountId, o).catch(() => "UNKNOWN")) !== "ACTIVE") return null
   // Connecting again lifts an earlier "disconnect google" / "disconnect outlook".
   cacheSet("sync-off", `${a.userId}:${a.toolkit === "outlook" ? "outlook" : "google"}`, null, 1)
-  store.upsertAccount({ userId: a.userId, provider: `${WEB_TOOLKITS[a.toolkit].provider}:${a.accountId}`, externalId: a.accountId })
+  await store.upsertAccount({ userId: a.userId, provider: `${WEB_TOOLKITS[a.toolkit].provider}:${a.accountId}`, externalId: a.accountId })
   const runAt = new Date(now.getTime() + POLL_MS).toISOString()
   // The same jobs as connecting by text: they sync, text the user what they found, and re-sync.
-  if (a.toolkit === "outlook") store.enqueueJob({ kind: "scrape", userId: a.userId, runAt, payload: { outlook: { account: a.accountId } } })
-  else store.enqueueJob({ kind: "scrape", userId: a.userId, runAt, payload: { google: a.toolkit === "gmail" ? { gmail: a.accountId } : { calendar: a.accountId } } })
+  if (a.toolkit === "outlook") await store.enqueueJob({ kind: "scrape", userId: a.userId, runAt, payload: { outlook: { account: a.accountId } } })
+  else await store.enqueueJob({ kind: "scrape", userId: a.userId, runAt, payload: { google: a.toolkit === "gmail" ? { gmail: a.accountId } : { calendar: a.accountId } } })
   return a.toolkit
 }
 

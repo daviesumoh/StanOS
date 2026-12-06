@@ -6,7 +6,7 @@
 
 import { createHash } from "node:crypto"
 import { calendarContacts, parseIcs, upcomingEventLinks } from "@/lib/ingest/calendar.ts"
-import type { Store } from "@/lib/db/memory"
+import type { LiveStore } from "@/lib/db/memory"
 import { saveContacts } from "@/lib/sync/google"
 
 const HOSTS = /^(p\d+-caldav\.icloud\.com|[a-z0-9-]+\.icloud\.com|calendar\.google\.com|outlook\.office365\.com|outlook\.live\.com)$/i
@@ -19,7 +19,7 @@ export function calendarLink(input: string): URL | null {
   } catch { return null }
 }
 
-export async function syncCalendarLink(store: Store, userId: string, link: URL, now = new Date(), f: typeof fetch = fetch, self: string[] = []) {
+export async function syncCalendarLink(store: LiveStore, userId: string, link: URL, now = new Date(), f: typeof fetch = fetch, self: string[] = []) {
   const res = await f(link, { redirect: "error", signal: AbortSignal.timeout(15_000) })
   if (!res.ok) throw new Error(`calendar link ${res.status}`)
   const text = await res.text()
@@ -35,20 +35,21 @@ export async function syncCalendarLink(store: Store, userId: string, link: URL, 
   const clear = !known.some((em) => counts.has(em)) && ranked[0] && ranked[0][1] >= Math.max(2, 0.6 * events.length) && ranked[0][1] > (ranked[1]?.[1] ?? 0)
   const me = [...known, ...(clear ? [ranked[0][0]] : [])]
   const met = saveContacts(userId, new Set(me), calendarContacts(events, { self: me, now }), "ics_calendar")
-  store.upsertAccount({ userId, provider: `ics:${createHash("sha256").update(link.toString()).digest("hex").slice(0, 10)}`, externalId: link.toString() })
+  await store.upsertAccount({ userId, provider: `ics:${createHash("sha256").update(link.toString()).digest("hex").slice(0, 10)}`, externalId: link.toString() })
   return { events: events.length, met, upcoming: upcomingEventLinks(events, now, 14).length }
 }
 
 // Re-read every 6 hours, as a job.
 export type IcsJob = { ics: { url: string } }
 export const isIcsJob = (p: unknown): p is IcsJob => Boolean(p && typeof p === "object" && "ics" in (p as object))
-export function queueCalendarLink(store: Store, userId: string, link: URL, now: Date): void {
-  store.enqueueJob({ kind: "scrape", userId, runAt: new Date(now.getTime() + 6 * 3_600_000).toISOString(), payload: { ics: { url: link.toString() } } satisfies IcsJob })
+export async function queueCalendarLink(store: LiveStore, userId: string, link: URL, now: Date): Promise<void> {
+  await store.enqueueJob({ kind: "scrape", userId, runAt: new Date(now.getTime() + 6 * 3_600_000).toISOString(), payload: { ics: { url: link.toString() } } satisfies IcsJob })
 }
-export async function runIcsJob(store: Store, userId: string, job: IcsJob, now: Date): Promise<void> {
+export async function runIcsJob(store: LiveStore, userId: string, job: IcsJob, now: Date): Promise<void> {
   const link = calendarLink(job.ics.url)
-  if (!link || !store.listAccounts(userId).some((a) => a.provider.startsWith("ics:") && a.external_id === job.ics.url)) return // removed
-  const user = store.findUserById(userId)
+  const accounts = await store.listAccounts(userId)
+  if (!link || !accounts.some((a) => a.provider.startsWith("ics:") && a.external_id === job.ics.url)) return // removed
+  const user = await store.findUserById(userId)
   await syncCalendarLink(store, userId, link, now, fetch, user?.email ? [user.email] : []).catch(() => undefined)
-  queueCalendarLink(store, userId, link, now)
+  await queueCalendarLink(store, userId, link, now)
 }

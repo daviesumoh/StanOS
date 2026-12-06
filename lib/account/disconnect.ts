@@ -1,5 +1,5 @@
 import { cacheSet } from "@/lib/cache"
-import type { Store } from "@/lib/db/memory"
+import type { LiveStore } from "@/lib/db/memory"
 import { deleteAccount } from "@/lib/sync/composio"
 import { forgetSources } from "@/lib/tools/network-data"
 
@@ -18,16 +18,17 @@ export function isDisconnectProvider(value: string): value is DisconnectProvider
 }
 
 /** Drops one connection and the people that source added. Returns false when nothing was connected. */
-export async function disconnectProvider(store: Store, userId: string, provider: DisconnectProvider): Promise<boolean> {
+export async function disconnectProvider(store: LiveStore, userId: string, provider: DisconnectProvider): Promise<boolean> {
   const target = TARGETS[provider]
+  const accounts = await store.listAccounts(userId)
   const rows = target.providers.flatMap((name) => {
-    const row = store.listAccounts(userId).find((account) => account.provider === name)
+    const row = accounts.find((account) => account.provider === name)
     return row ? [row] : []
   })
   if (!rows.length) return false
   for (const row of rows) {
     if (target.remote) await deleteAccount(row.external_id).catch(() => undefined)
-    store.revokeAccount(userId, row.provider)
+    await store.revokeAccount(userId, row.provider)
   }
   if (target.ties.length) forgetSources(userId, [...target.ties])
   if (provider === "stan") cacheSet("stan-store", userId, null, 1)

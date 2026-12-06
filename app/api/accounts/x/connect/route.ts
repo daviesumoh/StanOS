@@ -13,7 +13,7 @@ export async function POST(request: Request) {
   const tokenUserId = token && secret ? verifyConnectToken(token, secret) : null
   if (token && !tokenUserId) return Response.redirect(publicAppUrl("/connect?error=Your+connect+link+expired.+Please+log+in+and+try+again.", request.url), 303)
   const session = tokenUserId ? null : await currentUser()
-  const owner = tokenUserId ? getStore().findUserById(tokenUserId) : session ? await linkMessagingAccount(session) : null
+  const owner = tokenUserId ? await getStore().findUserById(tokenUserId) : session ? await linkMessagingAccount(session) : null
   if (!owner) return Response.redirect(publicAppUrl("/login?next=%2Fconnect", request.url), 303)
   try {
     const connection = await startXConnect(owner.id, request.url)

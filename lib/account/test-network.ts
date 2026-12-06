@@ -1,7 +1,7 @@
 import { updateProfile } from "@/lib/auth/store"
 import type { PublicUser } from "@/lib/auth/types"
 import type { ProfileInput } from "@/lib/auth/validate"
-import type { IntroRow, IntroStatus, PersonRow, Store, UserRow } from "@/lib/db/memory"
+import type { IntroRow, IntroStatus, LiveStore, PersonRow, UserRow } from "@/lib/db/memory"
 
 /** The signed-in account the product UI is designed against. */
 export const TEST_ACCOUNT_EMAIL = "rohan.gottipati@gmail.com"
@@ -92,7 +92,7 @@ export async function fillTestProfile(user: PublicUser): Promise<PublicUser> {
  * Write a finished network onto this messaging user: people, handles, connected
  * accounts, intro threads, and a short StanOS thread. Safe to call again.
  */
-export async function seedTestNetwork(store: Store, user: UserRow): Promise<boolean> {
+export async function seedTestNetwork(store: LiveStore, user: UserRow): Promise<boolean> {
   // Never write sample data onto anyone else's account, whoever calls this.
   if (!isTestAccountEmail(user.email)) return false
   if ((await store.findIntro(MARKER))) {
@@ -375,7 +375,7 @@ function intro(userId: string, requestId: string, row: {
 }
 
 /** Update only known demo copy already seeded by earlier versions. */
-async function refreshDemoPrivacy(store: Store) {
+async function refreshDemoPrivacy(store: LiveStore) {
   const avery = (await store.findIntro("00000000-0000-4000-8000-00000000c004"))
   if (avery?.status === "reviewing" && avery.draft === "Maya, would you forward this from Rohan's X account? Three lines on StanOS for creator collabs." && !(await store.snapshot()).messages.some((message) => message.intro_id === avery.id && !message.linq_message_id.startsWith("seed-"))) {
     (await store.updateIntro(avery.id, { status: "proposed" }))
@@ -430,7 +430,7 @@ const MORE_CAST: Cast[] = [
   { id: more.rachel, name: "Rachel Kim", city: "Toronto", org: null, role: "Friend", bio: "College friend. In your contacts; texts back fast.", platform: "contacts", handle: "rachelkim" },
 ]
 
-async function seedMoreNetwork(store: Store, user: UserRow) {
+async function seedMoreNetwork(store: LiveStore, user: UserRow) {
   if ((await store.findIntro(EXTRA_MARKER))) return
   for (const row of MORE_CAST) {
     (await store.upsertPerson({ id: row.id, name: row.name, bio: row.bio, city: row.city, org: row.org, role: row.role, refreshed_at: "2026-12-05T18:00:00.000Z" }));
