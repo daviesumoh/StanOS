@@ -229,7 +229,8 @@ function index(): Index {
   for (const h of network.handles) push(i.handles, hkey(h.platform, h.handle), h)
   for (const p of network.people) if (!i.people.has(p.id)) i.people.set(p.id, p)
   for (const c of network.connections) { i.conns.set(`${c.user_id}|${c.person_id}`, c); push(i.byUser, c.user_id, c); if (c.phone && !i.byUserPhone.has(`${c.user_id}|${c.phone}`)) i.byUserPhone.set(`${c.user_id}|${c.phone}`, c) }
-  for (const u of network.users) { i.users.set(u.id, u); if (u.phone) i.usersByPhone.set(String(u.phone).toLowerCase(), u) }
+  // First match wins, as users.find did.
+  for (const u of network.users) { i.users.set(u.id, u); const k = String(u.phone ?? "").toLowerCase(); if (k && !i.usersByPhone.has(k)) i.usersByPhone.set(k, u) }
   for (const f of network.follows) i.follows.add(`${f.follower_id}>${f.followed_id}`)
   idx = i
   return i
