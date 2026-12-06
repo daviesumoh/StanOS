@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process"
 import { mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { after, describe, it } from "node:test"
+import { after, describe, it, mock } from "node:test"
 import { cacheGet, cacheSet, clearCache, remember } from "@/lib/cache"
 
 const dir = mkdtempSync(join(tmpdir(), "stanos-cache-"))
@@ -13,10 +13,17 @@ after(() => rmSync(dir, { recursive: true, force: true }))
 describe("cache", () => {
   it("expires entries and shares one run between concurrent callers", async () => {
     clearCache()
-    cacheSet("t", "a", 1, 10)
-    assert.equal(cacheGet("t", "a"), 1)
-    await new Promise((r) => setTimeout(r, 20))
-    assert.equal(cacheGet("t", "a"), undefined)
+    // A frozen clock: on a busy test run more than 10 real ms can pass between two lines.
+    mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-06T12:00:00Z") })
+    try {
+      cacheSet("t", "a", 1, 10)
+      mock.timers.tick(9)
+      assert.equal(cacheGet("t", "a"), 1)
+      mock.timers.tick(1)
+      assert.equal(cacheGet("t", "a"), undefined)
+    } finally {
+      mock.timers.reset()
+    }
     let runs = 0
     const fn = async () => { runs++; await new Promise((r) => setTimeout(r, 10)); return "v" }
     const [x, y] = await Promise.all([remember("t", "b", null, fn), remember("t", "b", null, fn)])
