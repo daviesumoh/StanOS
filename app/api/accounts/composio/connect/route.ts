@@ -1,5 +1,5 @@
 import { cookies } from "next/headers"
-import { linkMessagingAccount } from "@/lib/account/activity"
+import { connectProblem, linkMessagingAccount } from "@/lib/account/activity"
 import { COMPOSIO_CONNECT_COOKIE, isWebToolkit, startComposioConnect } from "@/lib/account/composio-connect"
 import { appOrigin, appUrl } from "@/lib/app-url"
 import { currentUser } from "@/lib/auth/cookie"
@@ -14,7 +14,11 @@ export async function POST(request: Request) {
   if (!session) return Response.redirect(appUrl("/login?next=%2Fconnect", request), 303)
   if (!composioOn()) return Response.redirect(appUrl("/connect?error=Connections+aren%27t+switched+on+yet.", request), 303)
   const owner = await linkMessagingAccount(session)
-  if (!owner) return Response.redirect(appUrl("/onboarding?next=%2Fconnect", request), 303)
+  if (!owner) {
+    // A number with no text thread this account can use: say how to connect it, not a silent redirect.
+    const problem = connectProblem(session)
+    return Response.redirect(appUrl(problem ? `/connect?error=${encodeURIComponent(problem)}` : "/onboarding?next=%2Fconnect", request), 303)
+  }
   try {
     const c = await startComposioConnect(owner.id, toolkit, appOrigin(request))
     const jar = await cookies()

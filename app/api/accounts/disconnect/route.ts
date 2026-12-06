@@ -1,5 +1,5 @@
 import { publicAppUrl } from "@/lib/public-url"
-import { linkMessagingAccount } from "@/lib/account/activity"
+import { connectProblem, linkMessagingAccount } from "@/lib/account/activity"
 import { disconnectProvider, isDisconnectProvider } from "@/lib/account/disconnect"
 import { currentUser } from "@/lib/auth/cookie"
 import { getStore } from "@/lib/db/memory"
@@ -15,7 +15,11 @@ export async function POST(request: Request) {
   if (!isDisconnectProvider(provider)) return back("That connection can't be removed from here.")
   const session = await currentUser()
   const user = session ? await linkMessagingAccount(session) : null
-  if (!user) return Response.redirect(publicAppUrl("/login?next=%2Fconnect", request.url), 303)
+  if (!user) {
+    const problem = session ? connectProblem(session) : null
+    if (problem) return back(problem)
+    return Response.redirect(publicAppUrl("/login?next=%2Fconnect", request.url), 303)
+  }
   const removed = await disconnectProvider(getStore(), user.id, provider)
   if (!removed) return back("That source is already disconnected.")
   const url = publicAppUrl("/connect", request.url)

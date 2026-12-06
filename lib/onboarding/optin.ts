@@ -10,6 +10,8 @@
 
 import { SHARE_LEVELS, aboutMe, shareLevel } from "@/lib/account/about-me"
 import { CONTACTS_HOW } from "@/lib/onboarding/contacts"
+import { claimForTextUser, findAccountByEmail } from "@/lib/auth/store"
+import { normalizePhone } from "@/lib/auth/validate"
 import { cacheGet, cacheSet } from "@/lib/cache"
 import type { LiveStore, UserRow } from "@/lib/db/memory"
 import { composioOn, deleteAccount, type ComposioOptions } from "@/lib/sync/composio"
@@ -127,25 +129,80 @@ export async function disconnect(store: LiveStore, user: UserRow, text: string, 
 }
 
 // ---- "web login": the web app's password, asked for only when someone wants the web app.
-export const WEB_LOGIN = /^\s*(web login|web|dashboard|set (a |my )?password|log ?in on (the )?web)\s*[.!?]?\s*$/i
+// Texting it proves the number, so the web account it makes (or claims, when one with that email is
+// already on this number) is the one allowed to see this thread (lib/account/activity.ts).
+export const WEB_LOGIN = /^\s*web login\s*[.!?]?\s*$/i
+/** Ends "web login"; never masked as a password in the thread. */
+export const WEB_LOGIN_CANCEL = /^\s*(cancel|stop|nevermind|never mind)\s*[.!]?\s*$/i
+const CANCEL = WEB_LOGIN_CANCEL
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+/** The step after "web login": `email` is the login's email once known. */
+type WebLoginState = { email: string | null }
 
-export function startWebLogin(user: UserRow): string {
-  cacheSet("pw-ask", user.id, true, 0.25 * HOURS)
-  if (!user.email) return "What email should the web login use?"
-  return `Reply with a password for ${user.email} (8+ characters). Delete the message after; I won't show it again.`
+/** True while the next text is the password: handle-inbound stores "[password]" instead of it. */
+export function awaitingPassword(user: UserRow): boolean {
+  return Boolean(cacheGet<WebLoginState>("pw-ask", user.id)?.email)
 }
 
-/** The email or password after "web login". Null when not mid-way. */
-export async function routeWebLogin(store: LiveStore, user: UserRow, text: string, finish: (password: string) => Promise<void>): Promise<string | null> {
-  if (!cacheGet("pw-ask", user.id)) return null
-  const t = text.trim()
-  if (!user.email) {
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t) || /@signin\.stanos$/i.test(t)) return "That doesn't look like an email. What email should the web login use?"
-    await store.updateUser(user.id, { email: t.toLowerCase() })
-    return `Now reply with a password for ${t.toLowerCase()} (8+ characters). Delete the message after.`
+export async function startWebLogin(store: LiveStore, user: UserRow): Promise<string> {
+  const email = user.email && EMAIL.test(user.email) && !/@signin\.stanos$/i.test(user.email) ? user.email.toLowerCase() : null
+  if (email) {
+    const held = await heldBy(email, user)
+    if (held === "this number") return connected(email)
+    if (held === null) {
+      cacheSet("pw-ask", user.id, { email } satisfies WebLoginState, 0.25 * HOURS)
+      return `Reply with a password for ${email} (8 to 64 characters, no spaces). Delete the message after; I won't show it again. Or reply CANCEL.`
+    }
+    cacheSet("pw-ask", user.id, { email: null } satisfies WebLoginState, 0.25 * HOURS)
+    return `${email} already has a web login on another number. What email should yours use? Or reply CANCEL.`
   }
-  if (t.length < 8) return "Use at least 8 characters."
+  cacheSet("pw-ask", user.id, { email: null } satisfies WebLoginState, 0.25 * HOURS)
+  return "What email should the web login use? Or reply CANCEL."
+}
+
+/**
+ * The email or password after "web login". Null when not mid-way. `finish` makes the web account
+ * and returns what to tell them: "Done" only when it was really made.
+ */
+export async function routeWebLogin(store: LiveStore, user: UserRow, text: string, finish: (email: string, password: string) => Promise<string>): Promise<string | null> {
+  const state = cacheGet<WebLoginState>("pw-ask", user.id)
+  if (!state) return null
+  const t = text.trim()
+  if (CANCEL.test(t)) {
+    cacheSet("pw-ask", user.id, null, 1)
+    return "OK, no web login. Text \"web login\" anytime."
+  }
+  if (!state.email) {
+    if (!EMAIL.test(t) || /@signin\.stanos$/i.test(t)) return "That doesn't look like an email. What email should the web login use? Or reply CANCEL."
+    const email = t.toLowerCase()
+    const held = await heldBy(email, user)
+    if (held === "this number") { cacheSet("pw-ask", user.id, null, 1); return connected(email) }
+    if (held === "another") return "That email already has a web login on another number. Send a different email, or reply CANCEL."
+    if (!user.email) await store.updateUser(user.id, { email })
+    cacheSet("pw-ask", user.id, { email } satisfies WebLoginState, 0.25 * HOURS)
+    return `Now reply with a password for ${email} (8 to 64 characters, no spaces). Delete the message after. Or reply CANCEL.`
+  }
+  if (/\s/.test(t)) return "Use a single word with no spaces (8 to 64 characters), or reply CANCEL."
+  if (t.length < 8) return "Use at least 8 characters, or reply CANCEL."
+  if (t.length > 64) return "Use at most 64 characters, or reply CANCEL."
   cacheSet("pw-ask", user.id, null, 1)
-  await finish(t)
-  return "Done. Log in on the web with your email and that password. You can delete that message now."
+  return await finish(state.email, t)
+}
+
+const connected = (email: string) => `You already have a web login for ${email} with this number. It's connected now: log in on the web with that email and its password.`
+
+/** Whether a web account already uses this email, and if so whether it's on this person's number. */
+async function heldBy(email: string, user: UserRow): Promise<null | "this number" | "another"> {
+  const account = await findAccountByEmail(email)
+  if (!account) return null
+  const phone = textPhone(user.phone)
+  if (!phone || normalizePhone(account.phone) !== phone) return "another"
+  await claimForTextUser(account.id, user.id)
+  return "this number"
+}
+
+/** The phone number a text user texts from; null for X DMs ("x:…") and iMessage emails. */
+export function textPhone(handle: string): string | null {
+  if (/^x:|@/i.test(handle)) return null
+  return normalizePhone(handle) || null
 }

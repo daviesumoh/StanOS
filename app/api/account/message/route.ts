@@ -1,4 +1,4 @@
-import { linkMessagingAccount } from "@/lib/account/activity"
+import { CONNECT_BY_TEXT, linkMessagingAccount } from "@/lib/account/activity"
 import { currentUser } from "@/lib/auth/cookie"
 import { normalizePhone } from "@/lib/auth/validate"
 import { getStore } from "@/lib/db/memory"
@@ -21,10 +21,12 @@ export async function POST(request: Request) {
   const text = typeof body.text === "string" ? body.text.trim() : ""
   if (!text) return Response.json({ error: "Write a message first." }, { status: 400 })
 
+  // Web sign-up never proves the number: only a thread this account provably owns, never a new one.
   const messaging = await linkMessagingAccount(user)
+  if (!messaging) return Response.json({ error: CONNECT_BY_TEXT }, { status: 403 })
   if (body.introId) {
     const intro = typeof body.introId === "string" ? await getStore().findIntro(body.introId) : null
-    if (!intro || intro.user_id !== messaging?.id) return Response.json({ error: "Introduction not found." }, { status: 404 })
+    if (!intro || intro.user_id !== messaging.id) return Response.json({ error: "Introduction not found." }, { status: 404 })
     if (!["proposed", "reviewing"].includes(intro.status) || body.expectedReviewing !== (intro.status === "reviewing") || body.expectedDraft !== (intro.draft ?? "")) {
       return Response.json({ error: "This introduction changed. Refresh to review the latest message." }, { status: 409 })
     }

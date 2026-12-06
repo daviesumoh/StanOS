@@ -159,7 +159,7 @@ describe("text sign-up offers the web once", () => {
     const { continueSignup } = await import("@/lib/auth/signup-turn")
     const empty = { name: null, email: null, hasPassword: false, handles: [] }
     const first = continueSignup(empty, "hey")
-    assert.ok(!first.done && /on the web[\s\S]*network mapped out: https:\/\/\S+\/signup\n\nWhat's your name\?$/.test(first.reply), JSON.stringify(first))
+    assert.ok(!first.done && /on your laptop[\s\S]*network mapped out: https:\/\/\S+\/signup\n\nWhat's your name\?$/.test(first.reply), JSON.stringify(first))
     const again = continueSignup(empty, "@luke")
     assert.ok(!again.done && again.reply === "What's your name?")
   })

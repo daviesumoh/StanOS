@@ -1,11 +1,14 @@
 import { NextResponse } from "next/server"
 import { writeSessionCookie } from "@/lib/auth/cookie"
+import { crossSiteProblem } from "@/lib/auth/csrf"
 import { EmailTakenError, PhoneInvalidError, createAccount } from "@/lib/auth/store"
 import { firstIssue, signupSchema } from "@/lib/auth/validate"
 
 export const dynamic = "force-dynamic"
 
 export async function POST(request: Request) {
+  const crossSite = crossSiteProblem(request)
+  if (crossSite) return crossSite
   const body = await readJson(request)
   if (!body.ok) return body.response
   const parsed = signupSchema.safeParse(body.value)

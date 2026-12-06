@@ -1,5 +1,5 @@
 import { publicAppUrl } from "@/lib/public-url"
-import { linkMessagingAccount } from "@/lib/account/activity"
+import { connectProblem, linkMessagingAccount } from "@/lib/account/activity"
 import { currentUser } from "@/lib/auth/cookie"
 import { connectSecret, verifyConnectToken } from "@/lib/connect-token"
 import { getStore } from "@/lib/db/memory"
@@ -31,6 +31,11 @@ export async function POST(request: Request) {
       ? await linkMessagingAccount(session)
       : null
   if (!user) {
+    const problem = session ? connectProblem(session) : null
+    if (problem) {
+      if (!browserForm(request)) return Response.json({ error: problem }, { status: 403 })
+      return fail(request, provider, problem, form)
+    }
     const missing = "connect link is missing or expired"
     if (!browserForm(request)) return Response.json({ error: missing }, { status: 401 })
     return fail(request, provider, "Log in, or open the connect link StanOS texted you.", form)

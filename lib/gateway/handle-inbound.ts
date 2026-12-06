@@ -13,9 +13,9 @@ import { RESEARCH_COMMAND, queueResearch } from "@/lib/enrich/research"
 import { OPEN_COMMAND, setOpenness } from "@/lib/policy/reach"
 import { CONTACTS_ASK, CONTACTS_HOW, importContactFiles } from "@/lib/onboarding/contacts"
 import { SYNC_X, syncX } from "@/lib/onboarding/sync-x"
-import { DISCONNECT, WEB_LOGIN, WHAT_DO_YOU_KNOW, disconnect, noPathNudge, offerConnections, routeOptin, routeWebLogin, startWebLogin, whatDoYouKnow } from "@/lib/onboarding/optin"
+import { DISCONNECT, WEB_LOGIN, WEB_LOGIN_CANCEL, WHAT_DO_YOU_KNOW, awaitingPassword, disconnect, noPathNudge, offerConnections, routeOptin, routeWebLogin, startWebLogin, textPhone, whatDoYouKnow } from "@/lib/onboarding/optin"
 import { ABOUT_COMMAND, SHARE_COMMAND, aboutCommand, shareCommand } from "@/lib/account/about-me"
-import { shortReply, parseHandles } from "@/lib/approval"
+import { shortReply } from "@/lib/approval"
 import { hashPassword } from "@/lib/auth/password"
 import { EmailTakenError, PhoneInvalidError, createAccount, updateProfile } from "@/lib/auth/store"
 import { appAnswer, continueSignup, parseSocials, savedHandles } from "@/lib/auth/signup-turn"
@@ -72,7 +72,8 @@ export async function handleInbound(input: {
     chatId: chat.id,
     senderId: created.person_id,
     direction: "in",
-    body: message.text,
+    // A reply to "web login"'s password ask is never kept in the thread.
+    body: awaitingPassword(created) && !WEB_LOGIN_CANCEL.test(message.text) ? "[password]" : message.text,
     linqMessageId: message.messageId,
     attachments: (message.images ?? []).map((image) => ({
       type: "image" as const,
@@ -234,27 +235,43 @@ async function decideReply(input: {
   }
 
   const handles = await input.store.listHandles(input.user.person_id)
-  // X already knows who this is. The first DM asks for handles, the same as before account signup.
+  // X already knows who this is: their X handle is enough (lib/x saves it after the first DM).
+  // Instagram is optional, asked once; SKIP or anything else moves on. Typed input never replaces
+  // the X-confirmed handle.
   if (input.user.phone.startsWith("x:")) {
-    const ready = handles.some((handle) => handle.platform === "instagram") && handles.some((handle) => handle.platform === "x")
-    if (!ready) {
+    const hasIg = handles.some((handle) => handle.platform === "instagram")
+    const hasX = handles.some((handle) => handle.platform === "x")
+    const asking = Boolean(cacheGet<boolean>("x-ig-ask", input.user.id))
+    if (!hasIg && !input.user.socials_skipped && (asking || !hasX)) {
       if (await openAskFor(input.store, input.user.person_id)) return { text: "Just reply YES or NO.", introId: null }
       const relay = (await pendingRelays(input.store, input.user.person_id))[0]
-      const parsed = parseHandles(input.text)
-      if (relay && !parsed) return { text: await relayReminder(input.store, relay), introId: null }
-      if (!parsed) return { text: "Text me your Instagram and X handles, like @name and @name.", introId: null }
-      await input.store.setHandles(input.user.person_id, [
-        { platform: "instagram", handle: parsed.instagram },
-        { platform: "x", handle: parsed.x },
-      ])
-      await input.store.enqueueJob({
-        kind: "scrape",
-        userId: input.user.id,
-        runAt: input.now.toISOString(),
-        payload: parsed,
-      })
-      const offer = offerConnections(input.user, input.now)
-      return { text: offer ? `On it.\n\n${offer}` : "On it.", introId: null }
+      const typed = xDmHandles(input.text)
+      if (relay && !typed.instagram && !typed.x) return { text: await relayReminder(input.store, relay), introId: null }
+      if (/^\s*(skip|none|no|nope|no thanks|not now|later)\s*[.!]?\s*$/i.test(input.text)) {
+        cacheSet("x-ig-ask", input.user.id, null, 1)
+        await input.store.updateUser(input.user.id, { socialsSkipped: true })
+        const offer = offerConnections(input.user, input.now)
+        return { text: offer ? `No problem.\n\n${offer}` : "No problem. Text me who you want to meet.", introId: null }
+      }
+      const x = hasX ? undefined : typed.x
+      if (typed.instagram || x) {
+        cacheSet("x-ig-ask", input.user.id, null, 1)
+        await input.store.setHandles(input.user.person_id, [
+          ...handles.map((handle) => ({ platform: handle.platform, handle: handle.handle })),
+          ...(typed.instagram ? [{ platform: "instagram", handle: typed.instagram }] : []),
+          ...(x ? [{ platform: "x", handle: x }] : []),
+        ])
+        const payload = { ...(typed.instagram ? { instagram: typed.instagram } : {}), ...(x ? { x } : {}) }
+        await input.store.enqueueJob({ kind: "scrape", userId: input.user.id, runAt: input.now.toISOString(), payload })
+        const offer = offerConnections(input.user, input.now)
+        return { text: offer ? `On it.\n\n${offer}` : "On it.", introId: null }
+      }
+      if (!asking) {
+        cacheSet("x-ig-ask", input.user.id, true, 24 * 3_600_000)
+        return { text: "Hey! I'm StanOS. I've got your X. Want me to use your Instagram too? Text your handle, like @name, or SKIP.", introId: null }
+      }
+      // Asked once and this isn't an answer: X is enough, so answer it normally.
+      cacheSet("x-ig-ask", input.user.id, null, 1)
     }
   }
 
@@ -271,6 +288,7 @@ async function decideReply(input: {
       hasPassword: Boolean(input.user.password_hash),
       socialsSkipped: input.user.socials_skipped,
       emailSkipped: Boolean(cacheGet<boolean>("email-skipped", input.user.id)),
+      pendingRequest: cacheGet<string>("signup-ask", input.user.id) ?? null,
       handles: handles.flatMap((handle) =>
         handle.platform === "instagram" || handle.platform === "x" || handle.platform === "linkedin" || handle.platform === "tiktok"
           ? [{ platform: handle.platform, handle: handle.handle }]
@@ -280,6 +298,9 @@ async function decideReply(input: {
     signupText,
   )
   if (!signup.done && signup.askApp) cacheSet("ask-app", input.user.id, signup.askApp, 3_600_000)
+  // A first text that was a request (before their name): answered once sign-up is done.
+  if (!signup.done && signup.pendingRequest) cacheSet("signup-ask", input.user.id, signup.pendingRequest, 24 * 3_600_000)
+  const savedAsk = signup.done ? null : cacheGet<string>("signup-ask", input.user.id) ?? null
   if (!signup.done && signup.passThrough) {
     // Someone answering an ask, or deciding on a relay, still gets that question first.
     if (await openAskFor(input.store, input.user.person_id)) return { text: "Just reply YES or NO.", introId: null }
@@ -289,6 +310,11 @@ async function decideReply(input: {
     if (signup.emailSkipped) cacheSet("email-skipped", input.user.id, true, null)
     if (signup.socialsSkipped) await input.store.updateUser(input.user.id, { socialsSkipped: true })
     if (signup.socialsSkipped) void tellOwnerSignedUp(input.store, input.user, [], input.messenger).catch(() => undefined)
+    // The request saved from their first text goes in first; this one then refines it or replaces it below.
+    if (savedAsk) {
+      cacheSet("signup-ask", input.user.id, null, 1)
+      await input.store.insertRequest({ userId: input.user.id, text: savedAsk, goal: parseRules(savedAsk) })
+    }
   } else if (!signup.done) {
     // Someone answering an ask, or deciding on a relay, is never sent into sign-up.
     if (await openAskFor(input.store, input.user.person_id)) return { text: "Just reply YES or NO.", introId: null }
@@ -330,22 +356,36 @@ async function decideReply(input: {
     const finished = Boolean(signup.handles?.length || signup.socialsSkipped)
     if (finished) void tellOwnerSignedUp(input.store, { ...input.user, name: signup.name ?? input.user.name }, signup.handles ?? [], input.messenger).catch(() => undefined)
     const offer = finished ? offerConnections(input.user, input.now) : null
+    if (finished && savedAsk) {
+      // Now answer the request from their first text, once.
+      cacheSet("signup-ask", input.user.id, null, 1)
+      const open = (await input.store.listOpenRequests(input.user.id))[0]
+      if (open) await input.store.updateRequest(open.id, { status: "done" })
+      await input.store.insertRequest({ userId: input.user.id, text: savedAsk, goal: parseRules(savedAsk) })
+      const turned = await runAgent({ store: input.store, userId: input.user.id, chatId: input.chatId, now: input.now })
+      const head = signup.reply.replace(/\s*Text me who you want to meet\.$/, "")
+      return { text: [head, `Now, your ask: ${turned.reply}`, offer].filter(Boolean).join("\n\n"), introId: turned.introId }
+    }
     return { text: offer ? `${signup.reply}\n\n${offer}` : signup.reply, introId: null }
   }
 
   // Opting in (lib/onboarding/optin.ts): the reply to the offer, "web login", what StanOS knows.
-  const webLogin = await routeWebLogin(input.store, input.user, input.text, async (password) => {
+  const webLogin = await routeWebLogin(input.store, input.user, input.text, async (email, password) => {
     const user = (await input.store.findUserById(input.user.id)) ?? input.user
-    await input.store.updateUser(user.id, { password: await hashPassword(password) })
+    // X DMs and iMessage emails have no phone number: their web account has none either.
+    const phone = textPhone(user.phone)
     try {
-      const account = await createAccount({ name: user.name ?? "StanOS user", email: user.email ?? "", password, phone: user.phone })
-      await updateProfile(account.id, { phone: user.phone })
+      await createAccount({ name: user.name ?? "StanOS user", email, password, phone: phone ?? "", textUserId: user.id })
     } catch (error) {
-      if (!(error instanceof EmailTakenError) && !(error instanceof PhoneInvalidError)) throw error
+      if (error instanceof EmailTakenError) return "That email already has a web login, so I didn't make one. Text \"web login\" to try another email."
+      if (error instanceof PhoneInvalidError) return "I couldn't make a web login for this number. Sign up on the web instead."
+      throw error
     }
+    await input.store.updateUser(user.id, { password: await hashPassword(password) })
+    return `Done. Log in on the web with ${email} and that password. You can delete that message now.`
   })
   if (webLogin) return { text: webLogin, introId: null }
-  if (WEB_LOGIN.test(input.text)) return { text: startWebLogin(input.user), introId: null }
+  if (WEB_LOGIN.test(input.text)) return { text: await startWebLogin(input.store, input.user), introId: null }
   if (!await openAskFor(input.store, input.user.person_id)) {
     const opted = await routeOptin(input.store, input.user, input.text, input.now)
     if (opted) return { text: opted, introId: null }
@@ -399,6 +439,17 @@ const OWN_HANDLE_EDIT = /^(?!.*\b(?:to|is)\s+(?:private|public)\b)\s*(?:(?:chang
 
 /** "x @name" or a profile link, with nothing saying whose: only as the answer to a which-app question. */
 const HANDLE_EDIT = /^\s*(?:my\s+)?(?:instagram|insta|ig|x|twitter|tiktok|tt|linkedin|li)\b\s*(?:is|:|=)?\s*@?[\w.-]+\s*$|^\s*(?:https?:\/\/)?(?:www\.)?(?:instagram|x|twitter|tiktok|linkedin)\.com\/\S+\s*$/i
+
+/** Handles typed in an X DM: labeled ("ig @a"), or bare: one is Instagram, two are Instagram then X. */
+function xDmHandles(text: string): { instagram?: string; x?: string } {
+  const labeled = parseSocials(text)
+  if (labeled.length) return { instagram: labeled.find((h) => h.platform === "instagram")?.handle, x: labeled.find((h) => h.platform === "x")?.handle }
+  const bare = [...text.matchAll(/@([a-z0-9._]+)/gi)].map((match) => match[1].toLowerCase())
+  // Only a reply that is just the handles: "intro me to @sam" is a request, not an answer.
+  const rest = text.replace(/@[a-z0-9._]+/gi, "").replace(/\b(and|my|ig|insta|instagram|is|it'?s)\b|[\s,.;:!&+/-]/gi, "")
+  if (!bare.length || bare.length > 2 || rest) return {}
+  return { instagram: bare[0], x: bare[1] }
+}
 
 /** Still mid-sign-up: the sign-up step owns handle texts then. */
 async function continueSignupPending(input: { store: LiveStore; user: UserRow }): Promise<boolean> {
