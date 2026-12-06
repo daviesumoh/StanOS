@@ -2,18 +2,18 @@ import type { Messenger } from "@/lib/intros/flow"
 import { isIcsJob, runIcsJob } from "@/lib/account/ics-connect"
 import { isOutlookJob, runOutlookJob } from "@/lib/sync/outlook"
 import { isResearchJob, queueResearch, researchNetwork, researchSummary } from "@/lib/enrich/research"
-import { getStore } from "@/lib/db/memory"
+import { getStore, type LiveStore } from "@/lib/db/memory"
 import { isEventbriteJob, runEventbriteJob } from "@/lib/sync/eventbrite"
 import { askDraft, expireDue, retryQueuedRelays, sendAsk, tellUser } from "@/lib/intros/flow"
 import { targetAskText } from "@/lib/intros/wording"
 import { fixturePerson } from "@/lib/directory"
-import type { Store, UserRow } from "@/lib/db/memory"
+import type { UserRow } from "@/lib/db/memory"
 import { apifyOn, scrapeUserNetwork } from "@/lib/tools/scrape"
 import { isGoogleJob, runGoogleJob } from "@/lib/sync/flow"
 
 let running: Promise<void> | null = null
 
-export function runDue(store: Store, messenger: Messenger, now = new Date()): Promise<void> {
+export function runDue(store: LiveStore, messenger: Messenger, now = new Date()): Promise<void> {
   if (running) return running
   running = runDueOnce(store, messenger, now).finally(() => {
     running = null
@@ -21,11 +21,11 @@ export function runDue(store: Store, messenger: Messenger, now = new Date()): Pr
   return running
 }
 
-async function runDueOnce(store: Store, messenger: Messenger, now: Date): Promise<void> {
+async function runDueOnce(store: LiveStore, messenger: Messenger, now: Date): Promise<void> {
   await expireDue(store, now, messenger)
   await retryQueuedRelays(store, messenger)
-  for (const intro of store.listIntros()) {
-    const user = store.findUserById(intro.user_id)
+  for (const intro of await store.listIntros()) {
+    const user = await store.findUserById(intro.user_id)
     if (!user) continue
     const to = intro.status === "waiting_target" ? "target" : intro.status === "approved" && intro.user_yes_at ? (intro.friend_id ? "friend" : "target") : null
     if (!to) continue
@@ -33,7 +33,7 @@ async function runDueOnce(store: Store, messenger: Messenger, now: Date): Promis
       store,
       intro,
       to,
-      draft: intro.draft ?? (to === "friend" ? askDraft(store, intro, user.name ?? "Someone") : targetAskText(store, intro, user.name ?? "Someone")),
+      draft: intro.draft ?? (to === "friend" ? await askDraft(store, intro, user.name ?? "Someone") : await targetAskText(store, intro, user.name ?? "Someone")),
       messenger,
       now,
     })
@@ -45,37 +45,39 @@ async function runDueOnce(store: Store, messenger: Messenger, now: Date): Promis
       if (friend?.phone) await messenger.send(friend.phone, result.text)
     }
   }
-  for (const job of store.listDueJobs(now.toISOString())) {
-    const user = store.findUserById(job.user_id)
+  for (;;) {
+    const [job] = await store.listDueJobs(now.toISOString())
+    if (!job) break
+    const user = await store.findUserById(job.user_id)
     if (!user) {
-      store.completeJob(job.id, now.toISOString())
+      await store.completeJob(job.id, now.toISOString())
       continue
     }
     // Google sync (lib/sync/flow.ts) texts its own results and schedules its next run.
     if (job.kind === "scrape" && isIcsJob(job.payload)) {
-      store.completeJob(job.id, now.toISOString())
+      await store.completeJob(job.id, now.toISOString())
       await runIcsJob(store, user.id, job.payload, now).catch(() => undefined)
       continue
     }
     if (job.kind === "scrape" && isOutlookJob(job.payload)) {
-      store.completeJob(job.id, now.toISOString())
+      await store.completeJob(job.id, now.toISOString())
       await runOutlookJob(store, user, job.payload, now, messenger).catch(() => undefined)
       continue
     }
     if (job.kind === "scrape" && isResearchJob(job.payload)) {
-      store.completeJob(job.id, now.toISOString())
+      await store.completeJob(job.id, now.toISOString())
       const r = await researchNetwork(user.id, { limit: job.payload.research.limit, now }).catch(() => null)
       const text = r ? researchSummary(r) : null
       if (text && job.payload.research.tell !== false) await messenger.send(user.phone, text).catch(() => undefined)
       continue
     }
     if (job.kind === "scrape" && isEventbriteJob(job.payload)) {
-      store.completeJob(job.id, now.toISOString())
+      await store.completeJob(job.id, now.toISOString())
       await runEventbriteJob(store, user, job.payload, now, messenger).catch(() => undefined)
       continue
     }
     if (job.kind === "scrape" && isGoogleJob(job.payload)) {
-      store.completeJob(job.id, now.toISOString())
+      await store.completeJob(job.id, now.toISOString())
       await runGoogleJob(store, user, job.payload, now, messenger).catch(() => undefined)
       continue
     }
@@ -88,11 +90,11 @@ async function runDueOnce(store: Store, messenger: Messenger, now: Date): Promis
     // A slow tool that proposed an intro (load_event) is logged with it, so a YES answers it.
     if (job.kind === "slow_tool" && payload.intro_id) await tellUser(store, user.id, text, payload.intro_id, messenger)
     else await messenger.send(user.phone, text)
-    store.completeJob(job.id, now.toISOString())
+    await store.completeJob(job.id, now.toISOString())
   }
 }
 
-export function ensureJobLoop(store: Store, messenger: Messenger): void {
+export function ensureJobLoop(store: LiveStore, messenger: Messenger): void {
   // On Vercel the cron route runs due jobs. A timer inside one function dies with that instance.
   if (process.env.VERCEL) return
   const globalLoop = globalThis as unknown as { __stanosJobLoop?: boolean }

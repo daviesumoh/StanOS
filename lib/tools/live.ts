@@ -10,7 +10,7 @@
 import { searchable as canSearch } from "@/lib/policy/reach"
 import { guestsFromImages } from "@/lib/ingest/vision"
 import { createHash } from "node:crypto"
-import type { Store } from "@/lib/db/memory"
+import type { LiveStore, Store } from "@/lib/db/memory"
 import { cached, localEmbedder, type Embedder } from "@/lib/embed/embedder.ts"
 import { semanticSearch } from "@/lib/embed/search.ts"
 import { personId } from "@/lib/ingest/merge.ts"
@@ -42,7 +42,7 @@ let sharedEmbedder: Embedder | null = null
 const embedderFor = (deps: LiveDeps) => deps.embedder ?? (sharedEmbedder ??= cached(localEmbedder()))
 
 export async function runTool<K extends ToolName>(
-  store: Store,
+  store: LiveStore,
   ctx: ToolContext,
   name: K,
   input: ToolInput[K],
@@ -55,7 +55,7 @@ export async function runTool<K extends ToolName>(
     const running = await scrapeTargets(ids, deps.scrapeWaitMs ?? Number(process.env.STANOS_APIFY_WAIT_MS ?? 20_000), deps.apify)
     const out = await findPathsTool(store, ctx, ids)
     const scraping = [...running.keys()].filter((t) => !out.intros.some((i) => i.target_id === t))
-    const asked = store.listOpenRequests(ctx.userId)[0]?.id ?? null // the request this scrape answers
+    const asked = (await store.listOpenRequests(ctx.userId))[0]?.id ?? null // the request this scrape answers
     for (const t of scraping) textBackAfterScrape(store, ctx, t, running.get(t)!, asked)
     return (scraping.length ? { ...out, scraping } : out) as ToolOutput[K]
   }
@@ -68,7 +68,7 @@ export async function runTool<K extends ToolName>(
     }
   }
   if (name === "record_outcome") {
-    return recordOutcome(store, ctx, input as RecordOutcomeInput) as ToolOutput[K]
+    return await recordOutcome(store, ctx, input as RecordOutcomeInput) as ToolOutput[K]
   }
   if (name === "load_event" && (deps.fetch || process.env.STANOS_EVENTS !== "stub")) {
     const { url, images } = input as ToolInput["load_event"] & { images?: string[] }
@@ -76,13 +76,13 @@ export async function runTool<K extends ToolName>(
   }
   if (name === "get_offerings") {
     // Only the user's own store: an invented offer must never reach an ask.
-    const link = store.listAccounts(ctx.userId).find((account) => account.provider === "stan" && account.status === "active")?.external_id
+    const link = (await store.listAccounts(ctx.userId)).find((account) => account.provider === "stan" && account.status === "active")?.external_id
     const url = link ? storeUrl(link) : null
     const read = url ? await readStore(url, deps.fetch as unknown as typeof fetch | undefined) : null
     const offerings = read?.ok ? [...read.offerings].sort((a, b) => a.price_cents - b.price_cents) : []
     return { offerings } as ToolOutput[K]
   }
-  return callStub(name, ctx, input)
+  return await callStub(name, ctx, input)
 }
 
 const firstName = (id: string | null) => network.people.find((p) => p.id === id)?.name?.split(/\s+/)[0] ?? null
@@ -92,18 +92,18 @@ const atHandle = (id: string) => {
 }
 
 /** When a target's scrape finishes, rank again and text the user the best path (or that there's none). */
-function textBackAfterScrape(store: Store, ctx: ToolContext, target: string, done: Promise<number>, requestId: string | null): void {
+function textBackAfterScrape(store: LiveStore, ctx: ToolContext, target: string, done: Promise<number>, requestId: string | null): void {
   void done.then(async () => {
     const { intros } = await findPathsTool(store, ctx, [target])
     // The request that asked for this target, even if the user has moved on to a new ask since.
     // Intros need a request (#30); open one if there was none, rather than lose a path.
-    const request = (requestId ? store.findRequest(requestId) ?? undefined : undefined)
-      ?? (intros.length ? store.insertRequest({ userId: ctx.userId, text: `meet ${atHandle(target)}` }) : undefined)
-    const top = intros.length ? saveProposed(store, ctx.userId, request?.id ?? null, intros) : null
+    const request = (requestId ? await store.findRequest(requestId) ?? undefined : undefined)
+      ?? (intros.length ? await store.insertRequest({ userId: ctx.userId, text: `meet ${atHandle(target)}` }) : undefined)
+    const top = intros.length ? await saveProposed(store, ctx.userId, request?.id ?? null, intros) : null
     const summary = top && intros[0]
       ? proposal({ user: "you", friend: firstName(intros[0].friend_id) ?? undefined, target: atHandle(target), reason: intros[0].reason, purpose: purposeOf(request?.goal as never), alternatives: intros.length - 1 })
       : `I checked who ${atHandle(target)} follows, and nobody in your network is connected to them yet.`
-    store.enqueueJob({ kind: "slow_tool", userId: ctx.userId, runAt: new Date().toISOString(), payload: { summary, intro_id: top?.id ?? null } })
+    await store.enqueueJob({ kind: "slow_tool", userId: ctx.userId, runAt: new Date().toISOString(), payload: { summary, intro_id: top?.id ?? null } })
   }).catch(() => undefined)
 }
 
@@ -111,11 +111,11 @@ function textBackAfterScrape(store: Store, ctx: ToolContext, target: string, don
  * The user already sent the message themselves. Stamp the intro so it closes
  * instead of staying open until the 3-day expiry.
  */
-function recordOutcome(store: Store, ctx: ToolContext, input: RecordOutcomeInput): ToolOutput["record_outcome"] {
+async function recordOutcome(store: LiveStore, ctx: ToolContext, input: RecordOutcomeInput): Promise<ToolOutput["record_outcome"]> {
   if (input.outcome !== "connected" && input.outcome !== "declined") return { ok: false }
-  const intro = store.findIntro(input.intro_id)
+  const intro = await store.findIntro(input.intro_id)
   if (!intro || intro.user_id !== ctx.userId) return { ok: false }
-  if (intro.status !== input.outcome) store.updateIntro(intro.id, { status: input.outcome })
+  if (intro.status !== input.outcome) await store.updateIntro(intro.id, { status: input.outcome })
   return { ok: true }
 }
 
@@ -164,7 +164,7 @@ function personFor(c: Contact): string | null {
   return id
 }
 
-export async function loadEventTool(store: Store, ctx: ToolContext, url: string, fetchImpl?: Fetch, images: string[] = []): Promise<LiveEventOutput> {
+export async function loadEventTool(store: LiveStore, ctx: ToolContext, url: string, fetchImpl?: Fetch, images: string[] = []): Promise<LiveEventOutput> {
   // Successful reads are cached for an hour: the same link from several people is one fetch.
   const page = url ? normalizeUrl(url) : ""
   let ev = page ? cacheGet<LoadedEvent>("event", page) : null

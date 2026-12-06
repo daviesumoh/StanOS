@@ -4,7 +4,7 @@
 // private signals ("you DMed Priya") and never goes to the target.
 
 import { cacheGet } from "@/lib/cache"
-import type { IntroRow, Store } from "@/lib/db/memory"
+import type { LiveStore, IntroRow, Store } from "@/lib/db/memory"
 import type { Goal } from "@/lib/ranking/parse-request.ts"
 import { safeFirstName, safePhrase } from "@/lib/ranking/safe-text.ts"
 import { network } from "@/lib/tools/network-data"
@@ -37,23 +37,23 @@ function opener(p: Person | null): string | null {
 }
 
 /** The event the intro is for, when the request named one and its page was read. */
-function eventTitle(store: Store, intro: IntroRow): string | null {
-  const goal = (intro.request_id ? store.findRequest(intro.request_id)?.goal : null) as Partial<Goal> | null
+async function eventTitle(store: LiveStore, intro: IntroRow): Promise<string | null> {
+  const goal = (intro.request_id ? (await store.findRequest(intro.request_id))?.goal : null) as Partial<Goal> | null
   const url = goal?.event_url
   if (!url) return null
   const page = /^https?:\/\//.test(url) ? url : `https://${url}`
   return cacheGet<{ title?: string | null }>("event", page)?.title ?? null
 }
 
-export function briefs(store: Store, intro: IntroRow): { toRequester: string | null; toTarget: string | null } {
-  const requester = store.findUserById(intro.user_id)
+export async function briefs(store: LiveStore, intro: IntroRow): Promise<{ toRequester: string | null; toTarget: string | null }> {
+  const requester = await store.findUserById(intro.user_id)
   const rPerson = personOf(requester?.person_id ?? null) ?? (requester ? { name: requester.name, bio: null, role: null, org: null } : null)
   const tPerson = personOf(intro.target_id)
   const friend = personOf(intro.friend_id)
   const r = safeFirstName(requester?.name ?? rPerson?.name, "your friend")
   const t = safeFirstName(tPerson?.name, "them")
-  const ev = eventTitle(store, intro)
-  const goal = (intro.request_id ? store.findRequest(intro.request_id)?.goal : null) as Partial<Goal> | null
+  const ev = await eventTitle(store, intro)
+  const goal = (intro.request_id ? (await store.findRequest(intro.request_id))?.goal : null) as Partial<Goal> | null
   const purpose = purposeOf(goal)
   const tAbout = about(tPerson), rAbout = about(rPerson)
   const tOpen = opener(tPerson), rOpen = opener(rPerson)

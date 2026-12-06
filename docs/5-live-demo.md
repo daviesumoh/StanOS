@@ -4,7 +4,7 @@ Luke texts StanOS "I want to meet @davies.stanos about a collab". StanOS propose
 
 ## Deploy (Railway or Render)
 
-The store is in memory until it moves to Postgres, so run **one long-lived instance**:
+With `DATABASE_URL` set, `getStore()` writes users, chats, messages, intros, and jobs to Postgres, so a job queued on one instance is visible to the cron on another. Without it, the store is in memory (`store.json`), so run **one long-lived instance**:
 - No serverless: Vercel, Cloudflare Workers and Pages lose state between requests.
 - No autoscaling past one instance.
 - Not a plan that sleeps when idle, such as Render's free tier: state is lost, and Linq's webhook hits a cold start.
@@ -19,6 +19,7 @@ Environment:
 
 | Variable | Value |
 | --- | --- |
+| `DATABASE_URL` | Postgres connection string. When set, the gateway store is Postgres instead of `store.json`. |
 | `LINQ_API_KEY` | from `linq tokens show` |
 | `LINQ_WEBHOOK_SECRET` | the webhook subscription's `whsec_…` |
 | `STANOS_DEMO_TEAM` | `luke=<handle>,rohan=<handle>,davies=<handle>`; optional `luke_ig=…`, `rohan_ig=…`, `davies_ig=…` |
@@ -31,7 +32,7 @@ Environment:
 - A handle is a phone number or the Apple ID email someone's iMessage sends from.
 - `STANOS_DEMO_TEAM` builds the team network in memory (`lib/demo/team.ts`), with no file to deploy.
 - With `STANOS_DEMO_TEAM` set, StanOS will not text a seed number that never wrote in. Anyone who texts the number is opted in and gets a reply, starting with sign-up. `STANOS_SEND_ONLY_TO` overrides the team list for those cold sends. A group still requires every recipient to be on that list or already opted in.
-- **Saved data:** conversations (`store.json`), the cache (`cache.json`: Apify lists 7 days, Gmail headers 60 days, event pages 1 hour) and runtime network writes (`network-overlay.json`: sign-up scrapes, Google sync, event guests) live in `STANOS_DATA_DIR`, default `./data`. Mount a Railway volume and set `STANOS_DATA_DIR` to it, so a redeploy doesn't lose users or pay Apify again. Without a volume, a redeploy starts fresh.
+- **Saved data:** with `DATABASE_URL`, conversations live in Postgres. The cache (`cache.json`: Apify lists 7 days, Gmail headers 60 days, event pages 1 hour) and runtime network writes (`network-overlay.json`: sign-up scrapes, Google sync, event guests) still live in `STANOS_DATA_DIR`, default `./data`. Mount a Railway volume and set `STANOS_DATA_DIR` to it, so a redeploy doesn't pay Apify again. Without `DATABASE_URL`, conversations are `store.json` in that same directory; without a volume, a redeploy starts fresh.
 
 ## Test it locally
 

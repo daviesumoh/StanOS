@@ -46,8 +46,8 @@ const introView = (i: IntroRow) => ({ friend: name(i.friend_id), target: name(i.
 
 async function text(from: string, body: string) {
   const outBefore = outbox.length
-  const toolsBefore = store.snapshot().toolCalls.length
-  const reqsBefore = store.snapshot().requests.length
+  const toolsBefore = (await store.snapshot()).toolCalls.length
+  const reqsBefore = (await store.snapshot()).requests.length
   n++
   const r = await handleInbound({
     store,
@@ -57,7 +57,7 @@ async function text(from: string, body: string) {
     group,
     now: NOW,
   })
-  const snap = store.snapshot()
+  const snap = await store.snapshot()
   const step: Step = {
     from: PHONES[from] ?? from,
     text: body,
@@ -82,8 +82,8 @@ function print(s: Step) {
 
 async function main() {
   // Alex is already set up (handles on file), as after the first-text flow.
-  const alex = store.adoptUser({ phone: ALEX, personId: seed.users[0].person_id, name: "Alex", userId: seed.demo_user_id })
-  store.setHandles(alex.person_id, [{ platform: "instagram", handle: "alexplans" }, { platform: "x", handle: "alexplans_x" }])
+  const alex = await store.adoptUser({ phone: ALEX, personId: seed.users[0].person_id, name: "Alex", userId: seed.demo_user_id })
+  await store.setHandles(alex.person_id, [{ platform: "instagram", handle: "alexplans" }, { platform: "x", handle: "alexplans_x" }])
 
   console.log("StanOS backend demo (seed data, Linq faked)")
   print(await text(ALEX, "I want to collab with a Toronto makeup creator, 20K to 100K followers. Someone I know should intro me."))
@@ -107,7 +107,7 @@ async function main() {
     print(await text(JESS, "sure!"))
   }
 
-  const final = store.snapshot().intros.filter((i) => i.status !== "proposed").map(introView)
+  const final = (await store.snapshot()).intros.filter((i) => i.status !== "proposed").map(introView)
   console.log(`\nfinal: ${final.map((i) => `${i.friend ?? "direct"}→${i.target} ${i.status}`).join("; ")}`)
 
   if (process.argv.includes("--json")) {

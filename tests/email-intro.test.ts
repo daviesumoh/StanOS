@@ -24,10 +24,10 @@ describe("contacts from Gmail", () => {
     const rohan = network.users.find((u) => u.phone === ROHAN)!
     saveContacts(rohan.id, new Set(), [{ ...contact("gmail", { name: "Maya Artiste", emails: ["maya@glowmakeup.com"] }), email_count: 20 } as never], "gmail")
     // A stranger can't find someone known only from Rohan's Gmail; Luke (Rohan's friend) can.
-    const stranger = callStub("search_people", { userId: "u-stranger", now: new Date() }, { query: "glowmakeup" }) as { people: unknown[] }
+    const stranger = await callStub("search_people", { userId: "u-stranger", now: new Date() }, { query: "glowmakeup" }) as { people: unknown[] }
     assert.equal(stranger.people.length, 0)
     const lukeId = network.users.find((u) => u.phone === LUKE)!.id
-    const found = callStub("search_people", { userId: lukeId, now: new Date() }, { query: "glowmakeup" }) as { people: { name: string; org: string | null; handles: { platform: string }[] }[] }
+    const found = await callStub("search_people", { userId: lukeId, now: new Date() }, { query: "glowmakeup" }) as { people: { name: string; org: string | null; handles: { platform: string }[] }[] }
     const maya = found.people.find((p) => p.name === "Maya Artiste")
     assert.ok(maya, "found by company")
     assert.equal(maya!.org, "Glowmakeup")
@@ -86,7 +86,7 @@ describe("my_network: your own ties, with how you know them", () => {
     const { callStub } = await import("@/lib/tools/stubs")
     const mk = (name: string, email: string, last: string) => ({ ...contact("gmail", { name, emails: [email] }), email_count: 4, last_email_at: last }) as never
     saveContacts("u-net", new Set(), [mk("Jake Flancer", "jake@rockets.com", "2026-11-01T00:00:00Z"), mk("Ana Old", "ana@gmail.com", "2026-01-01T00:00:00Z")], "gmail")
-    const out = callStub("my_network", { userId: "u-net", now: new Date() }, {}) as unknown as { people: { name: string; org: string | null; tie?: { email_domain: string | null; last_email_at: string | null } }[]; total: number }
+    const out = await callStub("my_network", { userId: "u-net", now: new Date() }, {}) as unknown as { people: { name: string; org: string | null; tie?: { email_domain: string | null; last_email_at: string | null } }[]; total: number }
     assert.equal(out.total, 2)
     assert.deepEqual(out.people.map((p) => p.name), ["Jake Flancer", "Ana Old"])
     assert.equal(out.people[0].tie?.email_domain, "rockets.com")

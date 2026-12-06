@@ -9,7 +9,7 @@
 import { degreeOf } from "@/lib/policy/reach"
 import { cacheGet, cacheSet } from "@/lib/cache"
 import { publicUrl } from "@/lib/cards/cards"
-import type { Store, UserRow } from "@/lib/db/memory"
+import type { LiveStore, UserRow } from "@/lib/db/memory"
 import type { Messenger } from "@/lib/intros/flow"
 import { safeFirstName } from "@/lib/ranking/safe-text.ts"
 import { network } from "@/lib/tools/network-data"
@@ -37,7 +37,7 @@ function list(products: StanProduct[]): string {
 }
 
 /** Reads and remembers a user's store. Passing `store` also records it as their connected Stan account, so the Connect page agrees. */
-export async function connectStan(user: UserRow, text: string, now: Date, store?: Store): Promise<string> {
+export async function connectStan(user: UserRow, text: string, now: Date, store?: LiveStore): Promise<string> {
   const m = text.match(CONNECT_STAN)
   const username = (m?.[1] ?? m?.[2] ?? "").replace(/^@/, "")
   if (!username || /^(store|link|account|is)$/i.test(username)) return "Send your Stan link, like stan.store/yourname."
@@ -45,7 +45,7 @@ export async function connectStan(user: UserRow, text: string, now: Date, store?
   try { products = await readStanStore(username) } catch { return "Stan didn't load just now. Try again in a minute?" }
   if (!products) return `I couldn't find stan.store/${username}. Check the spelling?`
   cacheSet("stan-store", user.id, { username, products, at: now.toISOString() } satisfies StanStore, 30 * DAY)
-  store?.upsertAccount({ userId: user.id, provider: "stan", externalId: `https://stan.store/${username}` })
+  if (store) await store.upsertAccount({ userId: user.id, provider: "stan", externalId: `https://stan.store/${username}` })
   if (!products.length) return `Found stan.store/${username}, but no products on it yet. Add one on Stan, then text "my stan is stan.store/${username}" again.`
   return `Got your Stan store (stan.store/${username}):\n${list(products)}\nAfter an intro, text "send Maya my ${products[0].title} link" and I'll send her a checkout link and tell you when she opens it.`
 }
@@ -57,22 +57,25 @@ export function myStan(user: UserRow): string {
 }
 
 /** Someone on StanOS by @handle or first name; people you've been introduced to come first. */
-function findRecipient(store: Store, me: UserRow, who: string): { personId: string; phone: string; name: string } | null {
+async function findRecipient(store: LiveStore, me: UserRow, who: string): Promise<{ personId: string; phone: string; name: string } | null> {
   const w = who.trim().replace(/^@/, "").toLowerCase()
-  const onStanOS = (pid: string) => {
-    const u = store.findUserByPersonId(pid) ?? network.users.find((x) => x.person_id === pid) ?? null
+  const onStanOS = async (pid: string) => {
+    const u = await store.findUserByPersonId(pid) ?? network.users.find((x) => x.person_id === pid) ?? null
     return u?.phone && !u.phone.startsWith("web:") && u.phone !== me.phone ? u.phone : null
   }
-  const nameOf = (pid: string) => network.people.find((p) => p.id === pid)?.name ?? store.findUserByPersonId(pid)?.name ?? null
+  const nameOf = async (pid: string) => network.people.find((p) => p.id === pid)?.name ?? (await store.findUserByPersonId(pid))?.name ?? null
   const viaHandle = network.handles.find((h) => h.handle.toLowerCase() === w)?.person_id
-  const met = store.listIntros().filter((i) => i.status === "connected" && (i.user_id === me.id || i.target_id === me.person_id))
-    .flatMap((i) => [i.target_id, store.findUserById(i.user_id)?.person_id ?? null]).filter((p): p is string => Boolean(p) && p !== me.person_id)
-  const candidates = [...new Set([...(viaHandle ? [viaHandle] : []), ...met, ...network.users.map((u) => u.person_id), ...store.snapshot().users.map((u) => u.person_id)])]
+  const met = []
+  for (const i of (await store.listIntros()).filter((i) => i.status === "connected" && (i.user_id === me.id || i.target_id === me.person_id))) {
+    met.push(i.target_id)
+    met.push((await store.findUserById(i.user_id))?.person_id ?? null)
+  }
+  const candidates = [...new Set([...(viaHandle ? [viaHandle] : []), ...met.filter((p): p is string => Boolean(p) && p !== me.person_id), ...network.users.map((u) => u.person_id), ...(await store.snapshot()).users.map((u) => u.person_id)])]
   for (const pid of candidates) {
     if (pid === me.person_id) continue
-    const name = nameOf(pid)
+    const name = await nameOf(pid)
     const hit = pid === viaHandle || (name && (name.toLowerCase() === w || name.split(/\s+/)[0].toLowerCase() === w))
-    const phone = hit && degreeOf(me.id, pid, store) === 1 ? onStanOS(pid) : null
+    const phone = hit && (await degreeOf(me.id, pid, store)) === 1 ? await onStanOS(pid) : null
     if (phone) return { personId: pid, phone, name: name ?? who }
   }
   return null
@@ -87,7 +90,7 @@ function pickProduct(products: StanProduct[], what: string): StanProduct | null 
     ?? null
 }
 
-export async function sendStanLink(input: { store: Store; user: UserRow; text: string; messenger: Messenger; now: Date }): Promise<string> {
+export async function sendStanLink(input: { store: LiveStore; user: UserRow; text: string; messenger: Messenger; now: Date }): Promise<string> {
   const m = input.text.match(SEND_LINK)
   const who = (m?.[1] ?? m?.[4] ?? "").trim()
   const what = (m?.[2] ?? m?.[3] ?? "").trim()
@@ -96,10 +99,14 @@ export async function sendStanLink(input: { store: Store; user: UserRow; text: s
   if (!s.products.length) return "Your Stan store has no products yet."
   const product = pickProduct(s.products, what)
   if (!product) return `Which one?\n${list(s.products)}\nText "send ${who || "Maya"} my <name> link".`
-  const to = findRecipient(input.store, input.user, who)
+  const to = await findRecipient(input.store, input.user, who)
   if (!to) return `I can only text people you're connected with on StanOS. Here's the link to send ${safeFirstName(who, "them")} yourself: ${product.url}`
-  const intro = input.store.listIntros().find((i) => i.status === "connected" &&
-    ((i.user_id === input.user.id && i.target_id === to.personId) || (i.target_id === input.user.person_id && input.store.findUserById(i.user_id)?.person_id === to.personId)))
+  let intro = null
+  for (const row of await input.store.listIntros()) {
+    if (row.status !== "connected") continue
+    if (row.user_id === input.user.id && row.target_id === to.personId) { intro = row; break }
+    if (row.target_id === input.user.person_id && (await input.store.findUserById(row.user_id))?.person_id === to.personId) { intro = row; break }
+  }
   const code = newLinkCode()
   const link: StanLink = {
     code, url: product.url, title: product.title, price: priceText(product),

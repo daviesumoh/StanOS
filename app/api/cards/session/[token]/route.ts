@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic"
 /** GET: what the page shows (polled while waiting for the named person). */
 export async function GET(_req: Request, { params }: { params: Promise<{ token: string }> }) {
   const { token } = await params
-  const v = view(getStore(), token)
+  const v = await view(getStore(), token)
   return Response.json(v, { status: "error" in v ? 404 : 200 })
 }
 

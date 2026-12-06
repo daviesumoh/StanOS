@@ -26,7 +26,7 @@ export async function POST(request: Request) {
   const store = getStore()
   const session = tokenUserId ? null : await currentUser()
   const user = tokenUserId
-    ? store.findUserById(tokenUserId)
+    ? await store.findUserById(tokenUserId)
     : session
       ? await linkMessagingAccount(session)
       : null
@@ -46,13 +46,13 @@ export async function POST(request: Request) {
       if (!browserForm(request)) return Response.json({ error: "export is larger than 20MB" }, { status: 413 })
       return fail(request, provider, "That export is larger than 20MB.", form)
     }
-    const handles = store.listHandles(user.person_id).map((handle) => ({ platform: handle.platform, handle: handle.handle }))
+    const handles = (await store.listHandles(user.person_id)).map((handle) => ({ platform: handle.platform, handle: handle.handle }))
     const result = importExport({ id: user.id, person_id: user.person_id, phone: user.phone, name: user.name, handles }, file.name, new Uint8Array(await file.arrayBuffer()))
     if (!result.ok) {
       if (!browserForm(request)) return Response.json({ error: result.error }, { status: 422 })
       return fail(request, provider, result.error, form)
     }
-    for (const kind of result.kinds) store.upsertAccount({ userId: user.id, provider: `import:${kind}`, externalId: String(result.byKind[kind] ?? 0) })
+    for (const kind of result.kinds) await store.upsertAccount({ userId: user.id, provider: `import:${kind}`, externalId: String(result.byKind[kind] ?? 0) })
     if (!browserForm(request)) return Response.json({ ok: true, provider: "export", kinds: result.kinds, people: result.people })
     return done(request, "export", { people: String(result.people), from: result.kinds.join(",") })
   }
@@ -72,13 +72,13 @@ export async function POST(request: Request) {
       if (!browserForm(request)) return Response.json({ error: problem }, { status: 422 })
       return fail(request, provider, problem, form)
     }
-    store.upsertAccount({ userId: user.id, provider, externalId: url! })
+    await store.upsertAccount({ userId: user.id, provider, externalId: url! })
     // Texted commands ("my stan", "send Maya my … link") read their own copy of the store, so fill it too.
     if (read?.ok) await connectStan(user, url!, new Date()).catch(() => undefined)
     if (!browserForm(request)) return Response.json({ ok: true, provider, offerings: read?.ok ? read.offerings.length : null })
     return done(request, provider, read?.ok ? { offerings: String(read.offerings.length) } : {})
   }
-  store.upsertAccount({ userId: user.id, provider, externalId })
+  await store.upsertAccount({ userId: user.id, provider, externalId })
   if (!browserForm(request)) return Response.json({ ok: true, provider })
   return done(request, provider)
 }

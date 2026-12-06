@@ -7,7 +7,7 @@
 import { directAskAllowed } from "@/lib/policy/reach"
 import { createHash } from "node:crypto"
 import { network as seed } from "@/lib/tools/network-data"
-import type { Store } from "@/lib/db/memory"
+import type { LiveStore } from "@/lib/db/memory"
 import type { IntroWriter, NetworkReader, PathRow, ProposedIntro } from "@/lib/ranking/find-paths.ts"
 import { findPaths } from "@/lib/ranking/find-paths.ts"
 import type { History } from "@/lib/ranking/rank.ts"
@@ -29,8 +29,8 @@ const follows = (a: string, b: string) => {
  * How well someone on StanOS knows a person, from their own synced data (Gmail, Calendar,
  * contacts, DMs, follows). Null if they aren't a user or have no tie. Never shown as how.
  */
-export function knowsTarget(store: Store, personId: string, target: string): PathRow["friend_knows_target"] {
-  const u = seed.users.find((x) => x.person_id === personId) ?? store.findUserByPersonId(personId)
+export async function knowsTarget(store: LiveStore, personId: string, target: string): Promise<PathRow["friend_knows_target"]> {
+  const u = seed.users.find((x) => x.person_id === personId) ?? await store.findUserByPersonId(personId)
   if (!u) return null
   const t = seed.connections.find((c) => c.user_id === u.id && c.person_id === target) as unknown as Record<string, unknown> | undefined
   if (!t) return follows(personId, target) && follows(target, personId) ? "some" : null
@@ -46,16 +46,19 @@ const KNOW_SCORE = { well: 3, some: 2, contact: 1 } as const
  * Two hops, when nobody the user knows knows the target: a friend on StanOS (F) who knows
  * someone on StanOS (U) who knows the target. StanOS asks F to vouch, then asks U.
  */
-export function twoHopPaths(store: Store, userId: string, target: string, self: string | null): PathIntro[] {
+export async function twoHopPaths(store: LiveStore, userId: string, target: string, self: string | null): Promise<PathIntro[]> {
   const mine = seed.connections.filter((c) => c.user_id === userId)
   const out: PathIntro[] = []
   const name = (p: string) => (seed.people.find((x) => x.id === p)?.name ?? "them").split(/\s+/)[0]
-  const vias = seed.users.filter((u) => u.id !== userId && u.person_id !== self && u.person_id !== target)
-    .map((u) => ({ u, k: knowsTarget(store, u.person_id, target) })).filter((x) => x.k === "well" || x.k === "some")
+  const vias = []
+  for (const u of seed.users.filter((u) => u.id !== userId && u.person_id !== self && u.person_id !== target)) {
+    const k = await knowsTarget(store, u.person_id, target)
+    if (k === "well" || k === "some") vias.push({ u, k })
+  }
   for (const { u, k } of vias) {
     for (const c of mine) {
       if (c.person_id === u.person_id || c.person_id === target || c.person_id === self) continue
-      const fk = knowsTarget(store, c.person_id, u.person_id)
+      const fk = await knowsTarget(store, c.person_id, u.person_id)
       if (!fk) continue
       const row = c as unknown as Record<string, unknown>
       const uf = Number(row.met_count ?? 0) || Number(row.email_count ?? 0) || Number(row.dm_count ?? 0) ? 3 : row.i_follow && row.follows_me ? 2 : 1
@@ -70,10 +73,10 @@ export function twoHopPaths(store: Store, userId: string, target: string, self: 
 }
 
 export class SeedNetwork implements NetworkReader {
-  constructor(private store: Store) {}
+  constructor(private store: LiveStore) {}
 
   async personOf(user: string) {
-    return seed.users.find((u) => u.id === user)?.person_id ?? this.store.findUserById(user)?.person_id ?? null
+    return seed.users.find((u) => u.id === user)?.person_id ?? (await this.store.findUserById(user))?.person_id ?? null
   }
 
   async ensureFollowing() {
@@ -81,40 +84,38 @@ export class SeedNetwork implements NetworkReader {
   }
 
   async pathsTo(user: string, target: string): Promise<PathRow[]> {
-    const knows = (friendPerson: string) => knowsTarget(this.store, friendPerson, target)
-    return seed.connections
-      .filter((c) => c.user_id === user && c.person_id !== target)
-      .map((c) => ({ c, k: knows(c.person_id) }))
-      .filter(({ c, k }) => k || follows(target, c.person_id) || follows(c.person_id, target))
-      .map(({ c: row, k }) => {
-        // Imported networks (npm run ingest) carry these; the seed doesn't.
-        const c = row as typeof row & { met_count?: number; last_met_at?: string | null; email_count?: number; last_email_at?: string | null }
-        return {
-        friend_id: c.person_id,
-        i_follow: c.i_follow,
-        follows_me: c.follows_me,
-        dm_count: c.dm_count,
-        last_dm_at: c.last_dm_at,
-        met_count: c.met_count,
-        last_met_at: c.last_met_at,
-        email_count: c.email_count,
-        last_email_at: c.last_email_at,
-        in_contacts: c.sources.includes("contacts"),
-        target_follows_friend: follows(target, c.person_id),
-        friend_follows_target: follows(c.person_id, target),
+    const rows = []
+    for (const c of seed.connections.filter((row) => row.user_id === user && row.person_id !== target)) {
+      const k = await knowsTarget(this.store, c.person_id, target)
+      if (!(k || follows(target, c.person_id) || follows(c.person_id, target))) continue
+      const row = c as typeof c & { met_count?: number; last_met_at?: string | null; email_count?: number; last_email_at?: string | null }
+      rows.push({
+        friend_id: row.person_id,
+        i_follow: row.i_follow,
+        follows_me: row.follows_me,
+        dm_count: row.dm_count,
+        last_dm_at: row.last_dm_at,
+        met_count: row.met_count,
+        last_met_at: row.last_met_at,
+        email_count: row.email_count,
+        last_email_at: row.last_email_at,
+        in_contacts: row.sources.includes("contacts"),
+        target_follows_friend: follows(target, row.person_id),
+        friend_follows_target: follows(row.person_id, target),
         friend_knows_target: k,
-        }
       })
+    }
+    return rows
   }
 
   async connectedBefore(friend: string, target: string) {
-    return this.store.listIntros().some((i) => i.friend_id === friend && i.target_id === target && i.status === "connected")
+    return (await this.store.listIntros()).some((i) => i.friend_id === friend && i.target_id === target && i.status === "connected")
   }
 
   /** Open asks and last ask count the person as friend or target; yes rate counts friend answers. */
   async history(person: string): Promise<History> {
     let open = 0, last: string | null = null, yes = 0, answered = 0
-    for (const i of this.store.listIntros()) {
+    for (const i of await this.store.listIntros()) {
       if (i.friend_id === person) {
         if (i.status === "asking_friend" && i.friend_answer == null) open++
         if (i.friend_asked_at && (!last || i.friend_asked_at > last)) last = i.friend_asked_at
@@ -129,7 +130,7 @@ export class SeedNetwork implements NetworkReader {
   }
 
   async isUser(person: string) {
-    return seed.users.some((u) => u.person_id === person) || Boolean(this.store.findUserByPersonId(person))
+    return seed.users.some((u) => u.person_id === person) || Boolean(await this.store.findUserByPersonId(person))
   }
 
   async name(person: string) {
@@ -138,8 +139,8 @@ export class SeedNetwork implements NetworkReader {
 }
 
 /** The friend → target signal behind a path, for wording the friend's ask. */
-export function tieFor(store: Store, friendId: string, targetId: string): Tie {
-  if (store.listIntros().some((i) => i.friend_id === friendId && i.target_id === targetId && i.status === "connected")) return "connected_before"
+export async function tieFor(store: LiveStore, friendId: string, targetId: string): Promise<Tie> {
+  if ((await store.listIntros()).some((i) => i.friend_id === friendId && i.target_id === targetId && i.status === "connected")) return "connected_before"
   const tf = follows(targetId, friendId), ff = follows(friendId, targetId)
   if (tf && ff) return "mutual_follow"
   if (tf) return "target_follows_friend"
@@ -152,7 +153,7 @@ function introId(friendId: string | null, targetId: string): string {
 }
 
 /** find_paths tool: Luke's ranking over the seed network and the live store's history. */
-export async function findPathsTool(store: Store, ctx: ToolContext, targetIds: string[]): Promise<{ intros: PathIntro[] }> {
+export async function findPathsTool(store: LiveStore, ctx: ToolContext, targetIds: string[]): Promise<{ intros: PathIntro[] }> {
   const collected: ProposedIntro[] = []
   const writer: IntroWriter = { async insertProposed(rows) { collected.push(...rows) } }
   const result = await findPaths(
@@ -172,10 +173,13 @@ export async function findPathsTool(store: Store, ctx: ToolContext, targetIds: s
       link_code: collected[i]?.link_code,
     }))
   // Nobody you know knows them: ask someone you know to ask someone they know.
-  const self = seed.users.find((u) => u.id === ctx.userId)?.person_id ?? store.findUserById(ctx.userId)?.person_id ?? null
+  const self = seed.users.find((u) => u.id === ctx.userId)?.person_id ?? (await store.findUserById(ctx.userId))?.person_id ?? null
   const reached = new Set(direct.map((p) => p.target_id))
-  const twoHop = targetIds.filter((t) => !reached.has(t)).flatMap((t) => twoHopPaths(store, ctx.userId, t, self))
+  const twoHop = (await Promise.all(targetIds.filter((t) => !reached.has(t)).map((t) => twoHopPaths(store, ctx.userId, t, self)))).flat()
   // No cold asks: StanOS asks someone directly only if they're your own tie or opted in.
-  const allowed = direct.filter((p) => p.friend_id || directAskAllowed(ctx.userId, p.target_id, store))
+  const allowed = []
+  for (const p of direct) {
+    if (p.friend_id || await directAskAllowed(ctx.userId, p.target_id, store)) allowed.push(p)
+  }
   return { intros: [...allowed, ...twoHop] }
 }

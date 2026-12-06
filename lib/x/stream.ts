@@ -2,7 +2,7 @@
 // line is a JSON event; chat.received ones are decrypted (lib/x/chat.ts) and handed to the gateway
 // with the sender as "x:<id>". Reconnects with backoff; handleInbound dedupes redeliveries.
 
-import type { Store } from "@/lib/db/memory"
+import type { LiveStore, Store } from "@/lib/db/memory"
 import { handleInbound } from "@/lib/gateway/handle-inbound"
 import { createLinqGroup, sendLinqMessage } from "@/lib/linq/send"
 import { decryptChatEvent, xChatReady } from "./chat"
@@ -12,7 +12,7 @@ type Stats = { started: boolean; connected: boolean; connects: number; events: n
 const gs = globalThis as unknown as { __stanosXChat?: Stats; __stanosXChatRunning?: boolean }
 export const xChatStats: Stats = (gs.__stanosXChat ??= { started: false, connected: false, connects: 0, events: 0, handled: 0, lastEventAt: null, lastError: null })
 
-export async function handleChatLine(store: Store, line: string): Promise<boolean> {
+export async function handleChatLine(store: LiveStore, line: string): Promise<boolean> {
   let body: unknown
   try { body = JSON.parse(line) } catch { return false }
   xChatStats.events++
@@ -20,24 +20,24 @@ export async function handleChatLine(store: Store, line: string): Promise<boolea
   const m = await decryptChatEvent(body)
   if (!m) return false
   const from = `x:${m.senderId}`
-  const known = store.findUserByPhone(from)
+  const known = await store.findUserByPhone(from)
   await handleInbound({
     store, deliveryId: `xc:${m.id}`, send: sendLinqMessage, group: createLinqGroup, now: new Date(),
     message: { eventId: `xc:${m.id}`, messageId: `xc:${m.id}`, chatId: `xc:${m.conversationId}`, isGroup: false, from, text: m.text, sentAt: new Date().toISOString() },
   })
   if (!known) {
     const u = await xUser(m.senderId)
-    const user = store.findUserByPhone(from)
+    const user = await store.findUserByPhone(from)
     if (u && user) {
-      if (!user.name) store.renameUser(user.id, u.name.split(/\s+/)[0])
-      if (!store.listHandles(user.person_id).some((h) => h.platform === "x")) store.setHandles(user.person_id, [...store.listHandles(user.person_id), { platform: "x", handle: u.username.toLowerCase() }])
+      if (!user.name) await store.renameUser(user.id, u.name.split(/\s+/)[0])
+      if (!(await store.listHandles(user.person_id)).some((h) => h.platform === "x")) await store.setHandles(user.person_id, [...(await store.listHandles(user.person_id)), { platform: "x", handle: u.username.toLowerCase() }])
     }
   }
   xChatStats.handled++
   return true
 }
 
-export function startXChatStream(store: Store): void {
+export function startXChatStream(store: LiveStore): void {
   if (gs.__stanosXChatRunning || !xChatReady() || !process.env.X_BEARER_TOKEN) return
   gs.__stanosXChatRunning = true
   xChatStats.started = true

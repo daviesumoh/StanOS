@@ -70,7 +70,7 @@ const readSignedIn = cache(async () => {
   const user = seeded ? await fillTestProfile(signedIn) : signedIn
   if (seeded) {
     const row = await linkMessagingAccount(user)
-    if (row) seedTestNetwork(getStore(), row)
+    if (row) await seedTestNetwork(getStore(), row)
   }
   return { user, activity: accountActivity(user), phone: formatPhone(user.profile.phone) || user.profile.phone }
 })
@@ -81,9 +81,9 @@ export async function loadSignedInActivity(next: string) {
   return loaded
 }
 
-export function accountActivity(user: PublicUser): AccountActivity {
+export async function accountActivity(user: PublicUser): Promise<AccountActivity> {
   const phone = normalizePhone(user.profile.phone) || user.profile.phone
-  const snap = getStore().snapshot()
+  const snap = await getStore().snapshot()
   const messaging = snap.users.find((row) => row.phone === phone)
   if (!messaging) return { threads: [], people: [], counts: { all: 0, needsYou: 0 } }
 
@@ -168,20 +168,20 @@ export async function linkMessagingAccount(user: PublicUser) {
   const phone = normalizePhone(user.profile.phone) || user.profile.phone
   if (!phone) return null
   const store = getStore()
-  const existing = store.findUserByPhone(phone)
-  const row = existing ?? store.createUser({ phone }).user
+  const existing = await store.findUserByPhone(phone)
+  const row = existing ?? (await store.createUser({ phone })).user
   const credential = await accountCredential(user.id)
-  store.updateUser(row.id, {
+  await store.updateUser(row.id, {
     name: user.profile.name || undefined,
     email: user.email,
     password: credential ?? undefined,
     socialsSkipped: user.profile.onboarded || undefined,
   })
-  const saved = store.listHandles(row.person_id)
+  const saved = await store.listHandles(row.person_id)
   const connected = (["instagram", "x", "linkedin", "tiktok"] as const)
     .filter((platform) => user.profile.socials[platform])
     .map((platform) => ({ platform, handle: user.profile.socials[platform] }))
-  if (!saved.length && connected.length) store.setHandles(row.person_id, connected)
+  if (!saved.length && connected.length) await store.setHandles(row.person_id, connected)
   return row
 }
 

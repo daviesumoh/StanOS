@@ -24,7 +24,7 @@ describe("card web sign-up", () => {
     const davies = network.users.find((u) => u.phone === DAVIES)!
     const card = makeCard(store, luke, davies.person_id)
 
-    const joined = joinCard(store, card.code, { name: "Alice", phone: "416-555-0091" })
+    const joined = await joinCard(store, card.code, { name: "Alice", phone: "416-555-0091" })
     assert.ok(joined.ok)
     if (!joined.ok) return
     assert.match(joined.offer, /^Nice to meet you, Alice\. Luke wants to introduce you to Davies \(.+\)\. Want to chat with Davies\? YES or NO\.$/)
@@ -33,10 +33,10 @@ describe("card web sign-up", () => {
     assert.equal((asked as { status: string }).status, "asking")
     const toDavies = sent.find((l) => l.startsWith(`${DAVIES}: `)) ?? ""
     assert.match(toDavies, /Luke met Alice in person[^]*I'll send Alice your number[^]*YES or NO/)
-    assert.equal((view(store, joined.token) as { contact: unknown }).contact, null) // not before his yes
+    assert.equal(((await view(store, joined.token)) as { contact: unknown }).contact, null) // not before his yes
 
     await handleInbound({ store, deliveryId: "d1", send, group: messenger.group, now: new Date(), message: { eventId: "d1", messageId: "d1", chatId: "chat-davies", isGroup: false, from: DAVIES, text: "yes", sentAt: new Date().toISOString() } })
-    const done = view(store, joined.token) as { status: string; contact: { name: string; phone: string } }
+    const done = (await view(store, joined.token)) as { status: string; contact: { name: string; phone: string } }
     assert.equal(done.status, "connected")
     assert.deepEqual(done.contact, { name: "Davies", phone: DAVIES })
     assert.ok(sent.some((l) => l.startsWith(`${DAVIES}: `) && /Alice has your number now/.test(l)))
@@ -56,14 +56,14 @@ describe("card web sign-up", () => {
     const lukeNet = network.users.find((u) => u.phone === LUKE)!
     const luke = store.adoptUser({ phone: LUKE, personId: lukeNet.person_id, name: "Luke", userId: lukeNet.id })
     const card = makeCard(store, luke, null)
-    const bob = joinCard(store, card.code, { name: "Bob" })
+    const bob = await joinCard(store, card.code, { name: "Bob" })
     if (!bob.ok) throw new Error(bob.error)
     const v = await answerCard(store, bob.token, true, messenger) as { status: string; contact: { name: string; phone: string } }
     assert.equal(v.status, "connected")
     assert.deepEqual(v.contact, { name: "Luke", phone: LUKE })
     assert.ok(sent.some((l) => l.startsWith(`${LUKE}: `) && /Bob has your number now/.test(l)))
     const before = sent.length
-    const carol = joinCard(store, card.code, { name: "Carol" })
+    const carol = await joinCard(store, card.code, { name: "Carol" })
     if (!carol.ok) throw new Error(carol.error)
     const no = await answerCard(store, carol.token, false, messenger) as { answered: string; status: unknown }
     assert.deepEqual([no.answered, no.status, sent.length], ["no", null, before])
@@ -73,6 +73,6 @@ describe("card web sign-up", () => {
     const { createMemoryStore } = await import("@/lib/db/memory")
     const { joinCard } = await import("@/lib/cards/web")
     const store = createMemoryStore()
-    assert.deepEqual(joinCard(store, "ZZZZZZ", { name: "Al" }), { ok: false, error: "This card isn't active." })
+    assert.deepEqual(await joinCard(store, "ZZZZZZ", { name: "Al" }), { ok: false, error: "This card isn't active." })
   })
 })

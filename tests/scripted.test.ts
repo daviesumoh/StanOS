@@ -44,8 +44,8 @@ describe("scripted agent (Qodo fixes on #13)", () => {
     const r = await run("tiktok makeup creator in toronto")
     assert.equal(r.calls[0].input.filters.platform, "tiktok")
     const ctx = { userId: seed.demo_user_id }
-    assert.equal(callStub("search_people", ctx, { query: "makeup", filters: { city: "Toronto", platform: "x" } }).people.length, 0)
-    assert.ok(callStub("search_people", ctx, { query: "makeup", filters: { city: "Toronto", platform: "instagram" } }).people.length > 0)
+    assert.equal((await callStub("search_people", ctx, { query: "makeup", filters: { city: "Toronto", platform: "x" } })).people.length, 0)
+    assert.ok((await callStub("search_people", ctx, { query: "makeup", filters: { city: "Toronto", platform: "instagram" } })).people.length > 0)
   })
 
   it("Seattle is a city", () => {
