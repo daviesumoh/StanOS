@@ -17,3 +17,14 @@ describe("link bubbles", () => {
     assert.deepEqual(bubbles("Tap to send:\nmailto:a%40b.com?subject=Hi"), ["Tap to send:", "mailto:a%40b.com?subject=Hi"])
   })
 })
+
+describe("texting like a person", () => {
+  it("each paragraph is its own bubble; a burst is capped", () => {
+    assert.deepEqual(bubbles("Found two people.\n\nRohan knows Maya well.\n\nWant me to ask Rohan? YES or NO."), ["Found two people.", "Rohan knows Maya well.", "Want me to ask Rohan? YES or NO."])
+    assert.deepEqual(bubbles("Line one\nline two"), ["Line one\nline two"], "single newlines stay in one bubble")
+    const many = Array.from({ length: 9 }, (_, i) => `p${i}`).join("\n\n")
+    const b = bubbles(many)
+    assert.equal(b.length, 6)
+    assert.equal(b[5], "p5\n\np6\n\np7\n\np8")
+  })
+})

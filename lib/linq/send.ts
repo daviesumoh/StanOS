@@ -60,23 +60,39 @@ export async function sendLinqMessage(to: string, text: string): Promise<SentMes
   // Each link in its own bubble, so iMessage shows its preview card (it only does for a link
   // that's alone in a message); the text around it goes in order between them.
   let last: SentMessage | null = null
-  for (const part of bubbles(text)) last = await postLinq(to, part)
+  for (const [i, part] of bubbles(text).entries()) {
+    if (i) await beat(part)
+    last = await postLinq(to, part)
+  }
   return last ?? postLinq(to, text)
 }
 
 const URL_IN_TEXT = /(?:https?:\/\/|mailto:)[^\s]*[^\s.,;:!?)\]"']/g
 
-/** "Card: https://a\nPhoto: https://b. Enjoy" → ["Card:", "https://a", "Photo:", "https://b", ". Enjoy"] (trimmed, empties dropped). */
+const MAX_BUBBLES = 6
+
+/**
+ * How a reply is texted, like a person would: each paragraph (blank-line separated) is its own
+ * message, and each link is alone so iMessage shows its preview card.
+ * "Card: https://a\nPhoto: https://b. Enjoy" → ["Card:", "https://a", "Photo:", "https://b", ". Enjoy"].
+ */
 export function bubbles(text: string): string[] {
   const out: string[] = []
-  let at = 0
-  for (const m of text.matchAll(URL_IN_TEXT)) {
-    out.push(text.slice(at, m.index!).trim(), m[0])
-    at = m.index! + m[0].length
+  for (const para of text.split(/\n\s*\n/)) {
+    let at = 0
+    for (const m of para.matchAll(URL_IN_TEXT)) {
+      out.push(para.slice(at, m.index!).trim(), m[0])
+      at = m.index! + m[0].length
+    }
+    out.push(para.slice(at).replace(/^[.,;!?\s]+(?=\S)/, "").trim())
   }
-  out.push(text.slice(at).replace(/^[.,;!?\s]+(?=\S)/, "").trim())
-  return out.filter((p) => p && !/^[.,;:!?\s]+$/.test(p))
+  const parts = out.filter((p) => p && !/^[.,;:!?\s]+$/.test(p))
+  // A long reply shouldn't become a burst of texts: past the cap, the rest stays together.
+  return parts.length > MAX_BUBBLES ? [...parts.slice(0, MAX_BUBBLES - 1), parts.slice(MAX_BUBBLES - 1).join("\n\n")] : parts
 }
+
+/** A beat between bubbles, as if typed; skipped without a Linq key (tests, local). */
+const beat = (text: string) => (process.env.LINQ_API_KEY ? new Promise((r) => setTimeout(r, Math.min(1500, 350 + text.length * 8))) : Promise.resolve())
 
 async function postLinq(to: string, text: string): Promise<SentMessage> {
   const key = process.env.LINQ_API_KEY
