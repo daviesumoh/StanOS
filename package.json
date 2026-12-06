@@ -21,7 +21,8 @@
     "x-engagements": "tsx scripts/x-engagements.ts",
     "x-profiles": "tsx scripts/x-profiles.ts",
     "embed-people": "tsx scripts/embed-people.ts",
-    "search-eval": "tsx scripts/search-eval.ts"
+    "search-eval": "tsx scripts/search-eval.ts",
+    "x-posts": "tsx scripts/x-posts.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
