@@ -1,4 +1,5 @@
 import type { Messenger } from "@/lib/intros/flow"
+import { isEventbriteJob, runEventbriteJob } from "@/lib/sync/eventbrite"
 import { askDraft, expireDue, retryQueuedRelays, sendAsk, tellUser } from "@/lib/intros/flow"
 import { targetAskText } from "@/lib/intros/wording"
 import { fixturePerson } from "@/lib/directory"
@@ -47,6 +48,11 @@ async function runDueOnce(store: Store, messenger: Messenger, now: Date): Promis
       continue
     }
     // Google sync (lib/sync/flow.ts) texts its own results and schedules its next run.
+    if (job.kind === "scrape" && isEventbriteJob(job.payload)) {
+      store.completeJob(job.id, now.toISOString())
+      await runEventbriteJob(store, user, job.payload, now, messenger).catch(() => undefined)
+      continue
+    }
     if (job.kind === "scrape" && isGoogleJob(job.payload)) {
       store.completeJob(job.id, now.toISOString())
       await runGoogleJob(store, user, job.payload, now, messenger).catch(() => undefined)

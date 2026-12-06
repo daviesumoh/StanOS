@@ -4,6 +4,8 @@ import { isNewAsk, mergeGoal } from "@/lib/agent/goal"
 import { SPOT_COMMAND, routeSpot, spotCommand } from "@/lib/intros/spot"
 import { CARD_COMMAND, cardCommand, GROUP_COMMAND, groupCommand, routeCard, routeGroupConsent } from "@/lib/cards/cards"
 import { CONNECT_GOOGLE, startGoogleConnect } from "@/lib/sync/flow"
+import { CONNECT_EVENTBRITE, startEventbriteConnect } from "@/lib/sync/eventbrite"
+import { DISCONNECT, WEB_LOGIN, WHAT_DO_YOU_KNOW, disconnect, noPathNudge, offerConnections, routeOptin, routeWebLogin, startWebLogin, whatDoYouKnow } from "@/lib/onboarding/optin"
 import { shortReply, parseHandles } from "@/lib/approval"
 import { hashPassword } from "@/lib/auth/password"
 import { EmailTakenError, PhoneInvalidError, createAccount, updateProfile } from "@/lib/auth/store"
@@ -164,7 +166,8 @@ async function decideReply(input: {
         runAt: input.now.toISOString(),
         payload: parsed,
       })
-      return { text: "On it.", introId: null }
+      const offer = offerConnections(input.user, input.now)
+      return { text: offer ? `On it.\n\n${offer}` : "On it.", introId: null }
     }
   }
 
@@ -218,8 +221,31 @@ async function decideReply(input: {
         })
       }
     }
-    return { text: signup.reply, introId: null }
+    // Sign-up finished this turn: offer what can be connected.
+    const offer = signup.handles?.length || signup.socialsSkipped ? offerConnections(input.user, input.now) : null
+    return { text: offer ? `${signup.reply}\n\n${offer}` : signup.reply, introId: null }
   }
+
+  // Opting in (lib/onboarding/optin.ts): the reply to the offer, "web login", what StanOS knows.
+  const webLogin = await routeWebLogin(input.store, input.user, input.text, async (password) => {
+    const user = input.store.findUserById(input.user.id) ?? input.user
+    input.store.updateUser(user.id, { password: await hashPassword(password) })
+    try {
+      const account = await createAccount({ name: user.name ?? "StanOS user", email: user.email ?? "", password, phone: user.phone })
+      await updateProfile(account.id, { phone: user.phone })
+    } catch (error) {
+      if (!(error instanceof EmailTakenError) && !(error instanceof PhoneInvalidError)) throw error
+    }
+  })
+  if (webLogin) return { text: webLogin, introId: null }
+  if (WEB_LOGIN.test(input.text)) return { text: startWebLogin(input.user), introId: null }
+  if (!openAskFor(input.store, input.user.person_id)) {
+    const opted = await routeOptin(input.store, input.user, input.text, input.now)
+    if (opted) return { text: opted, introId: null }
+  }
+  if (WHAT_DO_YOU_KNOW.test(input.text)) return { text: whatDoYouKnow(input.store, input.user), introId: null }
+  if (DISCONNECT.test(input.text)) return { text: await disconnect(input.store, input.user, input.text), introId: null }
+  if (CONNECT_EVENTBRITE.test(input.text)) return { text: await startEventbriteConnect(input.store, input.user, input.now), introId: null }
 
   // "connect google": Gmail, Calendar and Contacts sync through Composio (lib/sync).
   if (CONNECT_GOOGLE.test(input.text)) return { text: await startGoogleConnect(input.store, input.user, input.now), introId: null }
@@ -236,5 +262,6 @@ async function decideReply(input: {
     }
   }
   const turned = await runAgent({ store: input.store, userId: input.user.id, chatId: input.chatId, now: input.now })
-  return { text: turned.reply, introId: turned.introId }
+  const nudge = noPathNudge(input.store, input.user, turned.reply)
+  return { text: nudge ? `${turned.reply}\n\n${nudge}` : turned.reply, introId: turned.introId }
 }

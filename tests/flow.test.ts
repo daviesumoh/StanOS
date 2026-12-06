@@ -35,7 +35,6 @@ function harness() {
 
 async function finishSignup(h: ReturnType<typeof harness>, from: string, id: string) {
   await text(h, from, "alex@example.com", `${id}-email`)
-  await text(h, from, "correct-horse", `${id}-password`)
   return text(h, from, "@alexplans @alexplans_x", `${id}-handles`)
 }
 
@@ -63,7 +62,7 @@ describe("intro lifecycle", () => {
     const h = harness()
     const first = await text(h, "+14165550100", "hi", "m1")
     assert.match(replyOf(first), /What's your email/)
-    assert.match(replyOf(await text(h, "+14165550100", "alex@example.com", "m1c")), /password/)
+    assert.match(replyOf(await text(h, "+14165550100", "alex@example.com", "m1c")), /LinkedIn, X, Instagram/)
     assert.match(replyOf(await text(h, "+14165550100", "correct-horse", "m1d")), /LinkedIn, X, Instagram/)
     const handles = await text(h, "+14165550100", "@alexplans @alexplans_x", "m2")
     assert.equal(replyOf(handles), "On it.")

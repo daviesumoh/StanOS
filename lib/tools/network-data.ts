@@ -157,7 +157,7 @@ export const network: Network = load()
 // change is logged to data/network-overlay.json and replayed at startup, so a restart keeps
 // them. In memory only under tests or STANOS_PERSIST=0. The Postgres write side replaces this.
 
-type Op = ["person", NetPerson, NetHandle[]] | ["connection", ConnectionWrite] | ["follow", string, string, string] | ["user", UserWrite]
+type Op = ["person", NetPerson, NetHandle[]] | ["connection", ConnectionWrite] | ["follow", string, string, string] | ["user", UserWrite] | ["forget", string, string[]]
 const overlayFile = () => path.join(dataDir(), "network-overlay.json")
 const ops: Op[] = []
 const seenOps = new Set<string>() // a re-sync repeats identical writes; log each once
@@ -194,6 +194,7 @@ function replay(): void {
       if (op[0] === "person") addPerson(op[1], op[2])
       else if (op[0] === "connection") addConnection(op[1])
       else if (op[0] === "user") addUser(op[1])
+      else if (op[0] === "forget") forgetSources(op[1], op[2])
       else addFollow(op[1], op[2], op[3])
     }
   } finally {
@@ -251,6 +252,33 @@ export function addConnection(row: ConnectionWrite): void {
   for (const k of ["last_email_at", "last_met_at"] as const) if (row[k] && (!prev[k] || String(prev[k]) < row[k]!)) prev[k] = row[k]
   prev.sources = [...new Set([...((prev.sources as string[]) ?? []), row.source])].sort()
   prev.updated_at = new Date().toISOString()
+}
+
+/**
+ * A user disconnected a source: drop it from their ties. A tie only that source gave is removed;
+ * email counts go with gmail, meetings with calendar. Returns how many ties changed.
+ */
+export function forgetSources(userId: string, sources: string[]): number {
+  record(["forget", userId, sources])
+  // A later re-sync would log identical writes again; let them through.
+  for (const k of [...seenOps]) if (k.startsWith('["connection"') && k.includes(`"user_id":${JSON.stringify(userId)}`)) seenOps.delete(k)
+  const drop = new Set(sources)
+  let n = 0
+  // In place: other modules hold this array.
+  const kept = network.connections.filter((c) => {
+    if (c.user_id !== userId) return true
+    const had = (c.sources as string[]) ?? []
+    if (!had.some((s) => drop.has(s))) return true
+    n++
+    const left = had.filter((s) => !drop.has(s))
+    const row = c as unknown as Record<string, unknown>
+    if (drop.has("gmail")) { row.email_count = 0; row.last_email_at = null }
+    if (drop.has("calendar") && !left.includes("manual")) { row.met_count = 0; row.last_met_at = null }
+    c.sources = left
+    return left.length > 0
+  })
+  network.connections.splice(0, network.connections.length, ...kept)
+  return n
 }
 
 /** follower → followed, once. */
