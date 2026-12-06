@@ -4,12 +4,21 @@ import { Eye, EyeOff } from "lucide-react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { useEffect, useState, type FormEvent } from "react"
+import { SocialButtons } from "@/components/auth/SocialButtons"
 import { QuietAuth } from "@/components/auth/QuietAuth"
 import { go, sendJson, type SessionResponse } from "@/components/auth/api"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { gateCopy, isGatedPath, safeNext } from "@/lib/auth/paths"
+
+const SIGN_IN_ERRORS: Record<string, string> = {
+  unavailable: "That sign-in isn't available right now.",
+  cancelled: "Sign-in was cancelled.",
+  expired: "That sign-in expired. Try again.",
+  failed: "Couldn't finish signing in. Try again.",
+  "email-taken": "There's already a StanOS account with that email. Log in with your password.",
+}
 
 export function LoginForm() {
   const router = useRouter()
@@ -18,7 +27,7 @@ export function LoginForm() {
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
   const [showPassword, setShowPassword] = useState(false)
-  const [error, setError] = useState("")
+  const [error, setError] = useState(SIGN_IN_ERRORS[params.get("error") ?? ""] ?? "") // a provider sign-in that failed
   const [pending, setPending] = useState(false)
   const lede = isGatedPath(next) ? gateCopy(next) : undefined
 
@@ -54,6 +63,7 @@ export function LoginForm() {
         </>
       }
     >
+      <SocialButtons next={next} />
       <form onSubmit={onSubmit} className="grid gap-4" noValidate>
         <div className="grid gap-1.5">
           <Label htmlFor="email">Email</Label>

@@ -22,7 +22,7 @@ export function OnboardingForm({ user }: { user: PublicUser }) {
   const router = useRouter()
   const params = useSearchParams()
   const next = safeNext(params.get("next"))
-  const [email, setEmail] = useState(user.email)
+  const [email, setEmail] = useState(String(user.email ?? "").endsWith("@signin.stanos") ? "" : user.email)
   const [phone, setPhone] = useState(user.profile.phone)
   const [socials, setSocials] = useState<Socials>(user.profile.socials ?? emptySocials())
   const [step, setStep] = useState(user.profile.phone ? 1 : 0)

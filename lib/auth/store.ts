@@ -8,6 +8,11 @@ import { normalizeHandle, normalizePhone } from "@/lib/auth/validate"
 type StoredAccount = PublicUser & {
   password: { salt: string; hash: string }
   createdAt: string
+  /** Sign-in providers linked to this account: "google:<sub>", "github:<id>", "x:<id>". */
+  identities?: string[]
+  /** Set when a provider (Google, GitHub) verified this account's email. Password sign-ups
+   * never prove their email, so they are never linked to a provider sign-in by email. */
+  emailVerified?: boolean
 }
 
 export class EmailTakenError extends Error {
@@ -101,6 +106,45 @@ export async function loginProblem(email: string, dir = defaultDataDir()): Promi
   return accounts.some((item) => item.email === email.toLowerCase()) ? "wrong_password" : "no_account"
 }
 
+/**
+ * "Continue with Google / GitHub / X": the account linked to that identity; else, for a
+ * provider-verified email, the account with that email (now linked); else a new account with
+ * an unusable password (they sign in with the provider, or set one with "web login").
+ */
+export async function oauthAccount(id: { provider: string; subject: string; email: string | null; name: string | null; handle: string | null }, dir = defaultDataDir()): Promise<{ user: PublicUser; created: boolean }> {
+  const key = `${id.provider}:${id.subject}`
+  const password = await hashPassword(crypto.randomUUID() + crypto.randomUUID())
+  return locked(async () => {
+    const accounts = await readAccounts(dir)
+    const linked = accounts.find((a) => a.identities?.includes(key))
+    if (linked) return { user: toPublic(linked), created: false }
+    const byEmail = id.email ? accounts.find((a) => a.email === id.email) : undefined
+    if (byEmail) {
+      // Only an account whose email a provider already verified: anyone could have signed up
+      // with this address and a password, and must not receive this person's sign-in.
+      if (!byEmail.emailVerified) throw new EmailTakenError()
+      byEmail.identities = [...(byEmail.identities ?? []), key]
+      await writeAccounts(dir, accounts)
+      return { user: toPublic(byEmail), created: false }
+    }
+    const profile = emptyProfile((id.name ?? id.handle ?? "").trim().slice(0, 80))
+    if (id.provider === "x" && id.handle) profile.socials = { ...profile.socials, x: normalizeHandle(id.handle) }
+    const account: StoredAccount = {
+      id: crypto.randomUUID(),
+      // X shares no email: a placeholder until onboarding asks for theirs.
+      email: id.email ?? `${id.provider}-${id.subject}@signin.stanos`,
+      password,
+      profile,
+      createdAt: new Date().toISOString(),
+      identities: [key],
+      emailVerified: Boolean(id.email),
+    }
+    accounts.push(account)
+    await writeAccounts(dir, accounts)
+    return { user: toPublic(account), created: true }
+  })
+}
+
 export async function findAccount(id: string, dir = defaultDataDir()) {
   const accounts = await readAccounts(dir)
   const account = accounts.find((item) => item.id === id)
@@ -122,6 +166,7 @@ export async function updateProfile(id: string, patch: ProfileInput, dir = defau
     if (patch.email !== undefined) {
       const email = patch.email.toLowerCase()
       if (accounts.some((item) => item.email === email && item.id !== account.id)) throw new EmailTakenError()
+      if (email !== account.email) account.emailVerified = false // a typed email is unproven
       account.email = email
     }
     account.profile = applyProfile(account.profile, patch)

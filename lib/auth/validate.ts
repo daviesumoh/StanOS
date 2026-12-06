@@ -3,7 +3,7 @@ import { INTENTS } from "@/lib/auth/types"
 
 export const signupSchema = z.object({
   name: z.string().trim().min(1, "Add your name.").max(80, "Keep your name under 80 characters."),
-  email: z.string().trim().email("Use a valid email.").max(200),
+  email: z.string().trim().email("Use a valid email.").max(200).refine((e) => !/@signin\.stanos$/i.test(e), "Use your own email."),
   password: z.string().min(8, "Use at least 8 characters.").max(200),
   phone: z.string().trim().min(1, "Add the phone number StanOS should text.").max(32),
 })
@@ -21,7 +21,7 @@ const socialsSchema = z.object({
 })
 
 export const profileSchema = z.object({
-  email: z.string().trim().email("Use a valid email.").max(200).optional(),
+  email: z.string().trim().email("Use a valid email.").max(200).refine((e) => !/@signin\.stanos$/i.test(e), "Use your own email.").optional(),
   name: z.string().trim().min(1, "Add your name.").max(80).optional(),
   phone: z.string().trim().max(32).optional(),
   city: z.string().trim().max(80).optional(),
