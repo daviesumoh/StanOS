@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path to public, extensions;
 
-select plan(7);
+select plan(8);
 
 insert into people (id, name) values
   ('eeeeeeee-0000-4000-8000-000000000201', 'Maya'),
@@ -32,6 +32,9 @@ select throws_ok(
 select throws_ok(
   $$update connections set label = ' ' where user_id = 'ffffffff-0000-4000-8000-000000000201'$$,
   '23514', null, 'a blank label is stored as null, not as blank text');
+select throws_ok(
+  $$update connections set label = ' ' || repeat('x', 30) || ' ' where user_id = 'ffffffff-0000-4000-8000-000000000201'$$,
+  '23514', null, 'a label is stored trimmed, so spaces cannot carry it past 30 characters');
 select ok(
   pg_get_function_result('paths_to(uuid, uuid)'::regprocedure) !~ '\m(topics|label)\M',
   'paths_to never returns a tie''s topics or label');

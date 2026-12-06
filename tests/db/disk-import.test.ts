@@ -115,7 +115,6 @@ describe("saveDiskMigration", () => {
   })
 
   test("a user the database refuses stops the whole migration, so nothing is half-copied", async () => {
-    const before = (await sql<{ n: number }[]>`select count(*)::int as n from people`)[0].n
     await assert.rejects(
       sql.begin(async (tx) => {
         await saveDiskMigration(tx, planDiskMigration({
@@ -126,6 +125,51 @@ describe("saveDiskMigration", () => {
       }),
       /already a StanOS user with another phone/,
     )
-    assert.equal((await sql<{ n: number }[]>`select count(*)::int as n from people`)[0].n, before)
+    // Counts only this migration's rows: other test files commit people while this one runs.
+    const [left] = await sql<{ users: number; people: number; handles: number }[]>`
+      select (select count(*)::int from users where phone = '+14165550410') as users,
+             (select count(*)::int from people where id in (${AVA}, ${NEW_FRIEND}, ${GUEST})) as people,
+             (select count(*)::int from handles where handle in ('ava_disk_demo', 'rae_disk_demo', 'guest_disk_demo')) as handles`
+    assert.deepEqual(left, { users: 0, people: 0, handles: 0 })
+  })
+
+  test("a list's owner is found by a handle written with capitals or an @, as the database stores it lowercased", async () => {
+    await inRollback(async (tx) => {
+      const summary = await saveDiskMigration(tx, planDiskMigration({
+        ...disk,
+        handles: disk.handles.map((h) => (h.person_id === PRIYA_ON_DISK ? { ...h, handle: "@Priya_Shah_Demo" } : h)),
+      }))
+      assert.deepEqual([summary.lists_saved, summary.lists_without_owner], [1, 0])
+      const [scrape] = await tx<{ n: number }[]>`
+        select count(*)::int as n from following_scrapes where person_id = ${seedPerson(PRIYA)} and platform = 'instagram' and not complete`
+      assert.equal(scrape.n, 1)
+    })
+  })
+
+  test("a tie's topics and label reach the database", async () => {
+    await inRollback(async (tx) => {
+      await saveDiskMigration(tx, planDiskMigration({
+        ...disk,
+        connections: disk.connections.map((c) => (c.person_id === NEW_FRIEND ? { ...c, sources: ["imessage"], topics: ["hockey"], label: "teammate" } : c)),
+      }))
+      const [tie] = await tx<{ topics: string[]; label: string }[]>`
+        select topics, label from connections where user_id = ${AVA_USER} and person_id = ${NEW_FRIEND}`
+      assert.deepEqual(tie, { topics: ["hockey"], label: "teammate" })
+    })
+  })
+
+  test("a store user with the same phone as a network user under another id becomes one user holding both's ties", async () => {
+    const STORE_AVA = id(20)
+    await inRollback(async (tx) => {
+      await saveDiskMigration(tx, planDiskMigration({
+        ...disk,
+        users: [...disk.users, { id: STORE_AVA, person_id: AVA, phone: "+14165550410", name: "Ava" }],
+        connections: [...disk.connections.filter((c) => c.person_id !== NEW_FRIEND), { ...disk.connections[1], user_id: STORE_AVA }],
+      }))
+      const users = await tx<{ id: string }[]>`select id from users where phone = '+14165550410'`
+      assert.deepEqual(users.map((u) => u.id), [AVA_USER])
+      const ties = await tx<{ person_id: string }[]>`select person_id from connections where user_id = ${AVA_USER}`
+      assert.deepEqual(ties.map((t) => t.person_id).sort(), [seedPerson(PRIYA), NEW_FRIEND].sort())
+    })
   })
 })

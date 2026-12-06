@@ -148,6 +148,37 @@ describe("planDiskMigration", () => {
     assert.equal(withStoreUsers(network(), {}).users.length, 2)
   })
 
+  test("two rows for one tie plan the person once, so the import still validates", () => {
+    const plan = planDiskMigration(network({ connections: [tie(AVA_USER, JESS), tie(AVA_USER, JESS, { sources: ["imessage"] })] }))
+    const ava = plan.imports[0]
+    assert.deepEqual((ava.people as Array<{ id: string }>).map((p) => p.id), [AVA, JESS])
+    assert.deepEqual((ava.handles as Array<{ handle: string }>).map((h) => h.handle), ["ava.demo", "jess.demo"])
+    assert.doesNotThrow(() => parseImport(ava))
+  })
+
+  test("dirty fields are dropped and counted instead of stopping the run", () => {
+    const plan = planDiskMigration(network({
+      handles: [
+        ...network().handles,
+        { platform: "x", handle: " @ ", person_id: JESS, url: null },
+        { platform: "instagram", handle: "Jess.Demo", person_id: KAI, url: null },
+      ],
+      connections: [
+        tie(AVA_USER, JESS, { phone: "(416) 555-0199", topics: [" hockey ", "", "x".repeat(41), "hockey"], label: "x".repeat(31) }),
+        tie(AVA_USER, KAI, { phone: "", label: " teammate " }),
+      ],
+    }))
+    const ava = plan.imports[0]
+    assert.doesNotThrow(() => parseImport(ava))
+    const ties = ava.connections as Array<{ person_id: string; phone: string | null; topics: string[]; label: string | null }>
+    assert.deepEqual(ties.map((c) => [c.phone, c.topics, c.label]), [[null, ["hockey"], null], [null, [], "teammate"]])
+    assert.deepEqual((ava.handles as Array<{ handle: string; person_id: string }>).map((h) => [h.handle, h.person_id]),
+      [["ava.demo", AVA], ["jess.demo", JESS], ["kai_demo", KAI]], "Kai's copy of Jess's handle is not a second owner")
+    assert.deepEqual(
+      [plan.skipped.bad_phones, plan.skipped.bad_handles, plan.skipped.handles_of_another_person, plan.skipped.bad_topics, plan.skipped.bad_labels],
+      [2, 1, 1, 2, 1])
+  })
+
   test("an empty network plans nothing", () => {
     const plan = planDiskMigration({ people: [], handles: [], follows: [], users: [], connections: [] })
     assert.deepEqual([plan.imports.length, plan.followingLists.length], [0, 0])
