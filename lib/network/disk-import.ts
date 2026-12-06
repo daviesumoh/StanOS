@@ -4,6 +4,9 @@
 //
 // What can't be copied faithfully is counted, never guessed:
 // - email and phone "handles" came from one user's contacts and would become shared facts;
+// - a field the database would refuse (a contact phone not in E.164, a blank handle, a handle two
+//   people hold once lowercased, an overlong topic or label) is dropped, so one bad row can't
+//   stop the run;
 // - a user whose number is an Apple ID email or a web/X sign-in has no phone the users table
 //   accepts;
 // - a follow with no platform, or whose followed person has no handle there, can't be named;
@@ -11,8 +14,10 @@
 
 import type postgres from "postgres"
 import type { Platform } from "@/lib/ingest/types.ts"
+import { handle as cleanHandle } from "@/lib/ingest/util.ts"
 import {
-  CONNECTION_SOURCES, FOLLOW_PLATFORMS, HANDLE_PLATFORMS, PHONE, parseImport, saveFollowingList, saveImport,
+  CONNECTION_SOURCES, FOLLOW_PLATFORMS, HANDLE_PLATFORMS, MAX_LABEL_LENGTH, MAX_TOPIC_LENGTH, MAX_TOPICS, PHONE, parseImport,
+  saveFollowingList, saveImport,
   type FollowingList, type ImportSummary,
 } from "@/lib/network/save-import"
 
@@ -55,6 +60,11 @@ export type DiskMigration = {
     follows_without_platform: number
     follows_without_handle: number
     people_unreached: number
+    bad_phones: number
+    bad_handles: number
+    handles_of_another_person: number
+    bad_topics: number
+    bad_labels: number
   }
 }
 
@@ -65,9 +75,21 @@ export function planDiskMigration(net: DiskNetwork): DiskMigration {
   const skipped: DiskMigration["skipped"] = {
     users_without_phone: 0, private_handles: 0, unknown_platform_handles: 0, connections_without_person: 0, unknown_sources: 0, connections_without_source: 0,
     follows_without_platform: 0, follows_without_handle: 0, people_unreached: 0,
+    bad_phones: 0, bad_handles: 0, handles_of_another_person: 0, bad_topics: 0, bad_labels: 0,
   }
   const personById = new Map(net.people.map((p) => [p.id, p]))
-  const handlesOf = Map.groupBy(net.handles.filter((h) => sharedPlatform(h.platform)), (h) => h.person_id)
+  // Handles as the database stores them, each owned by the first person that has it.
+  const owner = new Map<string, string>()
+  const shared = net.handles.filter((h) => sharedPlatform(h.platform)).flatMap((h) => {
+    const handle = cleanHandle(h.handle)
+    if (!handle) { skipped.bad_handles++; return [] }
+    const key = `${h.platform}:${handle}`
+    if ((owner.get(key) ?? h.person_id) !== h.person_id) { skipped.handles_of_another_person++; return [] }
+    if (owner.has(key)) return []
+    owner.set(key, h.person_id)
+    return [{ ...h, handle }]
+  })
+  const handlesOf = Map.groupBy(shared, (h) => h.person_id)
   skipped.private_handles = net.handles.filter((h) => h.platform === "email" || h.platform === "phone").length
   skipped.unknown_platform_handles = net.handles.filter((h) => !sharedPlatform(h.platform)).length - skipped.private_handles
   const tiesOf = Map.groupBy(net.connections, (c) => c.user_id)
@@ -82,9 +104,9 @@ export function planDiskMigration(net: DiskNetwork): DiskMigration {
       if (!sources.length) { skipped.connections_without_source++; return [] }
       if (c.person_id === u.person_id) return []
       if (!personById.has(c.person_id)) { skipped.connections_without_person++; return [] }
-      return [{ ...c, sources }]
+      return [{ ...c, sources, ...cleanTie(c, skipped) }]
     })
-    const ids = [u.person_id, ...ties.map((c) => c.person_id)]
+    const ids = [...new Set([u.person_id, ...ties.map((c) => c.person_id)])]
     for (const pid of ids) reached.add(pid)
     imports.push({
       users: [{ id: u.id, person_id: u.person_id, phone: u.phone, name: u.name }],
@@ -97,7 +119,7 @@ export function planDiskMigration(net: DiskNetwork): DiskMigration {
         user_id: u.id, person_id: c.person_id, i_follow: c.i_follow, follows_me: c.follows_me,
         dm_count: c.dm_count, last_dm_at: c.last_dm_at, comment_count: c.comment_count, like_count: c.like_count,
         met_count: c.met_count ?? 0, last_met_at: c.last_met_at ?? null, email_count: c.email_count ?? 0, last_email_at: c.last_email_at ?? null,
-        phone: c.phone, sources: c.sources, topics: c.topics ?? [], label: c.label ?? null,
+        phone: c.phone, sources: c.sources, topics: c.topics, label: c.label,
       })),
     })
   }
@@ -116,6 +138,19 @@ export function planDiskMigration(net: DiskNetwork): DiskMigration {
   skipped.people_unreached = net.people.filter((p) => !reached.has(p.id)).length
 
   return { imports, followingLists: [...lists.values()], skipped }
+}
+
+/** The tie's phone, topics and label as parseImport accepts them; what it would refuse is counted and dropped. */
+function cleanTie(c: Tie, skipped: DiskMigration["skipped"]) {
+  const phone = c.phone && PHONE.test(c.phone) ? c.phone : null
+  if (c.phone != null && !phone) skipped.bad_phones++
+  const tags = (c.topics ?? []).map((t) => (typeof t === "string" ? t.trim() : ""))
+  const fit = tags.filter((t) => t.length >= 1 && t.length <= MAX_TOPIC_LENGTH)
+  const topics = [...new Set(fit)].slice(0, MAX_TOPICS)
+  skipped.bad_topics += tags.length - fit.length + Math.max(0, new Set(fit).size - MAX_TOPICS)
+  const trimmed = typeof c.label === "string" ? c.label.trim() : ""
+  if (trimmed.length > MAX_LABEL_LENGTH) skipped.bad_labels++
+  return { phone, topics, label: trimmed && trimmed.length <= MAX_LABEL_LENGTH ? trimmed : null }
 }
 
 export type DiskMigrationSummary = {
@@ -138,12 +173,11 @@ export async function saveDiskMigration(tx: postgres.TransactionSql, plan: DiskM
   for (const file of plan.imports) imports.push(await saveImport(tx, parseImport(file)))
   const summary: DiskMigrationSummary = { users: imports.length, imports, lists_saved: 0, lists_without_owner: 0, follows: 0, people_created_by_lists: 0 }
   for (const { owner_handle, ...list } of plan.followingLists) {
-    const [owner] = await tx<{ id: string }[]>`
-      select id from people where id = ${list.owner_id}
-      union all
-      select person_id from handles where platform = ${list.platform} and handle = ${owner_handle}
-      limit 1`
-    if (!owner) { summary.lists_without_owner++; continue }
+    const [owner] = await tx<{ id: string | null }[]>`
+      select coalesce(
+        (select id from people where id = ${list.owner_id}),
+        (select person_id from handles where platform = ${list.platform} and handle = ${owner_handle})) as id`
+    if (!owner.id) { summary.lists_without_owner++; continue }
     const saved = await saveFollowingList(tx, { ...list, owner_id: owner.id })
     summary.lists_saved++
     summary.follows += saved.follows

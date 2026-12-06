@@ -66,7 +66,10 @@ const FOLLOW_PLATFORM: Array<[source: string, platform: string]> = [
 
 export const PHONE = /^\+[1-9][0-9]{6,14}$/
 /** connections.topics holds at most this many; the live app keeps the first six too. */
-const MAX_TOPICS = 6
+export const MAX_TOPICS = 6
+/** The longest topic and label the live app writes (app/api/admin/ties). */
+export const MAX_TOPIC_LENGTH = 40
+export const MAX_LABEL_LENGTH = 30
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /** Checks an import file's shape; the error names the first bad field. */
@@ -88,13 +91,13 @@ export function parseImport(value: unknown): NetworkImport {
   const topics = (v: unknown, field: string) => {
     if (v == null) return []
     const tags = list(v, field).map((t, i) =>
-      typeof t === "string" && t.trim().length >= 1 && t.trim().length <= 40 ? t.trim() : fail(`${field}[${i}]`, "must be text of 1 to 40 characters"))
+      typeof t === "string" && t.trim().length >= 1 && t.trim().length <= MAX_TOPIC_LENGTH ? t.trim() : fail(`${field}[${i}]`, `must be text of 1 to ${MAX_TOPIC_LENGTH} characters`))
     const unique = [...new Set(tags)]
     return unique.length <= MAX_TOPICS ? unique : fail(field, `must hold at most ${MAX_TOPICS} topics`)
   }
   const label = (v: unknown, field: string) => {
     const l = text(v, field)?.trim()
-    return !l ? null : l.length <= 30 ? l : fail(field, "must be at most 30 characters")
+    return !l ? null : l.length <= MAX_LABEL_LENGTH ? l : fail(field, `must be at most ${MAX_LABEL_LENGTH} characters`)
   }
 
   const root = obj(value, "file")
