@@ -403,23 +403,10 @@ button.pressable:active {
 .graph-zoom-btn svg { width: 14px; height: 14px; }
 .graph-card { transition: opacity 180ms var(--ease-out), transform 220ms var(--ease-out); }
 .graph-stage-foot { display: flex; justify-content: center; padding: 28px 24px 40px; animation: rise-in 320ms var(--ease-out) 90ms backwards; }
-.graph-cue {
-  background: transparent;
-  border: 0;
-  box-shadow: none;
-  padding: 0;
-  color: #1b1730;
-  font-size: 18px;
-  font-weight: 500;
-  line-height: 1.4;
-  letter-spacing: -0.02em;
-  text-decoration: underline;
-  text-underline-offset: 5px;
-  text-decoration-thickness: 1px;
-  transition: color 180ms var(--ease-out);
+.btn.graph-cue { max-width: 100%; height: auto; min-height: 36px; gap: 8px; padding: 8px 14px; white-space: normal; text-align: center; cursor: pointer; }
+@media (max-width: 767px) {
+  .btn.graph-cue { min-height: 44px; }
 }
-.graph-cue { cursor: pointer; }
-.graph-cue:hover { color: #5b4bff; }
 .network-home { position: relative; display: flex; min-width: 0; min-height: 0; flex: 1; }
 .network-home .graph-stage { width: auto; min-width: 0; flex: 1; }
 .network-ask { position: absolute; z-index: 25; inset: 0; pointer-events: none; }

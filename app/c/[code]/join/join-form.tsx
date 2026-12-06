@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react"
 
-type View = { name: string | null; offer: string; answered: "yes" | "no" | null; status: "asking" | "connected" | "declined" | null; contact: { name: string; phone: string } | null }
+type View = { name: string | null; offer: string; answered: "yes" | "no" | null; status: "asking" | "connected" | "closed" | null; contact: { name: string; phone: string } | null }
 
 export function JoinForm({ code, ownerName, groupWith }: { code: string; ownerName: string | null; groupWith: string | null }) {
   const [group, setGroup] = useState<{ link: string | null; with: string } | null>(null)
@@ -75,7 +75,7 @@ export function JoinForm({ code, ownerName, groupWith }: { code: string; ownerNa
       ) : null}
       {v.answered === "no" ? <p style={muted}>No problem. You're on StanOS now, so friends can intro you later.</p> : null}
       {v.status === "asking" ? <p style={bubble}>Asking now. This page updates when they answer.</p> : null}
-      {v.status === "declined" ? <p style={bubble}>They can't chat right now. You're on StanOS, so we'll find another way in.</p> : null}
+      {v.status === "closed" ? <p style={bubble}>This one won't happen right now. You're on StanOS, so we'll find another way in.</p> : null}
       {v.status === "connected" && v.contact ? (
         <>
           <p style={bubble}>{v.contact.name} said yes! Here's their number. Say hi 👋</p>

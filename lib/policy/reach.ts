@@ -13,13 +13,38 @@
 
 import { cacheGet, cacheSet } from "@/lib/cache"
 import { getStore, type LiveStore } from "@/lib/db/memory"
-import { connectionsOfUser, network, networkVersion } from "@/lib/tools/network-data"
+import { connectionsOfUser, network, networkVersion, tieOwnersMissing, userOfPerson } from "@/lib/tools/network-data"
 
 export type Degree = 0 | 1 | 2 | 3 | null
 const TTL_MS = 30_000
 const memo = new Map<string, { at: number; v: string; map: Map<string, 1 | 2 | 3>; self: string | null }>()
+const pending = new Map<string, { store: LiveStore; p: Promise<{ self: string | null; map: Map<string, 1 | 2 | 3> }> }>()
 
-const userOf = async (store: LiveStore, personId: string) => network.users.find((u) => u.person_id === personId) ?? await store.findUserByPersonId(personId)
+type UserRef = { id: string; person_id: string }
+const USER_TTL_MS = 60_000
+const usersFromStore = new WeakMap<object, Map<string, { at: number; u: Promise<UserRef | null> }>>()
+/**
+ * The StanOS user who is this person. Memory first (network.users, kept current by addUser);
+ * the store only for someone who joined some other way since the network loaded. Store answers,
+ * misses included, are kept for a minute: a find_paths asks about every tie, and on Postgres each
+ * lookup is a round trip. `forTies`: the caller only reads the user's ties (connectionsOfUser).
+ */
+export async function userByPerson(store: LiveStore, personId: string, opts: { forTies?: boolean } = {}): Promise<UserRef | null> {
+  const mem = userOfPerson(personId)
+  if (mem) return mem
+  // Callers that only follow the user's ties: a user the store alone knows has none in memory,
+  // unless someone has ties without being in network.users, so skip the round trip.
+  if (opts.forTies && !tieOwnersMissing()) return null
+  let byPerson = usersFromStore.get(store)
+  if (!byPerson) usersFromStore.set(store, (byPerson = new Map()))
+  const hit = byPerson.get(personId)
+  if (hit && Date.now() - hit.at < USER_TTL_MS) return hit.u
+  const u = Promise.resolve(store.findUserByPersonId(personId)).then((row) => (row ? (row as UserRef) : null))
+  byPerson.set(personId, { at: Date.now(), u })
+  u.catch(() => byPerson!.delete(personId)) // an error isn't a miss
+  return u
+}
+const userOf = (store: LiveStore, personId: string) => userByPerson(store, personId, { forTies: true })
 const personOfUser = async (store: LiveStore, userId: string) => network.users.find((u) => u.id === userId)?.person_id ?? (await store.findUserById(userId))?.person_id ?? null
 
 /** Everyone within three degrees of a user, with their degree. Cached for 30 s per user. */
@@ -28,6 +53,16 @@ export async function reach(userId: string, store: LiveStore = getStore()): Prom
   const v = networkVersion()
   const hit = memo.get(userId)
   if (hit && hit.v === v && Date.now() - hit.at < TTL_MS) return hit
+  // Callers that ask at once share one computation.
+  const key = `${userId}|${v}`
+  const running = pending.get(key)
+  if (running && running.store === store) return running.p
+  const p = computeReach(userId, store, v).finally(() => { if (pending.get(key)?.p === p) pending.delete(key) })
+  pending.set(key, { store, p })
+  return p
+}
+
+async function computeReach(userId: string, store: LiveStore, v: string): Promise<{ self: string | null; map: Map<string, 1 | 2 | 3> }> {
   const self = await personOfUser(store, userId)
   const map = new Map<string, 1 | 2 | 3>()
   const set = (pid: string | null | undefined, d: 1 | 2 | 3) => { if (pid && pid !== self && !map.has(pid)) map.set(pid, d) }
@@ -36,7 +71,7 @@ export async function reach(userId: string, store: LiveStore = getStore()): Prom
   for (const i of await store.listIntros()) {
     if (i.status !== "connected") continue
     if (i.user_id === userId) set(i.target_id, 1)
-    if (i.target_id === self) set((await userOf(store, i.user_id))?.person_id, 1)
+    if (i.target_id === self) set(await personOfUser(store, i.user_id), 1) // i.user_id is a user id, not a person id
   }
   // 2: anyone a friend follows or is followed by (the follow graph that paths run on), and the
   // ties of friends on StanOS. 3: the ties of those people who are on StanOS (two hops).
@@ -59,7 +94,10 @@ export async function reach(userId: string, store: LiveStore = getStore()): Prom
 
 const PUBLIC = new Set(["instagram", "x", "twitter", "tiktok", "linkedin", "youtube", "threads"])
 /** Has a public social account, so finding them reveals nothing private. */
-export const isPublicPerson = (personId: string) => network.handles.some((h) => h.person_id === personId && PUBLIC.has(h.platform) && !h.handle.startsWith("id:"))
+const isPublicHandle = (h: { platform: string; handle: string }) => PUBLIC.has(h.platform) && !h.handle.startsWith("id:")
+export const isPublicPerson = (personId: string) => network.handles.some((h) => h.person_id === personId && isPublicHandle(h))
+/** Everyone isPublicPerson is true for, in one pass over the handles (for filtering a whole network). */
+export const publicPeople = (): Set<string> => new Set(network.handles.filter(isPublicHandle).map((h) => h.person_id))
 /** Whether this user's searches may return this person. */
 export async function searchable(userId: string, personId: string, store: LiveStore = getStore()): Promise<boolean> {
   const d = await degreeOf(userId, personId, store)
@@ -95,7 +133,7 @@ export async function asksToday(userId: string, now: Date, store: LiveStore = ge
 }
 
 /** For tests: forget cached reach. */
-export const resetReach = () => memo.clear()
+export const resetReach = () => { memo.clear(); pending.clear() }
 
 /** A per-person daily counter (group asks, card asks, spot intros). True if still under cap. */
 export function underDailyCap(kind: string, key: string, cap: number, now = new Date()): boolean {

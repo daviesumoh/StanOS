@@ -1,7 +1,8 @@
 // Text embeddings for people search, merge candidates and name matching.
 //
 // localEmbedder runs a small sentence model on this machine with transformers.js: free, no key,
-// ~23 MB of weights downloaded once to ~/.cache/stanos-models. It is imported lazily, so the
+// ~23 MB of weights downloaded once to modelCacheDir() (STANOS_MODEL_CACHE, else
+// $STANOS_DATA_DIR/models, else ~/.cache/stanos-models). It is imported lazily, so the
 // Next app never loads onnxruntime unless something calls embed(). hashEmbedder is a
 // deterministic bag-of-words fallback for tests and offline runs: it only knows exact words.
 
@@ -20,7 +21,14 @@ export const DEFAULT_MODEL = "Xenova/all-MiniLM-L6-v2"
 
 type Extractor = (texts: string[], opts: { pooling: "mean"; normalize: boolean }) => Promise<{ data: Float32Array; dims: number[] }>
 
-export function localEmbedder(model = DEFAULT_MODEL, cacheDir = join(homedir(), ".cache", "stanos-models")): Embedder {
+/** Where model weights are kept: on a mounted volume (Railway's /data) they survive deploys. */
+export function modelCacheDir(env: Record<string, string | undefined> = process.env): string {
+  if (env.STANOS_MODEL_CACHE) return env.STANOS_MODEL_CACHE
+  if (env.STANOS_DATA_DIR) return join(env.STANOS_DATA_DIR, "models")
+  return join(homedir(), ".cache", "stanos-models")
+}
+
+export function localEmbedder(model = DEFAULT_MODEL, cacheDir = modelCacheDir()): Embedder {
   let extractor: Promise<Extractor> | null = null
   const load = () => {
     extractor ??= (async () => {
@@ -33,6 +41,8 @@ export function localEmbedder(model = DEFAULT_MODEL, cacheDir = join(homedir(), 
       t.env.cacheDir = cacheDir
       return t.pipeline("feature-extraction", model, { dtype: "q8" })
     })()
+    // A failed load (no network, bad cache) is retried on the next call, not kept forever.
+    extractor.catch(() => { extractor = null })
     return extractor
   }
   return {
@@ -96,19 +106,35 @@ export function cosine(a: Float32Array, b: Float32Array): number {
   return s
 }
 
-/** Memoizes vectors by text, so a person's vector is computed once per process. */
+/**
+ * Memoizes vectors by text, so a person's vector is computed once per process. In-flight texts
+ * are shared: concurrent callers (a search, the boot warm-up, a search that timed out) wait on
+ * one computation. A failed embed is forgotten so it can be retried.
+ */
 export function cached(inner: Embedder): Embedder {
-  const memo = new Map<string, Float32Array>()
+  const memo = new Map<string, Promise<Float32Array>>()
   return {
     model: inner.model,
     dim: inner.dim,
     async embed(texts) {
       const missing = [...new Set(texts.filter((t) => !memo.has(t)))]
-      const got = await inner.embed(missing)
-      missing.forEach((t, i) => memo.set(t, got[i]))
-      return texts.map((t) => memo.get(t)!)
+      if (missing.length) {
+        const run = inner.embed(missing)
+        missing.forEach((t, i) => {
+          const v = run.then((got) => got[i])
+          memo.set(t, v)
+          v.catch(() => { if (memo.get(t) === v) memo.delete(t) })
+        })
+      }
+      return Promise.all(texts.map((t) => memo.get(t)!))
     },
   }
+}
+
+const shared = globalThis as unknown as { __stanosEmbedder?: Embedder }
+/** The process-wide cached local model: tools and the boot warm-up share its vectors. */
+export function sharedEmbedder(): Embedder {
+  return (shared.__stanosEmbedder ??= cached(localEmbedder()))
 }
 
 /** sha256 of the embedded text: a stored vector is stale when its person's text_hash changes. */

@@ -13,13 +13,15 @@ const TIES = [
   { id: "p-tm-ana", name: "Ana Ruiz", topics: ["NBA trade deadline", "fantasy hockey"], label: null },
   { id: "p-tm-kim", name: "Kim Lee", topics: ["apartment hunting", "rent"], label: "roommate" },
   { id: "p-tm-raj", name: "Raj Patel", topics: ["makeup looks", "brand shoot"], label: null },
+  // No topics: found only through the bio.
+  { id: "p-tm-gv", name: "Gia Venn", topics: [] as string[], label: "work", bio: "Partner at Golden Ventures, early-stage investor" },
 ]
 
 async function setup() {
   const { network, addPerson, addConnection } = await import("@/lib/tools/network-data")
   const luke = network.users.find((u) => u.phone === LUKE)!
   for (const t of TIES) {
-    addPerson({ id: t.id, name: t.name, bio: null, city: null, followers: null, org: null, role: null, refreshed_at: null } as never, [])
+    addPerson({ id: t.id, name: t.name, bio: "bio" in t ? t.bio : null, city: null, followers: null, org: null, role: null, refreshed_at: null } as never, [])
     addConnection({ user_id: luke.id, person_id: t.id, source: "imessage", dm_count: 50, last_dm_at: "2026-12-01T10:00:00Z", topics: t.topics, label: t.label })
   }
   return { luke, rohan: network.users.find((u) => u.phone === ROHAN)! }
@@ -45,6 +47,9 @@ describe("my_network by meaning", async () => {
     assert.deepEqual(await keyword("housing"), [])
     assert.equal((await names("housing"))[0], "Kim Lee", "rent ≈ housing")
     assert.equal((await names("beauty"))[0], "Raj Patel", "makeup looks ≈ beauty")
+    // A bio counts, at its own cutoff.
+    assert.deepEqual(await keyword("venture capital investor"), [])
+    assert.ok((await names("venture capital investor")).includes("Gia Venn"), "early-stage investor ≈ venture capital investor")
     // Labels don't match by meaning: "roommate"/"close friend" would sit near everything.
     assert.deepEqual(await names("music"), [])
     // An exact hit still comes first.

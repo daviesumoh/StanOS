@@ -316,6 +316,7 @@ type Index = {
   users: Map<string, NetUser> // by id
   usersByPhone: Map<string, NetUser> // phone or iMessage email, lowercase
   userPersons: Set<string> // person ids of StanOS users
+  usersByPerson: Map<string, NetUser> // by person id, first match wins
   follows: Set<string> // "follower>followed"
 }
 const lens = () => [network.handles.length, network.people.length, network.connections.length, network.users.length, network.follows.length]
@@ -323,13 +324,13 @@ const hkey = (platform: string, handle: string) => `${platform}:${handle.toLower
 function index(): Index {
   const now = lens()
   if (state.idx && state.idx.lens.every((v, i) => v === now[i])) return state.idx
-  const i: Index = { lens: now, handles: new Map(), people: new Map(), conns: new Map(), byUser: new Map(), byPerson: new Map(), byUserPhone: new Map(), users: new Map(), usersByPhone: new Map(), userPersons: new Set(), follows: new Set() }
+  const i: Index = { lens: now, handles: new Map(), people: new Map(), conns: new Map(), byUser: new Map(), byPerson: new Map(), byUserPhone: new Map(), users: new Map(), usersByPhone: new Map(), userPersons: new Set(), usersByPerson: new Map(), follows: new Set() }
   const push = <K, V>(m: Map<K, V[]>, k: K, v: V) => { const a = m.get(k); if (a) a.push(v); else m.set(k, [v]) }
   for (const h of network.handles) push(i.handles, hkey(h.platform, h.handle), h)
   for (const p of network.people) if (!i.people.has(p.id)) i.people.set(p.id, p)
   for (const c of network.connections) { i.conns.set(`${c.user_id}|${c.person_id}`, c); push(i.byUser, c.user_id, c); push(i.byPerson, c.person_id, c); if (c.phone && !i.byUserPhone.has(`${c.user_id}|${c.phone}`)) i.byUserPhone.set(`${c.user_id}|${c.phone}`, c) }
   // First match wins, as users.find did.
-  for (const u of network.users) { i.users.set(u.id, u); i.userPersons.add(u.person_id); const k = String(u.phone ?? "").toLowerCase(); if (k && !i.usersByPhone.has(k)) i.usersByPhone.set(k, u) }
+  for (const u of network.users) { i.users.set(u.id, u); i.userPersons.add(u.person_id); if (!i.usersByPerson.has(u.person_id)) i.usersByPerson.set(u.person_id, u); const k = String(u.phone ?? "").toLowerCase(); if (k && !i.usersByPhone.has(k)) i.usersByPhone.set(k, u) }
   for (const f of network.follows) i.follows.add(`${f.follower_id}>${f.followed_id}`)
   state.idx = i
   return i
@@ -359,6 +360,17 @@ export function ownsPrivateHandle(userId: string, h: { platform: string; handle:
   return fromContacts.size === 1 && fromContacts.has(userId)
 }
 export const isUserPerson = (personId: string): boolean => index().userPersons.has(personId)
+/** The StanOS user who is this person, from memory (network.users; addUser keeps it current). */
+export const userOfPerson = (personId: string): NetUser | null => index().usersByPerson.get(personId) ?? null
+/**
+ * Whether some user with ties in memory isn't in network.users (joined since the network loaded,
+ * without addUser). When false, a user found only in the store has no ties here to follow.
+ */
+export function tieOwnersMissing(): boolean {
+  const i = index()
+  for (const id of i.byUser.keys()) if (!i.users.has(id)) return true
+  return false
+}
 export const userByPhone = (phone: string): NetUser | null => index().usersByPhone.get(phone.toLowerCase()) ?? null
 /** This user's tie that carries this phone number (their own contacts only). */
 export const connectionByPhone = (userId: string, phone: string): NetConnection | null => index().byUserPhone.get(`${userId}|${phone}`) ?? null
