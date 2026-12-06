@@ -27,7 +27,7 @@ import { routeRelay, routeReview, routeShortReply } from "@/lib/gateway/route-re
 import { openAskFor } from "@/lib/intros/flow"
 import { pendingRelays, relayReminder } from "@/lib/gateway/route-reply"
 import type { InboundMessage } from "@/lib/linq/parse"
-import { createLinqGroup, sendLinqMessage, type SentMessage } from "@/lib/linq/send"
+import { createLinqGroup, sendContactCard, sendLinqMessage, type SentMessage } from "@/lib/linq/send"
 
 export type HandleResult =
   | { status: "duplicate" }
@@ -98,6 +98,8 @@ export async function handleInbound(input: {
       linqMessageId: sent.messageId,
       introId: reply.introId,
     })
+    // First text ever: StanOS's contact card follows the reply, so its texts show its name and logo.
+    if (!existing && !message.from.startsWith("x:") && send === sendLinqMessage) void sendContactCard(message.from).catch(() => undefined)
     try {
       await runDue(store, messenger, now)
     } catch {
@@ -253,6 +255,7 @@ async function decideReply(input: {
       email: input.user.email ?? null,
       hasPassword: Boolean(input.user.password_hash),
       socialsSkipped: input.user.socials_skipped,
+      emailSkipped: Boolean(cacheGet<boolean>("email-skipped", input.user.id)),
       handles: handles.flatMap((handle) =>
         handle.platform === "instagram" || handle.platform === "x" || handle.platform === "linkedin" || handle.platform === "tiktok"
           ? [{ platform: handle.platform, handle: handle.handle }]
@@ -262,12 +265,22 @@ async function decideReply(input: {
     signupText,
   )
   if (!signup.done && signup.askApp) cacheSet("ask-app", input.user.id, signup.askApp, 3_600_000)
-  if (!signup.done) {
+  if (!signup.done && signup.passThrough) {
+    // Someone answering an ask, or deciding on a relay, still gets that question first.
+    if (await openAskFor(input.store, input.user.person_id)) return { text: "Just reply YES or NO.", introId: null }
+    const pendingRelay = (await pendingRelays(input.store, input.user.person_id))[0]
+    if (pendingRelay) return { text: await relayReminder(input.store, pendingRelay), introId: null }
+    // Mid sign-up, but this is a real message: skip the optional steps and let the agent answer.
+    if (signup.emailSkipped) cacheSet("email-skipped", input.user.id, true, null)
+    if (signup.socialsSkipped) await input.store.updateUser(input.user.id, { socialsSkipped: true })
+    if (signup.socialsSkipped) void tellOwnerSignedUp(input.store, input.user, [], input.messenger).catch(() => undefined)
+  } else if (!signup.done) {
     // Someone answering an ask, or deciding on a relay, is never sent into sign-up.
     if (await openAskFor(input.store, input.user.person_id)) return { text: "Just reply YES or NO.", introId: null }
     const relay = (await pendingRelays(input.store, input.user.person_id))[0]
-    const advancing = Boolean(signup.name || signup.email || signup.password || signup.handles?.length || signup.socialsSkipped)
+    const advancing = Boolean(signup.name || signup.email || signup.password || signup.handles?.length || signup.socialsSkipped || signup.emailSkipped)
     if (relay && !advancing) return { text: await relayReminder(input.store, relay), introId: null }
+    if (signup.emailSkipped) cacheSet("email-skipped", input.user.id, true, null)
     if (signup.name || signup.email || signup.password || signup.socialsSkipped) {
       await input.store.updateUser(input.user.id, {
         name: signup.name,

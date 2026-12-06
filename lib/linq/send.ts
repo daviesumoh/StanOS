@@ -130,6 +130,25 @@ async function beat(text: string, budget: number): Promise<number> {
   return ms
 }
 
+/** StanOS's contact card, with a line of text, as one message (text part + media part). Linq only. */
+export async function sendContactCard(to: string): Promise<void> {
+  const key = process.env.LINQ_API_KEY
+  if (!key || to.startsWith("x:") || !await recipientAllowed([to])) return
+  const { CONTACT_CARD_TEXT, contactCardUrl } = await import("@/lib/linq/contact-card")
+  const base = process.env.LINQ_API_BASE ?? "https://api.linqapp.com/api/partner"
+  const prev = queues.get(to) ?? Promise.resolve()
+  const run = prev.catch(() => undefined).then(async () => {
+    const res = await fetch(`${base}/v3/messages`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ ...fromLine(), to: [to], message: { parts: [{ type: "text", value: CONTACT_CARD_TEXT }, { type: "media", url: contactCardUrl() }] } }),
+    })
+    if (!res.ok) console.error(`[linq] contact card to ${to} failed (${res.status}): ${(await res.text()).slice(0, 200)}`)
+  })
+  queues.set(to, run)
+  await run
+}
+
 async function postLinq(to: string, text: string): Promise<SentMessage> {
   const key = process.env.LINQ_API_KEY
   if (!key) {

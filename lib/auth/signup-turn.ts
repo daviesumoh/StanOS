@@ -14,6 +14,8 @@ export type SignupState = {
   hasPassword: boolean
   handles: SignupHandle[]
   socialsSkipped?: boolean
+  /** They chose not to give an email (SKIP): sign-up goes on to socials. */
+  emailSkipped?: boolean
 }
 
 export type SignupAdvance =
@@ -26,6 +28,12 @@ export type SignupAdvance =
       password?: string
       handles?: SignupHandle[]
       socialsSkipped?: boolean
+      emailSkipped?: boolean
+      /**
+       * A real message (a request, a YES/NO) arrived mid sign-up: skip the optional steps and let the
+       * agent answer it. Email and socials can always be sent later.
+       */
+      passThrough?: boolean
       /** A handle sent without its app: the reply asks which app; the next text answers. */
       askApp?: string
     }
@@ -38,17 +46,33 @@ export function continueSignup(state: SignupState, text: string): SignupAdvance 
   if (!state.name) {
     // The first hello also offers the web sign-up, once: some people find it easier, and it shows their network.
     if (!isName(message)) return { done: false, reply: GREETING.test(message) || !message ? WEB_OFFER_TEXT() : "What's your name?" }
-    return { done: false, reply: "What's your email?", name: cleanName(message) }
+    return { done: false, reply: `Nice to meet you, ${cleanName(message)}! What's your email? It's just for logging in on the web, where you can see your network. Or reply SKIP.`, name: cleanName(message) }
   }
-  if (!state.email) {
-    const email = message.toLowerCase()
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { done: false, reply: "What's your email?" }
-    // No password over text: it would sit in the chat forever. "web login" sets one when wanted.
-    return { done: false, reply: SOCIAL_ASK, email }
+  if (!state.email && !state.emailSkipped) {
+    // An email anywhere in the message ("my email is sam@gmail.com"), not only on its own.
+    const email = (message.match(/[^\s@<>"'(),:;]+@[^\s@<>"'(),:;]+\.[a-z]{2,}/i)?.[0] ?? "").toLowerCase()
+    if (email) {
+      // No password over text: it would sit in the chat forever. "web login" sets one when wanted.
+      return { done: false, reply: SOCIAL_ASK, email }
+    }
+    if (SKIP.test(message)) return { done: false, reply: `No problem. ${SOCIAL_ASK}`, emailSkipped: true }
+    // Handles sent instead of an email: keep them and move on (the email is optional).
+    const early = parseSocials(message)
+    if (early.length) return { done: false, reply: savedHandles(early), handles: early, emailSkipped: true }
+    if (isRealMessage(message)) return { done: false, reply: "", passThrough: true, emailSkipped: true, socialsSkipped: true }
+    if (GREETING.test(message)) return { done: false, reply: "What's your email? It's just for logging in on the web, where you can see your network. Or reply SKIP." }
+    // Not an email: answer a question, steer anything else (a photo, a joke), never just repeat.
+    if (/\?|^(why|what for|how come|do i have to|is it needed)/i.test(message)) {
+      return { done: false, reply: "Only so you can log in on the web and see your network map. I never email you or share it. It's optional: send your email, or reply SKIP." }
+    }
+    return { done: false, reply: "That's not an email, but no worries. Send your email if you'd like to log in on the web later, or reply SKIP and we'll keep going." }
   }
 
   if (SKIP.test(message)) {
     return { done: false, reply: "You're set. Text me who you want to meet.", socialsSkipped: true }
+  }
+  if (!parseSocials(message).length && !bareHandles(message).length && isRealMessage(message)) {
+    return { done: false, reply: "", passThrough: true, socialsSkipped: true }
   }
   const handles = parseSocials(message)
   const bare = bareHandles(message)
@@ -74,8 +98,20 @@ export function appAnswer(text: string): SignupHandle["platform"] | null {
   return m ? platformOf(m[1]) : null
 }
 
+/**
+ * A message that's clearly for the agent, not an answer to a sign-up question: a request of a few
+ * words that isn't about the sign-up itself. (YES/NO to an open ask is routed before sign-up.)
+ */
+function isRealMessage(value: string): boolean {
+  const t = value.trim()
+  if (/\b(email|why|what for|how come)\b/i.test(t)) return false
+  return t.split(/\s+/).length >= 4
+}
+
 function isName(value: string) {
   if (!value || GREETING.test(value) || value.includes("@")) return false
+  // "I need a makeup artist" is a request, not a name.
+  if (value.trim().split(/\s+/).length > 4 || /^(i|i'?m|i'?d|need|want|looking|find|can|could|who|how|what|help|please|intro)\b/i.test(value.trim())) return false
   return /^[\p{L}][\p{L} .'-]{0,78}$/u.test(value)
 }
 
