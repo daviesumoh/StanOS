@@ -71,6 +71,17 @@ describe("tools after a load from Postgres", () => {
     assert.equal(await domain("pl-u-bob"), "studio-example.com")
   })
 
+  test("the graph uses existing imported contacts after a database load, scoped to their owner", async () => {
+    await loadAsFromPostgres()
+    const { myNetwork } = await import("@/lib/tools/stubs")
+    const { networkPeople } = await import("@/lib/account/network-people")
+    const { graphFromNetwork, demoGraph } = await import("@/components/ui/living-graph-data")
+    const graphFor = (userId: string) => graphFromNetwork("You", networkPeople([], myNetwork({ userId }, { limit: 360 }, 360).people), [])
+    assert.deepEqual(graphFor("pl-u-alice").nodes.map((node) => node.name).sort(), ["Bob", "Tara Lindqvist", "You"])
+    assert.deepEqual(graphFor("pl-u-bob").nodes.map((node) => node.name).sort(), ["Tara Lindqvist", "You"])
+    assert.deepEqual(graphFor("existing-without-contacts"), demoGraph())
+  })
+
   test("the friend's intro email goes to an address from their own contacts, not another user's", async () => {
     const { fillNetwork, network } = await import("@/lib/tools/network-data")
     fillNetwork(network, {

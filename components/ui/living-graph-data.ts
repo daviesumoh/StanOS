@@ -110,25 +110,16 @@ function groupsOf(nodes: LivingNode[]): LivingGroup[] {
 
 /**
  * The signed-in person's own network: people StanOS already knows, tied the way their intros run,
- * or the sources they connected when no people have landed yet.
+ * with the Stan demo remaining visible until real people have landed.
  */
 export function graphFromNetwork(
   selfName: string,
   people: AccountPerson[],
   threads: AccountThread[],
-  sources: string[],
 ): LivingModel {
-  const named = people.filter((person) => person.name).slice(0, 360)
+  const named = people.filter((person) => person.name.trim()).slice(0, 360)
   if (!named.length) {
-    const nodes: LivingNode[] = [
-      { id: "you", name: selfName || "You", cluster: -1, weight: 1.8 },
-      ...sources.map((name, index) => ({ id: `source:${name}`, name, cluster: index % 6, weight: 1.15 })),
-    ]
-    const built = {
-      nodes,
-      links: sources.map((name) => ({ a: "you", b: `source:${name}` })),
-    }
-    return { ...built, groups: groupsOf(built.nodes) }
+    return demoGraph()
   }
 
   const known = new Set(named.map((person) => person.id))
