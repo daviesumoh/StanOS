@@ -70,7 +70,8 @@ export function OnboardingForm({ user }: { user: PublicUser }) {
   async function finish(skip: boolean) {
     const saved = await save(skip ? { onboarded: true } : { socials, onboarded: true })
     if (!saved) return
-    go(next)
+    // First time through: end on Connections, with a welcome, so calendars and email get asked.
+    go(editing ? next : `/connect?welcome=1`)
   }
 
   if (step === 0) {
