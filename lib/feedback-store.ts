@@ -22,3 +22,7 @@ export async function readFeedbackRows(sql: postgres.Sql | postgres.TransactionS
     order by at desc, id desc limit ${limit}`
   return rows.reverse().map((r) => ({ at: r.at.toISOString(), user_id: r.user_id, rating: r.rating, reaction: r.reaction, reply: r.reply, asked: r.asked, comment: r.comment }))
 }
+
+/** feedback.jsonl's entries as changes, each under its user's id in the database (`users`: old -> new). */
+export const feedbackCopy = (entries: FeedbackEntry[], users: Record<string, string>): FeedbackOp[] =>
+  entries.map((e) => ["feedback", { ...e, user_id: users[e.user_id] ?? e.user_id }])
