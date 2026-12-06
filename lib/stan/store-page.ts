@@ -38,7 +38,10 @@ export function parseStanStore(html: string, username: string): StanProduct[] {
     if (!title) continue
     const amount = p.match(/"price":\{"amount":([\d.]+)/)?.[1]
     const currency = p.match(/"price":\{[^}]*"currency":"(\w+)"/)?.[1] ?? "USD"
-    const external = linkOnly ? p.match(/"link":\{"url":"(https?:\/\/[^"\\]+)"/)?.[1] : null
+    // Only this product's own link (the window can run into the next product), and only http(s).
+    const own = p.slice(0, (p.indexOf('"slug":"', 1) + 1 || p.length + 1) - 1)
+    const raw = linkOnly ? own.match(/"link":\{"url":"((?:[^"\\]|\\.)*)"/)?.[1] : null
+    const external = raw && /^https?:\/\//i.test(raw) ? raw : null
     if (linkOnly && !external) continue // nothing to send someone to
     if (linkOnly ? seen.has(`link:${external}`) : false) continue
     seen.add(linkOnly ? `link:${external}` : slug)
