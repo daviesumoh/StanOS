@@ -7,11 +7,11 @@
 //   featured guests into people, and ranks paths to them. STANOS_EVENTS=stub keeps the stub.
 // - get_offerings: the products on the user's saved Stan store page (lib/stan/store-offerings.ts).
 
-import { searchable as canSearch } from "@/lib/policy/reach"
+import { publicPeople, reach } from "@/lib/policy/reach"
 import { guestsFromImages } from "@/lib/ingest/vision"
 import { createHash } from "node:crypto"
 import type { LiveStore, Store } from "@/lib/db/memory"
-import { cached, cosine, localEmbedder, type Embedder } from "@/lib/embed/embedder.ts"
+import { cosine, sharedEmbedder, type Embedder } from "@/lib/embed/embedder.ts"
 import { semanticSearch } from "@/lib/embed/search.ts"
 import { personId } from "@/lib/ingest/merge.ts"
 import { loadEvent, type LoadedEvent } from "@/lib/ingest/load-event.ts"
@@ -38,8 +38,10 @@ export interface LiveDeps {
   scrapeWaitMs?: number
 }
 
-let sharedEmbedder: Embedder | null = null
-const embedderFor = (deps: LiveDeps) => deps.embedder ?? (sharedEmbedder ??= cached(localEmbedder()))
+// The process-wide cached model, the one the boot warm-up (lib/embed/warm.ts) fills.
+const embedderFor = (deps: LiveDeps) => deps.embedder ?? sharedEmbedder()
+/** Rejects after `ms`, so a cold model or a huge first embed falls back to keyword search. */
+const timeout = (ms: number) => new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timed out")), ms).unref?.())
 
 export async function runTool<K extends ToolName>(
   store: LiveStore,
@@ -61,7 +63,9 @@ export async function runTool<K extends ToolName>(
   }
   if (name === "search_people" && (deps.embedder || process.env.STANOS_SEARCH === "hybrid")) {
     try {
-      return (await searchPeople(ctx, input as ToolInput["search_people"], embedderFor(deps))) as ToolOutput[K]
+      const found = await Promise.race([searchPeople(ctx, input as ToolInput["search_people"], embedderFor(deps)), timeout(SEARCH_TIMEOUT_MS)])
+      // Nothing close enough by meaning: the keyword search below may still have an exact match.
+      if (found.people.length) return found as ToolOutput[K]
     } catch (error) {
       // The model is an optional dependency; without it, keyword search still works.
       console.warn(`[search] semantic search unavailable, using keywords: ${String(error).slice(0, 200)}`)
@@ -69,8 +73,7 @@ export async function runTool<K extends ToolName>(
   }
   if (name === "my_network" && (input as MyNetworkInput).about?.trim() && (deps.embedder || process.env.STANOS_SEARCH === "hybrid")) {
     try {
-      const slow = new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timed out")), MEANING_TIMEOUT_MS).unref?.())
-      return (await Promise.race([myNetworkByMeaning(ctx, input as MyNetworkInput, embedderFor(deps)), slow])) as unknown as ToolOutput[K]
+      return (await Promise.race([myNetworkByMeaning(ctx, input as MyNetworkInput, embedderFor(deps)), timeout(MEANING_TIMEOUT_MS)])) as unknown as ToolOutput[K]
     } catch (error) {
       console.warn(`[search] semantic my_network unavailable, using keywords: ${String(error).slice(0, 200)}`)
     }
@@ -140,42 +143,65 @@ export async function myNetworkByMeaning(ctx: ToolContext, input: MyNetworkInput
   const all = myNetwork(ctx, { ...input, about: undefined }, Number.MAX_SAFE_INTEGER).people
   // Each topic on its own, best match wins: "seed round" alone is close to "startups"; joined with
   // "pitch deck feedback. founder friend" it blurs (0.23 → 0.39 with MiniLM on the test ties).
-  // Topics only: one-word labels and orgs ("family", "work", "Google") sit near everything
-  // ("music" vs "family" 0.39), so they stay in the exact pass.
-  const pieces = (p: Person) => (p.tie?.topics ?? []).filter((x) => x?.trim())
-  const pool = all.filter((p) => pieces(p).length)
-  const flat = pool.flatMap((p) => pieces(p).map((text) => ({ id: p.id, text })))
-  const [qv, ...vs] = await embedder.embed([about, ...flat.map((x) => x.text)])
+  // Bios and "role at org" count too, at a higher cutoff (longer text sits nearer everything).
+  // One-word labels and bare orgs ("family", "work", "Google") sit near everything ("music" vs
+  // "family" 0.39), so they stay in the exact pass.
+  const flat = all.flatMap((p) => tiePieces(p).map((x) => ({ id: p.id, ...x })))
+  const [qv, ...vs] = flat.length ? await embedder.embed([about, ...flat.map((x) => x.text)]) : []
   const best = new Map<string, number>()
-  flat.forEach((x, i) => best.set(x.id, Math.max(best.get(x.id) ?? -1, cosine(qv, vs[i]))))
-  const byId = new Map(pool.map((p) => [p.id, p]))
+  flat.forEach((x, i) => {
+    const score = cosine(qv, vs[i])
+    if (score >= x.min) best.set(x.id, Math.max(best.get(x.id) ?? -1, score))
+  })
+  const byId = new Map(all.map((p) => [p.id, p]))
   const seen = new Set(exact.map((p) => p.id))
-  const meaning = [...best].filter(([id, score]) => score >= MEANING_MIN && !seen.has(id)).sort((a, b) => b[1] - a[1]).slice(0, MEANING_MAX).map(([id]) => byId.get(id)!)
+  const meaning = [...best].filter(([id]) => !seen.has(id)).sort((a, b) => b[1] - a[1]).slice(0, MEANING_MAX).map(([id]) => byId.get(id)!)
   const people = [...exact, ...meaning].slice(0, limit)
   return { people, total: exactTotal + meaning.length }
 }
 /** Cosine a tie's best topic needs to count as about the query (MiniLM: right answers 0.37–0.71 on the test ties). */
 export const MEANING_MIN = 0.35
+/** The same for a tie's bio or "role at org": higher, since a sentence of bio is near more queries. */
+export const BIO_MIN = 0.45
 /** At most this many meaning matches after the exact ones. */
-export const MEANING_MAX = 10
+export const MEANING_MAX = 15
+
+/** The texts a tie is matched on by meaning, each with the cosine it needs. */
+export function tiePieces(p: Pick<Person, "bio" | "role" | "org" | "tie">): Array<{ text: string; min: number }> {
+  const out = (p.tie?.topics ?? []).filter((x) => x?.trim()).map((text) => ({ text: text.trim(), min: MEANING_MIN }))
+  if (p.bio?.trim()) out.push({ text: p.bio.trim(), min: BIO_MIN })
+  if (p.role?.trim()) out.push({ text: p.org?.trim() ? `${p.role.trim()} at ${p.org.trim()}` : p.role.trim(), min: BIO_MIN })
+  return out
+}
 /** The first query embeds every topic of a big network; past this, answer with keywords instead. */
 export const MEANING_TIMEOUT_MS = 3000
 
 /** Niche search over people the user doesn't already know. */
 async function searchPeople(ctx: ToolContext, input: ToolInput["search_people"], embedder: Embedder): Promise<ToolOutput["search_people"]> {
   const friends = new Set(connectionsFor(ctx.userId).map((c) => c.person_id))
-  const self = network.users.find((u) => u.id === ctx.userId)?.person_id
-  // Only people within reach (degree 2–3): someone outside anyone's path isn't searchable.
-  const pool = network.people.filter((p) => !friends.has(p.id) && p.id !== self && canSearch(ctx.userId, p.id)).map(toPerson)
+  // Only people within reach (degree 2–3), or strangers with a public account: the rule in
+  // lib/policy/reach.ts `searchable`, over one reach() for the whole search (as the stub does).
+  // reach's self also covers a user only the store knows.
+  const { map, self } = await reach(ctx.userId)
+  const isPublic = publicPeople()
+  const pool = network.people.filter((p) => !friends.has(p.id) && p.id !== self && (((map.get(p.id) ?? 0) >= 2) || (!map.has(p.id) && isPublic.has(p.id)))).map(toPerson)
   // Follower counts live on handles. The embedding filter still reads a single number.
   const searchable = pool.map((person) => {
     const counts = person.handles.map((handle) => handle.followers).filter((count): count is number => count != null)
     return { ...person, followers: counts.length ? Math.max(...counts) : null }
   })
-  const hits = await semanticSearch(input.query, searchable, embedder, { k: 10, filters: input.filters, minScore: 0.3 })
+  const hits = await semanticSearch(input.query, searchable, embedder, { k: 10, filters: input.filters, minScore: SEARCH_MIN })
   const byId = new Map(pool.map((p) => [p.id, p]))
   return { people: hits.map((h) => byId.get(h.id)!).filter(Boolean) }
 }
+/**
+ * Hybrid score a search hit needs. At 0.3 the keyword boost let a bare first-name match ("Dave",
+ * empty bio) in at 0.34; real matches start near 0.4 ("AI researchers" vs "Research Scientist,
+ * Cohere" 0.396). With no hit, runTool falls back to keyword search.
+ */
+export const SEARCH_MIN = 0.35
+/** Past this, search_people answers with keywords instead (cold model, first embed of a big network). */
+export const SEARCH_TIMEOUT_MS = 3500
 
 export type LiveEventOutput = ToolOutput["load_event"] & {
   /** The text the requester gets once the event is read (sent by the job runner). */

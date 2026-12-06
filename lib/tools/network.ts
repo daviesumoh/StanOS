@@ -4,7 +4,7 @@
 // real exports via STANOS_NETWORK) until Davies's lib/network lands; intro history (open asks, answers, past connections) comes from the live
 // store, so availability and yes rates change as the demo runs.
 
-import { directAskAllowed } from "@/lib/policy/reach"
+import { directAskAllowed, userByPerson } from "@/lib/policy/reach"
 import { createHash } from "node:crypto"
 import { network as seed } from "@/lib/tools/network-data"
 import type { LiveStore } from "@/lib/db/memory"
@@ -30,7 +30,7 @@ const follows = (a: string, b: string) => {
  * contacts, DMs, follows). Null if they aren't a user or have no tie. Never shown as how.
  */
 export async function knowsTarget(store: LiveStore, personId: string, target: string): Promise<PathRow["friend_knows_target"]> {
-  const u = seed.users.find((x) => x.person_id === personId) ?? await store.findUserByPersonId(personId)
+  const u = await userByPerson(store, personId, { forTies: true }) // only u's ties are read
   if (!u) return null
   const t = seed.connections.find((c) => c.user_id === u.id && c.person_id === target) as unknown as Record<string, unknown> | undefined
   if (!t) return follows(personId, target) && follows(target, personId) ? "some" : null
@@ -130,7 +130,7 @@ export class SeedNetwork implements NetworkReader {
   }
 
   async isUser(person: string) {
-    return seed.users.some((u) => u.person_id === person) || Boolean(await this.store.findUserByPersonId(person))
+    return Boolean(await userByPerson(this.store, person))
   }
 
   async name(person: string) {
