@@ -16,6 +16,8 @@ type StoredAccount = PublicUser & {
   /** The iMessage user that made or claimed this account by texting "web login" from its own
    * number: the one text thread this web account is proven to own (lib/account/activity.ts). */
   textUserId?: string
+  /** When the profile phone last changed (ISO). Grandfathered links don't survive a phone change. */
+  phoneChangedAt?: string
 }
 
 export class EmailTakenError extends Error {
@@ -191,7 +193,7 @@ export async function accountTextUser(id: string, dir = defaultDataDir()) {
   const accounts = await readAccounts(dir)
   const account = accounts.find((item) => item.id === id)
   if (!account) return null
-  return { textUserId: account.textUserId ?? null, createdAt: account.createdAt, emailVerified: Boolean(account.emailVerified) }
+  return { textUserId: account.textUserId ?? null, createdAt: account.createdAt, emailVerified: Boolean(account.emailVerified), phoneChangedAt: account.phoneChangedAt ?? null }
 }
 
 /** The web account with this email, with its phone, for "web login" over text. */
@@ -231,7 +233,9 @@ export async function updateProfile(id: string, patch: ProfileInput, dir = defau
       if (email !== account.email) account.emailVerified = false // a typed email is unproven
       account.email = email
     }
+    const before = account.profile.phone
     account.profile = applyProfile(account.profile, patch)
+    if (account.profile.phone !== before) account.phoneChangedAt = new Date().toISOString()
     await writeAccounts(dir, accounts)
     return toPublic(account)
   })

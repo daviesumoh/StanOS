@@ -121,6 +121,18 @@ describe("grandfathered links and unproven rows", () => {
     assert.equal(after.password_hash ?? null, null)
   })
 
+  it("a pre-cutoff web account that switches to someone else's phone loses the grandfathered link", async () => {
+    const { say } = await setup()
+    const { messagingUserFor } = await import("@/lib/account/activity")
+    const { updateProfile } = await import("@/lib/auth/store")
+    const victim = "+14165550232", mine = "+14165550233"
+    await say(victim, "hi"); await say(victim, "Vic"); await say(victim, "skip"); await say(victim, "skip")
+    const web = await made({ name: "Mal", email: "mal-switch@example.com", password: "mal-web-pass", phone: mine }, BEFORE)
+    const moved = (await updateProfile(web.id, { phone: victim }))!
+    const r = await messagingUserFor(moved)
+    assert.ok(!r.row || r.refused, "phone changed after the cutoff: no grandfathered thread")
+  })
+
   it("an empty text user linked by a new web account gets no email or password", async () => {
     const { store } = await setup()
     const { linkMessagingAccount } = await import("@/lib/account/activity")

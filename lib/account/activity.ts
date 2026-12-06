@@ -190,7 +190,10 @@ export async function messagingUserFor(user: PublicUser): Promise<{ row: UserRow
   const existing = await store.findUserByPhone(phone)
   if (!existing) return { row: null, refused: false, proven: false }
   const account = await accountTextUser(user.id)
-  const grandfathered = Boolean(account && Date.parse(account.createdAt) < Date.parse(LINK_CUTOFF))
+  // Pre-cutoff accounts keep their link only while they keep the phone they had: any phone change
+  // recorded since phone changes were tracked (this deploy) loses it.
+  const cutoff = Date.parse(LINK_CUTOFF)
+  const grandfathered = Boolean(account && Date.parse(account.createdAt) < cutoff && !account.phoneChangedAt)
   if (account?.textUserId === existing.id) return { row: existing, refused: false, proven: true }
   const sameEmail = Boolean(existing.email && existing.email.toLowerCase() === user.email.toLowerCase())
   if (sameEmail && (grandfathered || account?.emailVerified)) return { row: existing, refused: false, proven: true }
