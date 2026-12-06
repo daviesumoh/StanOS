@@ -53,6 +53,7 @@ export function InboxView({
   const pick = useCallback((id: string) => {
     setPicked(id)
     setShowList(false)
+    setError("")
     // On a phone the list disappears, so move focus to the thread instead of dropping it on <body>.
     if (window.matchMedia("(max-width: 767px)").matches) requestAnimationFrame(() => document.querySelector<HTMLElement>(".detail-title")?.focus())
   }, [])
@@ -118,7 +119,7 @@ export function InboxView({
     node.scrollTop = node.scrollHeight
   }, [intro?.id, intro?.messages.length, outgoing, pending])
 
-  async function sendText(text: string) {
+  async function sendText(text: string, scoped = true) {
     if (!text || pending) return
     setPending(true)
     setError("")
@@ -128,7 +129,7 @@ export function InboxView({
       const response = await fetch("/api/account/message", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ text, ...(intro?.needsYes ? { introId: intro.id, expectedReviewing: intro.reviewing, expectedDraft: intro.ask } : {}) }),
+        body: JSON.stringify({ text, ...(scoped && intro?.needsYes ? { introId: intro.id, expectedReviewing: intro.reviewing, expectedDraft: intro.ask } : {}) }),
       })
       if (!response.ok) {
         const data = (await response.json().catch(() => ({}))) as { error?: string }
@@ -149,7 +150,8 @@ export function InboxView({
 
   function send(event: FormEvent) {
     event.preventDefault()
-    void sendText(draft.trim())
+    // Typed text edits a draft under review; before that it is a request of its own, not an answer to this intro.
+    void sendText(draft.trim(), Boolean(intro?.reviewing))
   }
 
   const title = view === "asks" ? "Needs you" : "Intros"

@@ -99,6 +99,7 @@ function fail(request: Request, provider: string, error: string, form: FormData)
   url.searchParams.set("error", error)
   for (const key of ["token", "source"]) {
     const value = String(form.get(key) ?? "")
+    if (key === "source" && !["instagram", "linkedin", "contacts"].includes(value)) continue
     if (value) url.searchParams.set(key, value)
   }
   return Response.redirect(url, 303)

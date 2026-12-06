@@ -148,3 +148,35 @@ describe("hosted X authorization", () => {
     assert.equal(await completeXConnect(store, attempt.state, attempt.state, "ca_expected", options), false)
   })
 })
+
+describe("messages sent from an intro thread", () => {
+  const setup = (status: IntroRow["status"]) => {
+    const store = createMemoryStore()
+    const phone = "+14165550177"
+    const { user } = store.createUser({ phone })
+    const request = store.insertRequest({ userId: user.id, text: "test" })
+    store.insertIntro(intro({ user_id: user.id, request_id: request.id, status }))
+    const message = (text: string) => ({ eventId: `e-${text}`, messageId: `m-${text}`, chatId: "chat-intro", isGroup: false, from: phone, text, sentAt: "2026-12-05T15:00:00Z" })
+    return { store, message }
+  }
+
+  it("keeps a failed reply in the thread of the message it answers", async () => {
+    const { handleInbound } = await import("@/lib/gateway/handle-inbound")
+    const { store, message } = setup("proposed")
+    const boom = async () => { throw new Error("delivery failed") }
+    const result = await handleInbound({ store, deliveryId: "d1", send: boom, group: boom as never, now: new Date(), message: message("YES"), introId: "chosen", keepOnError: true })
+    assert.equal(result.status, "replied")
+    const rows = store.snapshot().messages.filter((row) => row.body.length)
+    assert.deepEqual(rows.map((row) => [row.direction, row.intro_id]), [["in", "chosen"], ["out", "chosen"]])
+  })
+
+  it("answers a new request typed during a review instead of dropping it", async () => {
+    const { handleInbound } = await import("@/lib/gateway/handle-inbound")
+    const { store, message } = setup("reviewing")
+    const send = async () => ({ messageId: "sent", chatId: "dm" })
+    const result = await handleInbound({ store, deliveryId: "d2", send, group: send as never, now: new Date(), message: message("find me fitness creators with 50k followers"), introId: "chosen", keepOnError: true })
+    assert.equal(result.status, "replied")
+    assert.equal(store.findIntro("chosen")?.status, "skipped")
+    assert.notEqual(result.status === "replied" ? result.reply : "", "Open your StanOS thread to start a new request.")
+  })
+})

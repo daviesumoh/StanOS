@@ -1,8 +1,7 @@
 "use client"
 
 import { CircleAlert, FileUp } from "lucide-react"
-import { useRef, useState, type ReactNode } from "react"
-import { useFormStatus } from "react-dom"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 
 export function FormError({ children }: { children?: string }) {
   if (!children) return null
@@ -11,9 +10,21 @@ export function FormError({ children }: { children?: string }) {
 
 /** Disables itself and shows progress while the form is posting, so a slow upload isn't submitted twice. */
 export function SubmitButton({ children, pending: pendingLabel }: { children: ReactNode; pending: string }) {
-  const { pending } = useFormStatus()
+  // These forms post to a URL, not a server action, so useFormStatus never reports pending; watch the submit event instead.
+  const button = useRef<HTMLButtonElement>(null)
+  const [pending, setPending] = useState(false)
+  useEffect(() => {
+    const form = button.current?.form
+    if (!form) return
+    const onSubmit = (event: Event) => { if (!event.defaultPrevented) setPending(true) }
+    // Coming back through the back/forward cache restores the page as it was, still "submitting".
+    const onShow = () => setPending(false)
+    form.addEventListener("submit", onSubmit)
+    window.addEventListener("pageshow", onShow)
+    return () => { form.removeEventListener("submit", onSubmit); window.removeEventListener("pageshow", onShow) }
+  }, [])
   return (
-    <button type="submit" disabled={pending} className="btn btn-primary w-full" style={{ height: 36 }}>
+    <button ref={button} type="submit" disabled={pending} className="btn btn-primary w-full" style={{ height: 36 }}>
       {pending ? <><span className="spinner" aria-hidden />{pendingLabel}</> : children}
     </button>
   )
