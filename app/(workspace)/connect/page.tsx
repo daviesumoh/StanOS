@@ -1,7 +1,6 @@
 import { ConnectView } from "@/components/ui/ConnectView"
-import { loadSignedInActivity } from "@/lib/account/activity"
+import { connectProblem, loadSignedInActivity, messagingUserFor } from "@/lib/account/activity"
 import { connectionRows } from "@/lib/account/connections"
-import { normalizePhone } from "@/lib/auth/validate"
 import { getStore } from "@/lib/db/memory"
 import { KIND_LABEL } from "@/lib/ingest/kinds"
 import { composioOn } from "@/lib/sync/composio"
@@ -15,8 +14,10 @@ const DISCONNECTED: Record<string, string> = { x: "X", instagram: "Instagram", l
 export default async function ConnectPage({ searchParams }: { searchParams: Promise<Params> }) {
   const { user } = await loadSignedInActivity("/connect")
   const params = await searchParams
-  const messaging = await getStore().findUserByPhone(normalizePhone(user.profile.phone) || user.profile.phone)
-  return <ConnectView accounts={connectionRows(user, messaging ? await getStore().listAccounts(messaging.id) : [])} saved={savedMessage(params)} error={params.error} xReady={composioOn()} welcome={params.welcome === "1"} />
+  // Only a text thread this account may use (lib/account/activity.ts); else say how to connect it.
+  const messaging = (await messagingUserFor(user)).row
+  const error = params.error ?? (messaging ? undefined : connectProblem(user) ?? undefined)
+  return <ConnectView accounts={connectionRows(user, messaging ? await getStore().listAccounts(messaging.id) : [])} saved={savedMessage(params)} error={error} xReady={composioOn()} welcome={params.welcome === "1"} />
 }
 
 function savedMessage({ saved, people, from, offerings }: Params) {

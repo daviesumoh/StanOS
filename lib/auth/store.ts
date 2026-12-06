@@ -185,10 +185,13 @@ export async function findAccount(id: string, dir = defaultDataDir()) {
   return account ? toPublic(account) : null
 }
 
-/** The iMessage user proven to own this web account (it texted "web login"), if any. */
+/** What proves which text thread a web account owns: the iMessage user that claimed it by
+ * texting "web login", when it was made, and whether a provider verified its email. */
 export async function accountTextUser(id: string, dir = defaultDataDir()) {
   const accounts = await readAccounts(dir)
-  return accounts.find((item) => item.id === id)?.textUserId ?? null
+  const account = accounts.find((item) => item.id === id)
+  if (!account) return null
+  return { textUserId: account.textUserId ?? null, createdAt: account.createdAt, emailVerified: Boolean(account.emailVerified) }
 }
 
 /** The web account with this email, with its phone, for "web login" over text. */

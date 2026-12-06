@@ -132,7 +132,9 @@ export async function disconnect(store: LiveStore, user: UserRow, text: string, 
 // Texting it proves the number, so the web account it makes (or claims, when one with that email is
 // already on this number) is the one allowed to see this thread (lib/account/activity.ts).
 export const WEB_LOGIN = /^\s*web login\s*[.!?]?\s*$/i
-const CANCEL = /^\s*(cancel|stop|nevermind|never mind)\s*[.!]?\s*$/i
+/** Ends "web login"; never masked as a password in the thread. */
+export const WEB_LOGIN_CANCEL = /^\s*(cancel|stop|nevermind|never mind)\s*[.!]?\s*$/i
+const CANCEL = WEB_LOGIN_CANCEL
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 /** The step after "web login": `email` is the login's email once known. */
 type WebLoginState = { email: string | null }

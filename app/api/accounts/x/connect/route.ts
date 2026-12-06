@@ -1,6 +1,6 @@
 import { publicAppUrl } from "@/lib/public-url"
 import { cookies } from "next/headers"
-import { linkMessagingAccount } from "@/lib/account/activity"
+import { connectProblem, linkMessagingAccount } from "@/lib/account/activity"
 import { startXConnect, X_CONNECT_COOKIE, X_CONNECT_TTL } from "@/lib/account/x-connect"
 import { currentUser } from "@/lib/auth/cookie"
 import { connectSecret, verifyConnectToken } from "@/lib/connect-token"
@@ -14,7 +14,11 @@ export async function POST(request: Request) {
   if (token && !tokenUserId) return Response.redirect(publicAppUrl("/connect?error=Your+connect+link+expired.+Please+log+in+and+try+again.", request.url), 303)
   const session = tokenUserId ? null : await currentUser()
   const owner = tokenUserId ? await getStore().findUserById(tokenUserId) : session ? await linkMessagingAccount(session) : null
-  if (!owner) return Response.redirect(publicAppUrl("/login?next=%2Fconnect", request.url), 303)
+  if (!owner) {
+    const problem = session ? connectProblem(session) : null
+    if (problem) return Response.redirect(publicAppUrl(`/connect?error=${encodeURIComponent(problem)}`, request.url), 303)
+    return Response.redirect(publicAppUrl("/login?next=%2Fconnect", request.url), 303)
+  }
   try {
     const connection = await startXConnect(owner.id, request.url)
     const jar = await cookies()

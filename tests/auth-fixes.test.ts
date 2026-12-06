@@ -12,6 +12,19 @@ delete process.env.STANOS_NETWORK
 delete process.env.LINQ_API_KEY
 delete process.env.COMPOSIO_API_KEY
 
+/** Accounts made after the cutoff get no grandfathered link; tests pin the time either side. */
+const AFTER = "2026-12-07T00:00:00.000Z", BEFORE = "2026-12-01T00:00:00.000Z"
+async function made(input: { name: string; email: string; password: string; phone: string }, createdAt = AFTER) {
+  const { readFile, writeFile } = await import("node:fs/promises")
+  const { createAccount } = await import("@/lib/auth/store")
+  const user = await createAccount(input)
+  const file = path.join(process.env.STANOS_DATA_DIR!, "accounts.json")
+  const data = JSON.parse(await readFile(file, "utf8")) as { accounts: { id: string; createdAt: string }[] }
+  data.accounts.find((a) => a.id === user.id)!.createdAt = createdAt
+  await writeFile(file, JSON.stringify(data))
+  return user
+}
+
 async function setup() {
   const { getStore } = await import("@/lib/db/memory")
   const { handleInbound } = await import("@/lib/gateway/handle-inbound")
@@ -36,8 +49,8 @@ describe("web sign-up can't take over a text thread", () => {
     const before = await store.findUserByPhone(victim)
     assert.equal(before?.email, "vic@example.com")
 
-    const attacker = await createAccount({ name: "Mallory", email: "mal@example.com", password: "attacker-pass-1", phone: victim })
-    assert.deepEqual(await messagingUserFor(attacker), { row: null, refused: true })
+    const attacker = await made({ name: "Mallory", email: "mal@example.com", password: "attacker-pass-1", phone: victim })
+    assert.deepEqual(await messagingUserFor(attacker), { row: null, refused: true, proven: false })
     assert.equal(await linkMessagingAccount(attacker), null)
     const after = await store.findUserByPhone(victim)
     assert.equal(after?.email, "vic@example.com")
@@ -53,7 +66,7 @@ describe("web sign-up can't take over a text thread", () => {
     const { messagingUserFor } = await import("@/lib/account/activity")
     const victim = "+14165550202"
     await say(victim, "hi")
-    const attacker = await createAccount({ name: "Mallory", email: "mal2@example.com", password: "attacker-pass-1", phone: victim })
+    const attacker = await made({ name: "Mallory", email: "mal2@example.com", password: "attacker-pass-1", phone: victim })
     assert.equal((await messagingUserFor(attacker)).refused, true)
   })
 
@@ -62,7 +75,7 @@ describe("web sign-up can't take over a text thread", () => {
     const { createAccount } = await import("@/lib/auth/store")
     const { linkMessagingAccount, accountActivity } = await import("@/lib/account/activity")
     const phone = "+14165550203"
-    const web = await createAccount({ name: "Wen", email: "wen@example.com", password: "web-only-pass", phone })
+    const web = await made({ name: "Wen", email: "wen@example.com", password: "web-only-pass", phone })
     assert.equal(await linkMessagingAccount(web), null)
     assert.equal((await store.findUserByPhone(phone)) ?? null, null)
     assert.equal((await accountActivity(web)).connect, undefined)
@@ -72,19 +85,60 @@ describe("web sign-up can't take over a text thread", () => {
     const { store, say } = await setup()
     const { createAccount } = await import("@/lib/auth/store")
     const { linkMessagingAccount, messagingUserFor } = await import("@/lib/account/activity")
-    // Same email as the text sign-up.
+    // Same email as the text sign-up: only trusted for an account from before the cutoff (or a
+    // provider-verified email), so a new account can't use a victim's known email.
     const a = "+14165550204"
     await say(a, "hi"); await say(a, "Ana"); await say(a, "ana@example.com"); await say(a, "skip")
-    const same = await createAccount({ name: "Ana", email: "ana@example.com", password: "ana-web-pass", phone: a })
-    assert.equal((await linkMessagingAccount(same))?.id, (await store.findUserByPhone(a))?.id)
+    const copycat = await made({ name: "Ana", email: "ana@example.com", password: "ana-web-pass", phone: a })
+    assert.equal((await messagingUserFor(copycat)).refused, true)
+    const a2 = "+14165550214"
+    await say(a2, "hi"); await say(a2, "Ann"); await say(a2, "ann@example.com"); await say(a2, "skip")
+    const same = await made({ name: "Ann", email: "ann@example.com", password: "ann-web-pass", phone: a2 }, BEFORE)
+    assert.equal((await linkMessagingAccount(same))?.id, (await store.findUserByPhone(a2))?.id)
     // Web first with one email, text sign-up without it: refused until the number claims it.
     const b = "+14165550205"
-    const web = await createAccount({ name: "Bo", email: "bo@example.com", password: "bo-web-pass1", phone: b })
+    const web = await made({ name: "Bo", email: "bo@example.com", password: "bo-web-pass1", phone: b })
     await say(b, "hi"); await say(b, "Bo"); await say(b, "skip"); await say(b, "skip")
     assert.equal((await messagingUserFor(web)).refused, true)
     assert.match(await say(b, "web login"), /What email/)
     assert.match(await say(b, "bo@example.com"), /connected now/)
     assert.equal((await messagingUserFor(web)).row?.id, (await store.findUserByPhone(b))?.id)
+  })
+})
+
+describe("grandfathered links and unproven rows", () => {
+  it("a web account from before the cutoff keeps its thread, without overwriting its email", async () => {
+    const { store, say } = await setup()
+    const { linkMessagingAccount, accountActivity } = await import("@/lib/account/activity")
+    const me = "+14165550230"
+    await say(me, "hi"); await say(me, "Luke"); await say(me, "skip"); await say(me, "skip")
+    const web = await made({ name: "Luke", email: "luke@example.com", password: "luke-web-pass", phone: me }, BEFORE)
+    const row = await linkMessagingAccount(web)
+    assert.equal(row?.id, (await store.findUserByPhone(me))?.id)
+    assert.ok((await accountActivity(web)).threads.length > 0)
+    const after = (await store.findUserByPhone(me))!
+    assert.equal(after.email ?? null, null)
+    assert.equal(after.password_hash ?? null, null)
+  })
+
+  it("an empty text user linked by a new web account gets no email or password", async () => {
+    const { store } = await setup()
+    const { linkMessagingAccount } = await import("@/lib/account/activity")
+    const me = "+14165550231"
+    await store.createUser({ phone: me })
+    const web = await made({ name: "Nia", email: "nia@example.com", password: "nia-web-pass", phone: me })
+    assert.ok(await linkMessagingAccount(web))
+    const row = (await store.findUserByPhone(me))!
+    assert.equal(row.email ?? null, null)
+    assert.equal(row.password_hash ?? null, null)
+  })
+
+  it("a fresh web sign-up is told to text first, not redirected", async () => {
+    const { connectProblem, CONNECT_BY_TEXT } = await import("@/lib/account/activity")
+    const fresh = await made({ name: "Fay", email: "fay@example.com", password: "fay-web-pass", phone: "+14165550232" })
+    assert.equal(connectProblem(fresh), CONNECT_BY_TEXT)
+    assert.match(CONNECT_BY_TEXT, /Text StanOS from your number first/)
+    assert.equal(connectProblem({ ...fresh, profile: { ...fresh.profile, phone: "" } }), null)
   })
 })
 
@@ -110,6 +164,20 @@ describe("text sign-up", () => {
     assert.equal(nameIn("I'm Lee Park."), "Lee Park")
     assert.equal(nameIn("my name is Ana"), "Ana")
     assert.equal(nameIn("Can you intro me to a VC in SF?"), null)
+    assert.equal(nameIn("web login"), null)
+    assert.equal(nameIn("Hey there, I'm Sam"), "Sam")
+    assert.equal(nameIn("hi stan, it's Dana!"), "Dana")
+  })
+
+  it("only saves a first text that's an ask, not small talk", async () => {
+    const { continueSignup } = await import("@/lib/auth/signup-turn")
+    const empty = { name: null, email: null, hasPassword: false, handles: [] }
+    for (const talk of ["Hey there how are you doing", "who are you and what do you do"]) {
+      const r = continueSignup(empty, talk)
+      assert.ok(!r.done && !r.pendingRequest, talk)
+    }
+    const ask = continueSignup(empty, "I need a designer in Toronto")
+    assert.ok(!ask.done && ask.pendingRequest === "I need a designer in Toronto")
   })
 
   it("two bare handles at the email step are Instagram then X, as the card asks", async () => {
@@ -131,20 +199,21 @@ describe("web login over text", () => {
     assert.doesNotMatch(await say(me, "web"), /password/)
     assert.match(await say(me, "web login"), /password for lee2@example\.com/)
     assert.match(await say(me, "two words here"), /no spaces/)
-    assert.match(await say(me, "cancel"), /no web login/)
+    assert.match(await say(me, "nevermind"), /no web login/)
     assert.match(await say(me, "web login"), /password/)
     assert.match(await say(me, "secret-pass-123"), /^Done\./)
     const user = (await store.findUserByPhone(me))!
     const bodies = (await store.snapshot()).messages.map((m) => m.body)
     assert.ok(!bodies.some((b) => b.includes("secret-pass-123") || b.includes("two words here")))
     assert.ok(bodies.includes("[password]"))
+    assert.ok(bodies.includes("nevermind"))
     assert.ok(user.password_hash)
   })
 
   it("doesn't say Done when the email already has another web login", async () => {
     const { say } = await setup()
     const { createAccount } = await import("@/lib/auth/store")
-    await createAccount({ name: "Other", email: "taken@example.com", password: "other-pass-1", phone: "+14165550299" })
+    await made({ name: "Other", email: "taken@example.com", password: "other-pass-1", phone: "+14165550299" })
     const me = "+14165550221"
     await say(me, "hi"); await say(me, "Tae"); await say(me, "skip"); await say(me, "skip")
     await say(me, "web login")

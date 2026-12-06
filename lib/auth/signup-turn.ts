@@ -52,7 +52,7 @@ export function continueSignup(state: SignupState, text: string): SignupAdvance 
     const name = nameIn(message)
     if (!name) {
       // A stranger's first text can be the request itself: keep it rather than drop it.
-      if (!state.pendingRequest && isRealMessage(message)) return { done: false, reply: "I can help with that. Quick setup first: what's your name?", pendingRequest: message }
+      if (!state.pendingRequest && isRealMessage(message) && ASK.test(message)) return { done: false, reply: "I can help with that. Quick setup first: what's your name?", pendingRequest: message }
       return { done: false, reply: (GREETING.test(message) || !message) && !state.pendingRequest ? WEB_OFFER_TEXT() : "What's your name?" }
     }
     const saved = state.pendingRequest ? " Got it, I'll get on your ask once you're set up." : ""
@@ -132,16 +132,20 @@ function withBareHandles(text: string): SignupHandle[] {
   return [{ platform: "instagram", handle: bare[0] }, { platform: "x", handle: bare[1] }]
 }
 
+/** A first text worth keeping as a request; small talk ("how are you doing") isn't. */
+const ASK = /\b(need|find|meet|intro|introduce|looking|who do i know|connect me|want to)\b/i
+
 const GREETING_WORD = /^(hi|hey|hello|yo|sup|hiya|howdy|heya|hola|good (morning|afternoon|evening)|start|help)\b/i
 
 /** The name in "Sam", "I'm Sam", "it's Dana", "Sam here". Null for a greeting ("hi stan") or not a name. */
 export function nameIn(value: string): string | null {
   const bare = value.trim()
+    .replace(/^(hi|hey|hello|yo)( there| stan(os)?)?[!,.\s]+/i, "")
     .replace(/[!.?,]+$/, "")
     .replace(/^(i'?m|i am|my name is|my name'?s|name'?s|it'?s|this is)\s+/i, "")
     .replace(/\s+here$/i, "")
     .trim()
-  if (!bare || GREETING_WORD.test(bare) || /^stan(os)?$/i.test(bare)) return null
+  if (!bare || GREETING_WORD.test(bare) || /^(there|stan(os)?|everyone|all)$/i.test(bare) || /^web\s*login$/i.test(bare)) return null
   return isName(bare) ? cleanName(bare) : null
 }
 

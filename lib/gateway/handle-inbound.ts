@@ -13,7 +13,7 @@ import { RESEARCH_COMMAND, queueResearch } from "@/lib/enrich/research"
 import { OPEN_COMMAND, setOpenness } from "@/lib/policy/reach"
 import { CONTACTS_ASK, CONTACTS_HOW, importContactFiles } from "@/lib/onboarding/contacts"
 import { SYNC_X, syncX } from "@/lib/onboarding/sync-x"
-import { DISCONNECT, WEB_LOGIN, WHAT_DO_YOU_KNOW, awaitingPassword, disconnect, noPathNudge, offerConnections, routeOptin, routeWebLogin, startWebLogin, textPhone, whatDoYouKnow } from "@/lib/onboarding/optin"
+import { DISCONNECT, WEB_LOGIN, WEB_LOGIN_CANCEL, WHAT_DO_YOU_KNOW, awaitingPassword, disconnect, noPathNudge, offerConnections, routeOptin, routeWebLogin, startWebLogin, textPhone, whatDoYouKnow } from "@/lib/onboarding/optin"
 import { ABOUT_COMMAND, SHARE_COMMAND, aboutCommand, shareCommand } from "@/lib/account/about-me"
 import { shortReply } from "@/lib/approval"
 import { hashPassword } from "@/lib/auth/password"
@@ -73,7 +73,7 @@ export async function handleInbound(input: {
     senderId: created.person_id,
     direction: "in",
     // A reply to "web login"'s password ask is never kept in the thread.
-    body: awaitingPassword(created) && !/^\s*cancel\s*[.!]?\s*$/i.test(message.text) ? "[password]" : message.text,
+    body: awaitingPassword(created) && !WEB_LOGIN_CANCEL.test(message.text) ? "[password]" : message.text,
     linqMessageId: message.messageId,
     attachments: (message.images ?? []).map((image) => ({
       type: "image" as const,
