@@ -75,11 +75,12 @@ async function save(tx: postgres.TransactionSql, a: XActivity): Promise<XActivit
   await lockPeople(tx)
   const profiles = a.profiles.map((p) => ({ id: p.id, username: p.username, name: p.name, bio: p.bio, followers: p.followers }))
 
-  // A handle matches by X id first: the username may have changed since it was saved.
+  // A handle matches by X id; by username only while it has no id, since X hands a freed username
+  // to new accounts and a handle with another id is someone else.
   const matched = await tx<{ x_id: string; handle: string; person_id: string; had_id: string | null }[]>`
     select distinct on (p.id) p.id as x_id, h.handle, h.person_id, h.platform_user_id as had_id
     from jsonb_to_recordset(${tx.json(profiles)}) as p (id text, username text)
-    join handles h on h.platform = 'x' and (h.platform_user_id = p.id or h.handle = p.username)
+    join handles h on h.platform = 'x' and (h.platform_user_id = p.id or (h.handle = p.username and h.platform_user_id is null))
     order by p.id, (h.platform_user_id = p.id) desc nulls last`
 
   const [ids] = await tx<{ set: number; conflicting: number }[]>`
@@ -127,7 +128,7 @@ async function save(tx: postgres.TransactionSql, a: XActivity): Promise<XActivit
       on conflict (person_id, kind, key, source) where user_id is null do update set name = excluded.name, updated_at = now()`
   }
 
-  // Both ends of an engagement by X id, then by username for people saved before their id was known.
+  // Both ends of an engagement by X id, then by username for handles saved without one.
   const ends = [...new Map(a.engagements.flatMap((e) => [
     [e.from_user_id, { id: e.from_user_id, username: a.profiles.find((p) => p.id === e.from_user_id)?.username ?? null }] as const,
     ...e.rows.map((r) => [r.to_user_id, { id: r.to_user_id, username: r.to_username }] as const),
@@ -135,7 +136,7 @@ async function save(tx: postgres.TransactionSql, a: XActivity): Promise<XActivit
   const resolved = await tx<{ id: string; person_id: string }[]>`
     select distinct on (e.id) e.id, h.person_id
     from jsonb_to_recordset(${tx.json(ends)}) as e (id text, username text)
-    join handles h on h.platform = 'x' and (h.platform_user_id = e.id or h.handle = e.username)
+    join handles h on h.platform = 'x' and (h.platform_user_id = e.id or (h.handle = e.username and h.platform_user_id is null))
     order by e.id, (h.platform_user_id = e.id) desc nulls last`
   const person = new Map(resolved.map((r) => [r.id, r.person_id]))
 
