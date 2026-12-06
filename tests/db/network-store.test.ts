@@ -118,6 +118,16 @@ describe("applyNetworkOps", () => {
     })
   })
 
+  test("a follow from an export upload or a card is kept, so ranking finds the same paths after a restart", async () => {
+    await inRollback(async (tx) => {
+      const platforms = ["facebook", "snapchat", "telegram", "whatsapp", "discord", "youtube", "contacts", "manual"]
+      const result = await applyNetworkOps(tx, [newPerson(id(8), "Quinn"), ...platforms.map((p) => ["follow", person(AVERY), id(8), p] as ["follow", string, string, string])])
+      assert.deepEqual(result.refused, [])
+      const rows = await tx<{ platform: string }[]>`select platform from follows where follower_id = ${person(AVERY)} and followed_id = ${id(8)} order by platform`
+      assert.deepEqual(rows.map((r) => r.platform), [...platforms].sort())
+    })
+  })
+
   test("a user joining is saved with their person, and a later name fills it in", async () => {
     await inRollback(async (tx) => {
       await applyNetworkOps(tx, [["user", { id: id(8), person_id: id(9), phone: "+14165550318", name: null }], ["user", { id: id(8), person_id: id(9), phone: "+14165550318", name: "Quinn" }]])

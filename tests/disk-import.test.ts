@@ -2,7 +2,7 @@
 // the shapes saveImport and saveFollowingList take. No database here: tests/db covers the save.
 import assert from "node:assert/strict"
 import { describe, test } from "node:test"
-import { planDiskMigration, withStoreUsers, type DiskNetwork } from "@/lib/network/disk-import"
+import { planDiskMigration, privateOwnersFromOverlay, withStoreUsers, type DiskNetwork } from "@/lib/network/disk-import"
 import { parseImport } from "@/lib/network/save-import"
 
 const id = (n: number) => `c0000000-0000-4000-8000-${String(n).padStart(12, "0")}`
@@ -64,34 +64,58 @@ describe("planDiskMigration", () => {
   const tiesTo = (plan: ReturnType<typeof planDiskMigration>, pid: string) =>
     plan.imports.flatMap((i) => (i.connections as Array<{ user_id: string; person_id: string; emails: string[]; phone: string | null }>).filter((c) => c.person_id === pid))
 
+  // Whose contacts brought each address: the overlay records it (privateOwnersFromOverlay).
+  const jessFromAva = [
+    { user_id: AVA_USER, person_id: JESS, platform: "email", handle: "Jess@Example.com" },
+    { user_id: AVA_USER, person_id: JESS, platform: "phone", handle: "+14165550399" },
+  ]
+
   test("an email or phone goes only onto the tie of the user whose contacts it came from, never into shared handles", () => {
     const plan = planDiskMigration(network({
       handles: jessPrivate,
       connections: [tie(AVA_USER, JESS, { sources: ["contacts"] }), tie(AVA_USER, KAI, { sources: ["x_scrape"] }), tie(BEN_USER, JESS, { follows_me: true })],
-    }))
+    }), jessFromAva)
     const platforms = plan.imports.flatMap((i) => (i.handles as Array<{ platform: string }>).map((h) => h.platform))
     assert.ok(!platforms.includes("email") && !platforms.includes("phone"))
     assert.deepEqual(tiesTo(plan, JESS).map((c) => [c.user_id, c.emails, c.phone]), [
       [AVA_USER, ["jess@example.com"], "+14165550399"],
       [BEN_USER, [], null],
     ], "Ben only follows Jess on Instagram: her address isn't his")
-    assert.equal(plan.skipped.private_handles, 1, "nobody is tied to Leo, so his address has no tie to go on")
+    assert.equal(plan.skipped.private_handles, 1, "nothing records whose contacts Leo's address came from")
     for (const file of plan.imports) assert.doesNotThrow(() => parseImport(file))
   })
 
-  test("when two users' contacts both could have brought it, it goes onto neither tie and is counted", () => {
+  test("an address whose user has since disconnected goes onto no tie, even when another user's contacts hold the person", () => {
+    // Ava's Gmail brought Jess's email; Ben's phone brought her number; Ava disconnected Gmail.
     const plan = planDiskMigration(network({
       handles: jessPrivate,
-      connections: [tie(AVA_USER, JESS, { sources: ["gmail"] }), tie(BEN_USER, JESS, { sources: ["phone_contacts"] })],
-    }))
-    assert.deepEqual(tiesTo(plan, JESS).map((c) => [c.emails, c.phone]), [[[], null], [[], null]])
-    assert.equal(plan.skipped.private_handles_ambiguous, 2)
+      connections: [tie(BEN_USER, JESS, { sources: ["phone_contacts"] })],
+    }), [
+      { user_id: AVA_USER, person_id: JESS, platform: "email", handle: "jess@example.com" },
+      { user_id: BEN_USER, person_id: JESS, platform: "phone", handle: "+14165550399" },
+    ])
+    assert.deepEqual(tiesTo(plan, JESS).map((c) => [c.user_id, c.emails, c.phone]), [[BEN_USER, [], "+14165550399"]])
+    assert.equal(plan.skipped.private_handles_owner_gone, 1)
   })
 
-  test("a tie that only follows the person gets no address, even when it is the only tie", () => {
-    const plan = planDiskMigration(network({ handles: jessPrivate, connections: [tie(BEN_USER, JESS)] }))
+  test("with no record of whose contacts an address came from, it goes onto no tie, even the only contact tie", () => {
+    const plan = planDiskMigration(network({ handles: jessPrivate, connections: [tie(BEN_USER, JESS, { sources: ["gmail"] })] }))
     assert.deepEqual(tiesTo(plan, JESS).map((c) => [c.emails, c.phone]), [[[], null]])
     assert.equal(plan.skipped.private_handles, 3)
+  })
+
+  test("two users whose contacts both hold the address each get it", () => {
+    const plan = planDiskMigration(network({
+      handles: jessPrivate,
+      connections: [tie(AVA_USER, JESS, { sources: ["gmail"] }), tie(BEN_USER, JESS, { sources: ["contacts"] })],
+    }), [...jessFromAva, { user_id: BEN_USER, person_id: JESS, platform: "email", handle: "jess@example.com" }])
+    assert.deepEqual(tiesTo(plan, JESS).map((c) => [c.user_id, c.emails]), [[AVA_USER, ["jess@example.com"]], [BEN_USER, ["jess@example.com"]]])
+  })
+
+  test("a recorded owner whose tie only follows the person gets no address", () => {
+    const plan = planDiskMigration(network({ handles: jessPrivate, connections: [tie(AVA_USER, JESS)] }), jessFromAva)
+    assert.deepEqual(tiesTo(plan, JESS).map((c) => [c.emails, c.phone]), [[[], null]])
+    assert.equal(plan.skipped.private_handles_owner_gone, 2)
   })
 
   test("a tie's own phone wins over a phone handle", () => {
@@ -223,5 +247,40 @@ describe("planDiskMigration", () => {
   test("an empty network plans nothing", () => {
     const plan = planDiskMigration({ people: [], handles: [], follows: [], users: [], connections: [] })
     assert.deepEqual([plan.imports.length, plan.followingLists.length], [0, 0])
+  })
+})
+
+describe("privateOwnersFromOverlay", () => {
+  const jess = person(JESS, "Jess")
+  const email = { platform: "email", handle: "jess@example.com", person_id: JESS, url: null }
+  const ig = { platform: "instagram", handle: "jess.demo", person_id: JESS, url: null }
+
+  test("an address saved before owners were recorded belongs to the user whose contact tie was saved right after it", () => {
+    assert.deepEqual(privateOwnersFromOverlay([
+      ["person", jess, [email, ig]],
+      ["connection", { user_id: AVA_USER, person_id: JESS, source: "gmail" }],
+    ]), [{ user_id: AVA_USER, person_id: JESS, platform: "email", handle: "jess@example.com" }])
+  })
+
+  test("a recorded owner is used as given", () => {
+    assert.deepEqual(privateOwnersFromOverlay([["person", jess, [email], BEN_USER]]),
+      [{ user_id: BEN_USER, person_id: JESS, platform: "email", handle: "jess@example.com" }])
+  })
+
+  test("no owner when the next change isn't a contact tie to that person", () => {
+    assert.deepEqual(privateOwnersFromOverlay([
+      ["person", jess, [email]],
+      ["follow", AVA, JESS, "instagram"],
+      ["connection", { user_id: AVA_USER, person_id: JESS, source: "gmail" }],
+    ]), [])
+    assert.deepEqual(privateOwnersFromOverlay([
+      ["person", jess, [email]],
+      ["connection", { user_id: AVA_USER, person_id: JESS, source: "ig_scrape" }],
+    ]), [], "a scraped follow doesn't bring an email")
+    assert.deepEqual(privateOwnersFromOverlay([["person", jess, [email]]]), [])
+  })
+
+  test("a file that isn't a list of changes, or changes of other shapes, give no owners", () => {
+    for (const bad of [null, {}, "x", [["person"]], [["person", null, null]], [[1, 2, 3]]]) assert.deepEqual(privateOwnersFromOverlay(bad), [])
   })
 })
