@@ -121,5 +121,6 @@ async function signUpScrape(user: UserRow, handles: { instagram?: string; x?: st
 
 /** After sign-up's network read: research the strongest ties (lib/enrich/research.ts). */
 function queueResearchLater(userId: string): void {
-  try { queueResearch(getStore(), userId, new Date()) } catch { /* research is a bonus */ }
+  // Fire and forget, but a failed insert (Postgres) is caught here rather than left unhandled.
+  void queueResearch(getStore(), userId, new Date()).catch(() => undefined) /* research is a bonus */
 }

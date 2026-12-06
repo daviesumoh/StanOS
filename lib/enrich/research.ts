@@ -76,16 +76,22 @@ export function whoIs(personId: string): Who | null {
 }
 
 /** The user's strongest ties that research could help: no bio yet, identifiable, not tried lately. */
-export function researchQueue(userId: string, limit: number): string[] {
+export async function researchQueue(userId: string, limit: number): Promise<string[]> {
   const ties = network.connections.filter((c) => c.user_id === userId) as unknown as Array<Record<string, unknown> & { person_id: string }>
   const strength = (c: Record<string, unknown>) => Number(c.email_count ?? 0) + 3 * Number(c.met_count ?? 0) + (c.i_follow && c.follows_me ? 5 : 0) + Number(c.dm_count ?? 0)
-  return ties
-    .sort((a, b) => strength(b) - strength(a))
-    .map((c) => c.person_id)
-    // StanOS users describe themselves; research is only for people who aren't on StanOS.
-    .filter((id) => !network.users.some((u) => u.person_id === id) && !getStore().findUserByPersonId(id))
-    .filter((id) => !(network.people.find((p) => p.id === id) as { bio?: string | null } | undefined)?.bio && !cacheGet("research", id) && whoIs(id))
-    .slice(0, limit)
+  const ids = ties.sort((a, b) => strength(b) - strength(a)).map((c) => c.person_id)
+  if (limit <= 0) return []
+  // Cheap, in-memory filters first: no bio yet, not tried lately, identifiable, not a StanOS user.
+  const candidates = ids.filter((id) => !network.users.some((u) => u.person_id === id)
+    && !(network.people.find((p) => p.id === id) as { bio?: string | null } | undefined)?.bio && !cacheGet("research", id) && whoIs(id))
+  // Then the store, one at a time until there are enough (on Postgres it's a query each, and
+  // the promise must be awaited: an un-awaited one is always truthy).
+  const out: string[] = []
+  for (const id of candidates) {
+    if (out.length >= limit) break
+    if (!(await getStore().findUserByPersonId(id))) out.push(id)
+  }
+  return out
 }
 
 /** Research a user's network; returns what was learned. Runs a few lookups at a time. */
@@ -95,7 +101,7 @@ export async function researchNetwork(userId: string, o: { limit?: number; fetch
   const room = Math.max(0, Number(process.env.STANOS_RESEARCH_DAILY ?? 400) - used)
   const perUser = Number(process.env.STANOS_RESEARCH_PER_USER ?? 30)
   const mine = cacheGet<number>("research-user", `${userId}:${day}`) ?? 0
-  const queue = researchQueue(userId, Math.min(o.limit ?? perUser, perUser - mine, room))
+  const queue = await researchQueue(userId, Math.min(o.limit ?? perUser, perUser - mine, room))
   cacheSet("research-user", `${userId}:${day}`, mine + queue.length, 2 * DAY)
   let found = 0
   const roles: string[] = []
@@ -120,9 +126,9 @@ export type ResearchJob = { research: { limit?: number; tell?: boolean } }
 export const isResearchJob = (p: unknown): p is ResearchJob => Boolean(p && typeof p === "object" && "research" in (p as object))
 export const RESEARCH_COMMAND = /^\s*(research|enrich|look up|dig into)\s+(my\s+)?(network|contacts|people|connections)\s*[.!?]?\s*$/i
 
-export function queueResearch(store: { enqueueJob(i: { kind: "scrape"; userId: string; runAt: string; payload: unknown }): unknown }, userId: string, now: Date, tell = true): boolean {
+export async function queueResearch(store: { enqueueJob(i: { kind: "scrape"; userId: string; runAt: string; payload: unknown }): unknown }, userId: string, now: Date, tell = true): Promise<boolean> {
   if (!researchOn()) return false
-  store.enqueueJob({ kind: "scrape", userId, runAt: new Date(now.getTime() + 5_000).toISOString(), payload: { research: { tell } } satisfies ResearchJob })
+  await store.enqueueJob({ kind: "scrape", userId, runAt: new Date(now.getTime() + 5_000).toISOString(), payload: { research: { tell } } satisfies ResearchJob })
   return true
 }
 
