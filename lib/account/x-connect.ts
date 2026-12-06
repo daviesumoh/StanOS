@@ -14,7 +14,9 @@ export async function startXConnect(userId: string, requestUrl: string, options:
   const state = randomBytes(24).toString("base64url")
   const callback = publicAppUrl("/api/accounts/x/complete", requestUrl)
   callback.searchParams.set("state", state)
-  const connection = await connectLink(userId, "twitter", options, callback.toString())
+  // X has no Composio-managed OAuth app. Select this project's custom X app.
+  const authConfigId = options.authConfigId ?? process.env.COMPOSIO_TWITTER_AUTH_CONFIG_ID?.trim()
+  const connection = await connectLink(userId, "twitter", { ...options, authConfigId }, callback.toString())
   cacheSet(ATTEMPTS, state, { userId, accountId: connection.accountId } satisfies Attempt, X_CONNECT_TTL * 1000)
   return { state, url: connection.url }
 }
