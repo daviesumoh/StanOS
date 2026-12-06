@@ -2,7 +2,7 @@
 // a queued change carries, and how a load replaces the network. No database here.
 import assert from "node:assert/strict"
 import { describe, test } from "node:test"
-import { fillNetwork, networkUsesPostgres, toDatabaseOp, type Network } from "@/lib/tools/network-data"
+import { fillNetwork, network, networkUsesPostgres, personById, toDatabaseOp, type Network } from "@/lib/tools/network-data"
 
 describe("networkUsesPostgres", () => {
   const live = { DATABASE_URL: "postgres://db", npm_lifecycle_event: "start" }
@@ -49,5 +49,14 @@ describe("fillNetwork", () => {
     fillNetwork(net, { people: [{ id: "a" }, { id: "b" }], handles: [], follows: [], users: [], connections: [] } as unknown as Parameters<typeof fillNetwork>[1])
     assert.equal(net.people, people)
     assert.deepEqual(people.map((p) => p.id), ["a", "b"])
+  })
+
+  test("lookups see the loaded rows, even when the lists keep their lengths", () => {
+    const rows = (id: string) => ({ people: [{ id }], handles: [], follows: [], users: [], connections: [] }) as unknown as Parameters<typeof fillNetwork>[1]
+    fillNetwork(network, rows("before"))
+    assert.equal(personById("before")?.id, "before")
+    fillNetwork(network, rows("after"))
+    assert.equal(personById("after")?.id, "after")
+    assert.equal(personById("before"), null)
   })
 })
