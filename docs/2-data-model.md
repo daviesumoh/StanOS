@@ -300,7 +300,7 @@ Partial index on `run_at` for unfinished jobs, so finding due work stays cheap.
 
 It quotes the user's conversation, so it is private to them like `messages`. Indexes on `(user_id, at)` and `at`.
 
-**`cache_entries`**: the app's key-value cache (`lib/cache.ts`), with an optional expiry. Besides real caches it holds state that must survive a restart: cards, intro hand-offs, opt-ins and sign-in attempts. Primary key `(namespace, key)`; `value` is jsonb and never null, since a cleared key is deleted. Partial index on `expires_at` for removing expired rows.
+**`cache_entries`**: the app's key-value cache (`lib/cache.ts`), with an optional expiry. Besides real caches it holds state that must survive a restart: cards, intro hand-offs, opt-ins and sign-in attempts. Primary key `(namespace, key)`; a namespace is a lowercase name with at most one colon part (`gmail:headers`); `value` is jsonb and never null, since a cleared key is deleted. Partial index on `expires_at` for removing expired rows.
 
 ## Intro lifecycle
 

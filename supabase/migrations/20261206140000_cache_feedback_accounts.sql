@@ -4,7 +4,7 @@
 -- must survive a restart: cards, intro hand-offs, opt-ins, sign-in attempts. A cleared key is
 -- deleted, so value is never null.
 create table cache_entries (
-  namespace  text not null check (namespace ~ '^[a-z0-9_-]+$'),
+  namespace  text not null check (namespace ~ '^[a-z0-9_-]+(:[a-z0-9_-]+)?$'),
   key        text not null,
   value      jsonb not null,
   expires_at timestamptz,
