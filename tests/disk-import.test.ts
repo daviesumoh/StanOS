@@ -175,6 +175,7 @@ describe("planDiskMigration", () => {
         ...network().handles,
         { platform: "x", handle: " @ ", person_id: JESS, url: null },
         { platform: "instagram", handle: "Jess.Demo", person_id: KAI, url: null },
+        { platform: "email", handle: "jess at example", person_id: JESS, url: null },
       ],
       connections: [
         tie(AVA_USER, JESS, { phone: "(416) 555-0199", topics: [" hockey ", "", "x".repeat(41), "hockey"], label: "x".repeat(31) }),
@@ -188,8 +189,8 @@ describe("planDiskMigration", () => {
     assert.deepEqual((ava.handles as Array<{ handle: string; person_id: string }>).map((h) => [h.handle, h.person_id]),
       [["ava.demo", AVA], ["jess.demo", JESS], ["kai_demo", KAI]], "Kai's copy of Jess's handle is not a second owner")
     assert.deepEqual(
-      [plan.skipped.bad_phones, plan.skipped.bad_handles, plan.skipped.handles_of_another_person, plan.skipped.bad_topics, plan.skipped.bad_labels],
-      [2, 1, 1, 2, 1])
+      [plan.skipped.bad_phones, plan.skipped.bad_handles, plan.skipped.handles_of_another_person, plan.skipped.bad_topics, plan.skipped.bad_labels, plan.skipped.bad_emails],
+      [2, 1, 1, 2, 1, 1])
   })
 
   test("an empty network plans nothing", () => {
