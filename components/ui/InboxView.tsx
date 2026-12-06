@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation"
 import { ArrowUp, BriefcaseBusiness, CalendarDays, Check, ChevronLeft, ChevronRight, Copy, Handshake, Inbox, Map as MapIcon, PanelRight, UserRound, Waypoints } from "lucide-react"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition, type FormEvent, type RefObject } from "react"
 import type { AccountMessage, AccountThread } from "@/lib/account/activity"
+import { threadStatusLabel, threadTone } from "@/lib/account/thread-tone"
 import { Mark } from "@/components/brand/Mark"
 import { Avatar, EmptyState, SearchField, StatusBadge, useListKeys, type Tone } from "@/components/ui/workspace"
 
@@ -390,16 +391,8 @@ function Composer({ inputRef, draft, pending, error, onDraft, onSubmit, placehol
   </form>
 }
 
-function toneOf(thread: AccountThread): Tone {
-  if (thread.needsYes || thread.status === "Send your message") return "attention"
-  if (thread.status.startsWith("Introduction ")) return "done"
-  if (/^(Not going ahead|No reply|Skipped)/.test(thread.status)) return "closed"
-  return "progress"
-}
-
-function statusLabel(thread: AccountThread) {
-  return thread.reviewing ? "Editing your message" : thread.needsYes ? "Ready to ask" : thread.status
-}
+const toneOf = threadTone
+const statusLabel = threadStatusLabel
 
 function dayLabel(time: string) {
   return /\d:\d\d/.test(time) ? "Today" : time

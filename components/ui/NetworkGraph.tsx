@@ -1,62 +1,99 @@
 "use client"
 
+import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { profileLink } from "@/lib/account/profile-link"
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react"
-import type { GraphEdge, GraphNode } from "@/components/ui/graph-data"
-import { ChevronDown, MousePointer2 } from "lucide-react"
-import { Avatar, hueOf, initialsOf } from "@/components/ui/workspace"
+import { ArrowUpRight, Maximize, MapPin, Minus, Plus, Search, X } from "lucide-react"
+import { profileLink } from "@/lib/account/profile-link"
+import { GRAPH_H, GRAPH_W, RINGS, YOU, type GraphEdge, type GraphModel, type GraphNode, type Tone } from "@/components/ui/graph-data"
+import { Avatar, StatusBadge, hueOf, initialsOf } from "@/components/ui/workspace"
 
-const VIEW_W = 960
-const VIEW_H = 820
-type Point = { id: string; x: number; y: number }
+type Point = { x: number; y: number }
+type EdgeRecord = { path?: SVGPathElement; flow?: SVGPathElement; label?: SVGGElement }
+type Filter = "all" | Tone
 
-const MIN_ZOOM = 0.45
+const MIN_ZOOM = 0.3
 const MAX_ZOOM = 2.8
+const SHEET_W = 312
+const FILTERS: { id: Filter; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "attention", label: "Needs you" },
+  { id: "progress", label: "In progress" },
+  { id: "done", label: "Connected" },
+  { id: "closed", label: "Closed" },
+]
+const TONE_LABEL: Record<Tone, string> = { attention: "Needs you", progress: "In progress", done: "Connected", closed: "Closed" }
+const TONE_DOT: Record<Tone, string> = { attention: "#e8890c", progress: "#5b4bff", done: "#22a06b", closed: "#b4b4bb" }
 
-export function NetworkGraph({ nodes, edges, selected }: { nodes: GraphNode[]; edges: GraphEdge[]; selected?: string }) {
+const edgeKey = (edge: GraphEdge) => `${edge.a}>${edge.b}`
+const radiusOf = (node: GraphNode) => (node.role === "you" ? 38 : node.role === "connector" ? 27 : 24)
+const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value))
+
+export function NetworkGraph({ nodes, edges, counts, selected }: { nodes: GraphNode[]; edges: GraphEdge[]; counts: GraphModel["counts"]; selected?: string }) {
   const router = useRouter()
-  const [points, setPoints] = useState<Point[]>(() => nodes.map(({ id, x, y }) => ({ id, x, y })))
   const [openId, setOpenId] = useState<string | null>(selected && nodes.some((node) => node.id === selected) ? selected : null)
-  const pointsRef = useRef(points)
-  const hoverRef = useRef<string | null>(null)
-  const openRef = useRef<string | null>(null)
-  const nodeRefs = useRef(new Map<string, SVGGElement>())
-  const edgeRefs = useRef(new Map<string, { path: SVGPathElement; label: SVGGElement }>())
-  openRef.current = openId
+  const [filter, setFilter] = useState<Filter>("all")
+  const [query, setQuery] = useState("")
   const [rendered, setRendered] = useState(false)
   const [shown, setShown] = useState(false)
+
+  const points = useRef(new Map<string, Point>())
+  for (const node of nodes) if (!points.current.has(node.id)) points.current.set(node.id, { x: node.x, y: node.y })
+  const byId = new Map(nodes.map((node) => [node.id, node]))
+
+  const hoverRef = useRef<string | null>(null)
+  const openRef = useRef<string | null>(openId)
+  const filterRef = useRef<Filter>(filter)
+  const queryRef = useRef(query)
+  openRef.current = openId
+  filterRef.current = filter
+  queryRef.current = query
+
+  const nodeRefs = useRef(new Map<string, SVGGElement>())
+  const edgeRefs = useRef(new Map<string, EdgeRecord>())
   const drag = useRef<{ id: string; x: number; y: number; ox: number; oy: number; moved: boolean } | null>(null)
   const skipClick = useRef(false)
   const board = useRef<SVGSVGElement>(null)
   const viewport = useRef<HTMLDivElement>(null)
   const world = useRef<HTMLDivElement>(null)
+  const grid = useRef<HTMLDivElement>(null)
   const zoomLabel = useRef<HTMLButtonElement>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
+  const toolbar = useRef<HTMLDivElement>(null)
+  const dock = useRef<HTMLDivElement>(null)
   const camera = useRef({ x: 0, y: 0, k: 1 })
-  const pointers = useRef(new Map<number, { x: number; y: number }>())
-  const pan = useRef<{ id: number; x: number; y: number; cx: number; cy: number } | null>(null)
+  const pointers = useRef(new Map<number, Point>())
+  const pan = useRef<{ id: number; x: number; y: number; cx: number; cy: number; moved: boolean } | null>(null)
   const pinch = useRef<{ dist: number; k: number } | null>(null)
   const anim = useRef(0)
+  const touched = useRef(false)
+
+  const at = (id: string) => points.current.get(id) ?? { x: GRAPH_W / 2, y: GRAPH_H / 2 }
+  const open = openId ? byId.get(openId) ?? null : null
 
   function paint() {
     const { x, y, k } = camera.current
     if (world.current) world.current.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${k})`
+    if (grid.current) {
+      grid.current.style.backgroundSize = `${24 * k}px ${24 * k}px`
+      grid.current.style.backgroundPosition = `${x}px ${y}px`
+    }
     if (zoomLabel.current) zoomLabel.current.textContent = `${Math.round(k * 100)}%`
   }
 
   function writeEdge(edge: GraphEdge, index: number) {
-    const record = edgeRefs.current.get(`${edge.a}-${edge.b}`)
-    if (!record?.path || !record.label) return 0
+    const record = edgeRefs.current.get(edgeKey(edge))
+    if (!record?.path) return
     const from = at(edge.a)
     const to = at(edge.b)
-    const bend = curve(from, to, radius(edge.a), radius(edge.b), index % 2 === 0 ? 42 : -42)
+    const bend = curve(from, to, radiusOf(byId.get(edge.a) as GraphNode), radiusOf(byId.get(edge.b) as GraphNode), edge.kind === "ask" ? 0 : index % 2 === 0 ? 22 : -22)
     record.path.setAttribute("d", bend.d)
-    record.label.setAttribute("transform", `translate(${bend.lx} ${bend.ly})`)
-    return Math.hypot(to.x - from.x, to.y - from.y)
+    record.flow?.setAttribute("d", bend.d)
+    record.label?.setAttribute("transform", `translate(${bend.lx} ${bend.ly})`)
   }
 
   function movePoint(id: string, x: number, y: number) {
-    const point = pointsRef.current.find((item) => item.id === id)
+    const point = points.current.get(id)
     if (!point) return
     point.x = x
     point.y = y
@@ -66,7 +103,9 @@ export function NetworkGraph({ nodes, edges, selected }: { nodes: GraphNode[]; e
     })
   }
 
-  function applyFocus(id: string | null) {
+  /** One pass sets every node and edge from the three things that dim the map: focus, the filter, and the search. */
+  function applyView() {
+    const id = hoverRef.current ?? openRef.current
     const near = new Set<string>()
     if (id) {
       near.add(id)
@@ -75,31 +114,98 @@ export function NetworkGraph({ nodes, edges, selected }: { nodes: GraphNode[]; e
         if (edge.b === id) near.add(edge.a)
       }
     }
+    const active = filterRef.current
+    const matches = (edge: GraphEdge) => active === "all" || edge.tones.includes(active)
+    const visible = new Set<string>([YOU])
+    for (const edge of edges) if (matches(edge)) { visible.add(edge.a); visible.add(edge.b) }
+    const needle = queryRef.current.trim().toLowerCase()
+    const hits = needle ? new Set(nodes.filter((node) => !node.self && `${node.name} ${node.line} ${node.city}`.toLowerCase().includes(needle)).map((node) => node.id)) : null
+
     for (const [nodeId, element] of nodeRefs.current) {
-      element.style.opacity = id !== null && !near.has(nodeId) ? "0.28" : "1"
+      const shownNode = visible.has(nodeId)
+      const dim = hits ? !hits.has(nodeId) && nodeId !== YOU : false
+      element.style.opacity = !shownNode ? "0.07" : dim ? "0.22" : id && !near.has(nodeId) ? "0.3" : "1"
+      element.style.pointerEvents = shownNode ? "" : "none"
     }
-    edges.forEach((edge, index) => {
-      const record = edgeRefs.current.get(`${edge.a}-${edge.b}`)
-      if (!record) return
-      const active = Boolean(id) && near.has(edge.a) && near.has(edge.b)
-      const quiet = Boolean(id) && !active
-      record.path.parentElement?.style.setProperty("opacity", quiet ? "0.18" : "1")
-      record.path.setAttribute("stroke", active ? "#5B4BFF" : "#C9C2F5")
-      record.path.setAttribute("stroke-width", active ? "1.75" : "1.25")
-      const span = writeEdge(edge, index) ?? 0
-      if (record.label) record.label.style.display = active && span > 280 ? "" : "none"
+    edges.forEach((edge) => {
+      const record = edgeRefs.current.get(edgeKey(edge))
+      if (!record?.path) return
+      const focused = Boolean(id) && (edge.a === id || edge.b === id)
+      const group = record.path.parentElement
+      const hit = hits ? hits.has(edge.a) || hits.has(edge.b) : true
+      group?.style.setProperty("opacity", !matches(edge) ? "0.05" : !hit ? "0.15" : id && !focused ? "0.14" : "1")
+      record.path.setAttribute("data-active", focused ? "true" : "false")
+      if (record.label) record.label.style.display = focused ? "" : "none"
     })
+  }
+
+  function applyAll() {
+    paint()
+    edges.forEach((edge, index) => writeEdge(edge, index))
+    for (const [id, point] of points.current) nodeRefs.current.get(id)?.setAttribute("transform", `translate(${point.x} ${point.y})`)
+    applyView()
   }
 
   function stopAnim() {
     cancelAnimationFrame(anim.current)
   }
 
+  function moveCamera(next: { x: number; y: number; k: number }, animate: boolean) {
+    stopAnim()
+    if (!animate || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      camera.current = next
+      paint()
+      return
+    }
+    const start = { ...camera.current }
+    const t0 = performance.now()
+    const step = (now: number) => {
+      const t = Math.min(1, (now - t0) / 280)
+      const e = 1 - (1 - t) ** 3
+      camera.current = { x: start.x + (next.x - start.x) * e, y: start.y + (next.y - start.y) * e, k: start.k + (next.k - start.k) * e }
+      paint()
+      if (t < 1) anim.current = requestAnimationFrame(step)
+    }
+    anim.current = requestAnimationFrame(step)
+  }
+
+  function fit(animate: boolean) {
+    const rect = viewport.current?.getBoundingClientRect()
+    if (!rect?.width || !rect.height) return
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
+    for (const point of points.current.values()) {
+      minX = Math.min(minX, point.x)
+      maxX = Math.max(maxX, point.x)
+      minY = Math.min(minY, point.y)
+      maxY = Math.max(maxY, point.y)
+    }
+    // Leave room for the toolbar and the dock, which wrap and grow on narrow screens.
+    const padX = 96
+    const padTop = (toolbar.current?.offsetHeight ?? 34) + 12 + 44
+    const padBottom = (dock.current?.offsetHeight ?? 34) + 12 + 40
+    const width = maxX - minX + padX * 2
+    const height = maxY - minY + padTop + padBottom
+    const k = clamp(Math.min(rect.width / width, rect.height / height), MIN_ZOOM, 1.15)
+    moveCamera({ k, x: (rect.width - width * k) / 2 - (minX - padX) * k, y: (rect.height - height * k) / 2 - (minY - padTop) * k }, animate)
+  }
+
+  function centerOn(id: string, animate: boolean) {
+    const rect = viewport.current?.getBoundingClientRect()
+    const point = points.current.get(id)
+    if (!rect || !point) return
+    const k = Math.max(camera.current.k, 0.9)
+    // The sheet is a side panel from 768px up (see .graph-sheet), and a bottom sheet below that.
+    const wide = window.matchMedia("(min-width: 768px)").matches
+    const room = rect.width - (wide ? SHEET_W + 24 : 0)
+    const down = wide ? 0 : rect.height * 0.3
+    moveCamera({ k, x: room / 2 - point.x * k, y: (rect.height - down) / 2 - point.y * k }, animate)
+  }
+
   function zoomAt(clientX: number, clientY: number, next: number) {
     const rect = viewport.current?.getBoundingClientRect()
     if (!rect) return
     const { x, y, k } = camera.current
-    const k2 = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, next))
+    const k2 = clamp(next, MIN_ZOOM, MAX_ZOOM)
     const px = clientX - rect.left
     const py = clientY - rect.top
     const wx = (px - x) / k
@@ -108,52 +214,59 @@ export function NetworkGraph({ nodes, edges, selected }: { nodes: GraphNode[]; e
     paint()
   }
 
-  function glideTo(next: { x: number; y: number; k: number }) {
-    stopAnim()
-    const start = { ...camera.current }
-    const t0 = performance.now()
-    const step = (now: number) => {
-      const t = Math.min(1, (now - t0) / 240)
-      const e = 1 - (1 - t) ** 3
-      camera.current = {
-        x: start.x + (next.x - start.x) * e,
-        y: start.y + (next.y - start.y) * e,
-        k: start.k + (next.k - start.k) * e,
-      }
-      paint()
-      if (t < 1) anim.current = requestAnimationFrame(step)
-    }
-    anim.current = requestAnimationFrame(step)
-  }
-
   function zoomBy(factor: number) {
     const rect = viewport.current?.getBoundingClientRect()
     if (!rect) return
+    touched.current = true
     const { x, y, k } = camera.current
-    const k2 = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, k * factor))
+    const k2 = clamp(k * factor, MIN_ZOOM, MAX_ZOOM)
     const px = rect.width / 2
     const py = rect.height / 2
-    const wx = (px - x) / k
-    const wy = (py - y) / k
-    glideTo({ k: k2, x: px - wx * k2, y: py - wy * k2 })
+    moveCamera({ k: k2, x: px - ((px - x) / k) * k2, y: py - ((py - y) / k) * k2 }, true)
+  }
+
+  function choose(id: string) {
+    setOpenId(id)
+    touched.current = true
+    centerOn(id, true)
   }
 
   useEffect(() => {
-    paint()
     const node = viewport.current
     if (!node) return
     const onWheel = (event: WheelEvent) => {
       event.preventDefault()
       stopAnim()
-      const trackpad = event.ctrlKey
-      const factor = trackpad ? Math.exp(-event.deltaY * 0.01) : event.deltaY < 0 ? 1.07 : 1 / 1.07
+      touched.current = true
+      const factor = event.ctrlKey ? Math.exp(-event.deltaY * 0.01) : event.deltaY < 0 ? 1.07 : 1 / 1.07
       zoomAt(event.clientX, event.clientY, camera.current.k * factor)
     }
     node.addEventListener("wheel", onWheel, { passive: false })
+    const observer = new ResizeObserver(() => {
+      if (!touched.current) fit(false)
+    })
+    observer.observe(node)
     return () => {
       node.removeEventListener("wheel", onWheel)
+      observer.disconnect()
       cancelAnimationFrame(anim.current)
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // "/" jumps to search, Escape closes the sheet.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) return
+      const target = event.target as HTMLElement | null
+      if (target?.closest("input, textarea, select, [contenteditable='true']")) return
+      if (event.key === "/") {
+        event.preventDefault()
+        searchRef.current?.focus()
+      } else if (event.key === "Escape" && openRef.current) setOpenId(null)
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
   }, [])
 
   useEffect(() => {
@@ -167,61 +280,40 @@ export function NetworkGraph({ nodes, edges, selected }: { nodes: GraphNode[]; e
     return () => window.clearTimeout(timer)
   }, [openId])
 
+  // Frame the whole map once the canvas has a size; if someone arrived from a profile, land on that person.
   useLayoutEffect(() => {
-    paint()
-    edges.forEach((edge, index) => writeEdge(edge, index))
-    for (const point of pointsRef.current) {
-      nodeRefs.current.get(point.id)?.setAttribute("transform", `translate(${point.x} ${point.y})`)
-    }
-    applyFocus(hoverRef.current ?? openId)
-  })
+    fit(false)
+    if (selected && points.current.has(selected)) centerOn(selected, false)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
-  function at(id: string) {
-    return pointsRef.current.find((point) => point.id === id) ?? { id, x: 0, y: 0 }
-  }
+  useLayoutEffect(() => {
+    applyAll()
+  })
 
   function local(event: React.PointerEvent) {
     const rect = board.current?.getBoundingClientRect()
     if (!rect) return { x: 0, y: 0 }
-    return {
-      x: ((event.clientX - rect.left) / rect.width) * VIEW_W,
-      y: ((event.clientY - rect.top) / rect.height) * VIEW_H,
-    }
+    return { x: ((event.clientX - rect.left) / rect.width) * GRAPH_W, y: ((event.clientY - rect.top) / rect.height) * GRAPH_H }
   }
 
-  const open = nodes.find((node) => node.id === openId) ?? null
+  // Names come first (a name starting with the text, then containing it), then people who match on role, company or city.
+  const needle = query.trim().toLowerCase()
+  const nameRank = (node: GraphNode) => (node.name.toLowerCase().startsWith(needle) || node.name.toLowerCase().split(/\s+/).some((part) => part.startsWith(needle)) ? 0 : node.name.toLowerCase().includes(needle) ? 1 : 2)
+  const hits = needle
+    ? nodes.filter((node) => !node.self && `${node.name} ${node.line} ${node.city}`.toLowerCase().includes(needle)).sort((a, b) => nameRank(a) - nameRank(b))
+    : []
 
   return (
-    <section className="relative min-w-0 flex-1 overflow-hidden bg-[#F7F7F5]">
-      <svg className="pointer-events-none absolute inset-0 h-full w-full" aria-hidden>
-        <defs>
-          <radialGradient id="wash" cx="48%" cy="48%" r="58%">
-            <stop offset="0%" stopColor="#FFFFFF" />
-            <stop offset="100%" stopColor="#F7F7F5" />
-          </radialGradient>
-          <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">
-            <circle cx="1" cy="1" r="0.8" fill="#DCDCD7" />
-          </pattern>
-        </defs>
-        <rect width="100%" height="100%" fill="url(#wash)" />
-        <rect width="100%" height="100%" fill="url(#dots)" />
-      </svg>
-      <div className="pointer-events-none absolute left-4 top-4 z-10">
-        <details className="group pointer-events-auto rounded-lg bg-white px-2.5 py-1.5 text-[12px] text-mute shadow-[var(--shadow-raised)]">
-          <summary className="flex cursor-pointer list-none items-center gap-1.5 font-medium text-ink-soft [&::-webkit-details-marker]:hidden">
-            <MousePointer2 className="size-3.5 text-faint" aria-hidden />
-            Map controls
-            <ChevronDown className="size-3.5 text-faint transition-transform group-open:rotate-180" aria-hidden />
-          </summary>
-          <p className="mb-1 mt-1.5 max-w-[26ch] leading-[1.55]">Drag to move. Scroll or pinch to zoom. Select a person to see the connection evidence.</p>
-        </details>
-      </div>
+    <section className="graph-canvas relative min-w-0 flex-1 overflow-hidden bg-[#f7f7f5]" data-sheet={open ? "true" : "false"}>
+      <div ref={grid} className="graph-grid pointer-events-none absolute inset-0" aria-hidden />
       <div
         ref={viewport}
         className="absolute inset-0 cursor-grab touch-none data-[panning=true]:cursor-grabbing"
         onPointerDown={(event) => {
           if ((event.target as Element).closest(".graph-node")) return
           stopAnim()
+          touched.current = true
           try {
             viewport.current?.setPointerCapture(event.pointerId)
           } catch {
@@ -234,7 +326,7 @@ export function NetworkGraph({ nodes, edges, selected }: { nodes: GraphNode[]; e
             pinch.current = { dist: Math.hypot(a.x - b.x, a.y - b.y) || 1, k: camera.current.k }
             return
           }
-          pan.current = { id: event.pointerId, x: event.clientX, y: event.clientY, cx: camera.current.x, cy: camera.current.y }
+          pan.current = { id: event.pointerId, x: event.clientX, y: event.clientY, cx: camera.current.x, cy: camera.current.y, moved: false }
           viewport.current?.setAttribute("data-panning", "true")
         }}
         onPointerMove={(event) => {
@@ -247,12 +339,15 @@ export function NetworkGraph({ nodes, edges, selected }: { nodes: GraphNode[]; e
             return
           }
           if (!pan.current || pan.current.id !== event.pointerId) return
+          if (Math.hypot(event.clientX - pan.current.x, event.clientY - pan.current.y) > 4) pan.current.moved = true
           camera.current.x = pan.current.cx + (event.clientX - pan.current.x)
           camera.current.y = pan.current.cy + (event.clientY - pan.current.y)
           paint()
         }}
         onPointerUp={(event) => {
           pointers.current.delete(event.pointerId)
+          // A tap on empty canvas dismisses the sheet.
+          if (pan.current?.id === event.pointerId && !pan.current.moved && openRef.current) setOpenId(null)
           if (pan.current?.id === event.pointerId) pan.current = null
           if (pointers.current.size < 2) pinch.current = null
           if (pointers.current.size === 0) viewport.current?.removeAttribute("data-panning")
@@ -264,190 +359,309 @@ export function NetworkGraph({ nodes, edges, selected }: { nodes: GraphNode[]; e
           viewport.current?.removeAttribute("data-panning")
         }}
       >
-        <div ref={world} className="h-full w-full origin-top-left">
-        <svg
-          ref={board}
-          viewBox={`0 0 ${VIEW_W} ${VIEW_H}`}
-          preserveAspectRatio="xMidYMid slice"
-          className="h-full w-full overflow-visible"
-          onPointerMove={(event) => {
-            if (!drag.current) return
-            const here = local(event)
-            if (Math.hypot(here.x - drag.current.x, here.y - drag.current.y) > 5) drag.current.moved = true
-            if (!drag.current.moved) return
-            movePoint(
-              drag.current.id,
-              Math.min(VIEW_W - 70, Math.max(70, here.x + drag.current.ox)),
-              Math.min(VIEW_H - 70, Math.max(70, here.y + drag.current.oy)),
-            )
-          }}
-          onPointerUp={() => {
-            skipClick.current = Boolean(drag.current?.moved)
-            if (drag.current?.moved) setPoints(pointsRef.current.map((point) => ({ ...point })))
-            drag.current = null
-          }}
-        >
-          {edges.map((edge, index) => {
-            const from = at(edge.a)
-            const to = at(edge.b)
-            const bend = curve(from, to, radius(edge.a), radius(edge.b), index % 2 === 0 ? 42 : -42)
-            return (
-              <g key={`${edge.a}-${edge.b}`} className="graph-edge-group">
-                <path
-                  ref={(node) => {
-                    const current = edgeRefs.current.get(`${edge.a}-${edge.b}`)
-                    if (node && current) edgeRefs.current.set(`${edge.a}-${edge.b}`, { ...current, path: node })
-                    else if (node) edgeRefs.current.set(`${edge.a}-${edge.b}`, { path: node, label: current?.label as SVGGElement })
-                    else edgeRefs.current.delete(`${edge.a}-${edge.b}`)
-                  }}
-                  d={bend.d}
-                  fill="none"
-                  pathLength={1}
-                  strokeDasharray={1}
-                  stroke="#C9C2F5"
-                  strokeWidth={1.25}
-                  strokeLinecap="round"
-                  className="graph-edge"
-                  style={{ animationDelay: `${index * 18}ms` }}
-                />
-                <g
-                  ref={(node) => {
-                    const current = edgeRefs.current.get(`${edge.a}-${edge.b}`)
-                    if (node && current?.path) edgeRefs.current.set(`${edge.a}-${edge.b}`, { path: current.path, label: node })
-                    else if (node) edgeRefs.current.set(`${edge.a}-${edge.b}`, { path: current?.path as SVGPathElement, label: node })
-                  }}
-                  transform={`translate(${bend.lx} ${bend.ly})`}
-                  display="none"
-                >
-                  <rect x={-58} y={-11} width="116" height="22" rx="11" fill="#FFFFFF" stroke="#E5E5E1" />
-                  <text y={4} textAnchor="middle" fontSize="10" fontWeight="500" fill="#3A3A42">
-                    {edge.label}
-                  </text>
+        <div ref={world} className="absolute left-0 top-0 origin-top-left will-change-transform" style={{ width: GRAPH_W, height: GRAPH_H }}>
+          <svg
+            ref={board}
+            width={GRAPH_W}
+            height={GRAPH_H}
+            viewBox={`0 0 ${GRAPH_W} ${GRAPH_H}`}
+            className="block overflow-visible"
+            role="group"
+            aria-label="Introduction map"
+            onPointerMove={(event) => {
+              if (!drag.current) return
+              const here = local(event)
+              if (Math.hypot(here.x - drag.current.x, here.y - drag.current.y) > 5) drag.current.moved = true
+              if (!drag.current.moved) return
+              movePoint(drag.current.id, clamp(here.x + drag.current.ox, 50, GRAPH_W - 50), clamp(here.y + drag.current.oy, 50, GRAPH_H - 50))
+            }}
+            onPointerUp={() => {
+              skipClick.current = Boolean(drag.current?.moved)
+              drag.current = null
+            }}
+          >
+            <defs>
+              <radialGradient id="graph-glow" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stopColor="#ffffff" stopOpacity="0.95" />
+                <stop offset="70%" stopColor="#ffffff" stopOpacity="0.5" />
+                <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
+              </radialGradient>
+            </defs>
+            <circle cx={GRAPH_W / 2} cy={GRAPH_H / 2} r={470} fill="url(#graph-glow)" />
+            {RINGS.map((r) => <circle key={r} className="graph-orbit" cx={GRAPH_W / 2} cy={GRAPH_H / 2} r={r} />)}
+
+            {edges.map((edge, index) => {
+              const key = edgeKey(edge)
+              const record = () => {
+                let current = edgeRefs.current.get(key)
+                if (!current) {
+                  current = {}
+                  edgeRefs.current.set(key, current)
+                }
+                return current
+              }
+              const width = Math.max(72, edge.label.length * 5.9 + 24)
+              return (
+                <g key={key} className="graph-edge-group" style={{ animationDelay: `${120 + index * 16}ms` }}>
+                  <path ref={(node) => { record().path = node ?? undefined }} className="graph-edge" data-tone={edge.tone} fill="none" />
+                  {edge.tone === "progress" ? <path ref={(node) => { record().flow = node ?? undefined }} className="graph-flow" fill="none" /> : null}
+                  <g ref={(node) => { record().label = node ?? undefined }} display="none" pointerEvents="none">
+                    <rect x={-width / 2} y={-11} width={width} height={22} rx={11} fill="#fff" stroke="#e5e5e1" />
+                    <circle cx={-width / 2 + 11} cy={0} r={3} fill={TONE_DOT[edge.tone]} />
+                    <text x={6} y={3.8} textAnchor="middle" fontSize="10.5" fontWeight="500" fill="#3a3a42">{edge.label}</text>
+                  </g>
                 </g>
-              </g>
-            )
-          })}
-          {nodes.map((node) => {
-            const point = at(node.id)
-            const selected = openId === node.id
-            const r = radius(node.id)
-            return (
-              <g
-                key={node.id}
-                ref={(element) => {
-                  if (element) nodeRefs.current.set(node.id, element)
-                  else nodeRefs.current.delete(node.id)
-                }}
-                className="graph-node"
-                transform={`translate(${point.x} ${point.y})`}
-                role="button"
-                tabIndex={0}
-                aria-label={node.name}
-                aria-pressed={selected}
-                style={{ cursor: "pointer" }}
-                onPointerDown={(event) => {
-                  event.stopPropagation()
-                  const here = local(event)
-                  const origin = at(node.id)
-                  drag.current = { id: node.id, x: here.x, y: here.y, ox: origin.x - here.x, oy: origin.y - here.y, moved: false }
-                  event.currentTarget.setPointerCapture(event.pointerId)
-                }}
-                onClick={() => {
-                  if (skipClick.current) {
-                    skipClick.current = false
-                    return
-                  }
-                  setOpenId(node.id)
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" || event.key === " ") {
-                    event.preventDefault()
-                    setOpenId(node.id)
-                  }
-                }}
-                onPointerEnter={() => {
-                  hoverRef.current = node.id
-                  applyFocus(node.id)
-                }}
-                onPointerLeave={() => {
-                  if (hoverRef.current !== node.id) return
-                  hoverRef.current = null
-                  applyFocus(openRef.current)
-                }}
-              >
-                {selected ? <circle r={r + 7} fill="#5B4BFF" opacity="0.1" /> : null}
-                <circle className="node-disc" r={r + 1} cy={3} fill="#17171C" opacity="0.07" />
-                <circle className="node-disc" r={r} fill="#FFFFFF" stroke={selected ? "#5B4BFF" : "#EBEBE8"} strokeWidth={selected ? 1.5 : 1} />
-                <circle
-                  className="node-disc"
-                  r={r - 5}
-                  style={node.self
-                    ? { fill: "#5B4BFF" }
-                    : { fill: `oklch(0.955 0.03 ${hueOf(node.name)})`, stroke: `oklch(0.88 0.04 ${hueOf(node.name)} / 0.55)`, strokeWidth: 1 }}
-                />
-                <text
-                  textAnchor="middle"
-                  y="4.5"
-                  fontSize={node.self ? 15 : 13}
-                  fontWeight="600"
-                  letterSpacing="-0.02em"
-                  style={{ fill: node.self ? "#FFFFFF" : `oklch(0.46 0.11 ${hueOf(node.name)})` }}
+              )
+            })}
+
+            {nodes.map((node, index) => {
+              const point = at(node.id)
+              const isOpen = openId === node.id
+              const r = radiusOf(node)
+              const hue = hueOf(node.name)
+              return (
+                <g
+                  key={node.id}
+                  ref={(element) => {
+                    if (element) nodeRefs.current.set(node.id, element)
+                    else nodeRefs.current.delete(node.id)
+                  }}
+                  className="graph-node"
+                  data-role={node.role}
+                  transform={`translate(${point.x} ${point.y})`}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={node.self ? `${node.name} (you)` : `${node.name}${node.status ? `, ${node.status}` : ""}`}
+                  aria-pressed={isOpen}
+                  onPointerDown={(event) => {
+                    event.stopPropagation()
+                    const here = local(event)
+                    const origin = at(node.id)
+                    drag.current = { id: node.id, x: here.x, y: here.y, ox: origin.x - here.x, oy: origin.y - here.y, moved: false }
+                    event.currentTarget.setPointerCapture(event.pointerId)
+                  }}
+                  onClick={() => {
+                    if (skipClick.current) {
+                      skipClick.current = false
+                      return
+                    }
+                    choose(node.id)
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault()
+                      choose(node.id)
+                    }
+                  }}
+                  onPointerEnter={() => {
+                    hoverRef.current = node.id
+                    applyView()
+                  }}
+                  onPointerLeave={() => {
+                    if (hoverRef.current !== node.id) return
+                    hoverRef.current = null
+                    applyView()
+                  }}
                 >
-                  {initialsOf(node.name)}
-                </text>
-                <text y={r + 18} textAnchor="middle" fontSize="12" fontWeight="600" fill="#17171C">
-                  {node.name}
-                </text>
-                <text y={r + 32} textAnchor="middle" fontSize="10.5" fill="#6C6C75">
-                  {node.line}
-                </text>
-              </g>
-            )
-          })}
-        </svg>
+                  <g className="node-body" style={{ animationDelay: `${40 + index * 14}ms` }}>
+                    <circle r={r + 12} fill="transparent" />
+                    <circle className="node-focus" r={r + 9} fill="none" />
+                    {isOpen ? <circle className="node-select" r={r + 8} /> : null}
+                    {node.self ? <circle className="you-pulse" r={r + 3} /> : <circle className="node-halo" data-tone={node.tone} r={r + 4} fill="none" />}
+                    <circle className="node-disc" r={r + 0.5} cy={2.5} fill="#17171c" opacity={0.08} />
+                    <circle className="node-disc" r={r} fill="#fff" stroke="#ebebe8" />
+                    <circle
+                      className="node-disc"
+                      r={r - 4.5}
+                      style={node.self ? { fill: "#5b4bff" } : { fill: `oklch(0.955 0.03 ${hue})`, stroke: `oklch(0.88 0.04 ${hue} / 0.55)`, strokeWidth: 1 }}
+                    />
+                    <text textAnchor="middle" y={node.self ? 5.5 : 4.5} fontSize={node.self ? 16 : 12.5} fontWeight={600} letterSpacing="-0.02em" style={{ fill: node.self ? "#fff" : `oklch(0.46 0.11 ${hue})` }}>
+                      {initialsOf(node.name)}
+                    </text>
+                    {node.tone === "attention" && !node.self ? (
+                      <g transform={`translate(${r * 0.74} ${-r * 0.74})`}>
+                        <circle className="node-ping" r={6} />
+                        <circle r={5} fill="#e8890c" stroke="#fff" strokeWidth={1.75} />
+                      </g>
+                    ) : null}
+                    <text className="graph-label" textAnchor="middle" y={r + 18} fontSize={12} fontWeight={600} fill="#17171c">{node.name}</text>
+                    <text className="graph-label" textAnchor="middle" y={r + 32} fontSize={10.5} fill="#6c6c75">{node.self ? "You" : clip(node.line, 26)}</text>
+                  </g>
+                </g>
+              )
+            })}
+          </svg>
         </div>
       </div>
-      <ZoomBar
-        label={zoomLabel}
-        onIn={() => zoomBy(1.25)}
-        onOut={() => zoomBy(1 / 1.25)}
-        onReset={() => glideTo({ x: 0, y: 0, k: 1 })}
-      />
+
+      <div ref={toolbar} className="graph-toolbar">
+        <label className="graph-search">
+          <Search aria-hidden />
+          <input
+            ref={searchRef}
+            aria-label="Find someone on the map"
+            placeholder="Find someone"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                setQuery("")
+                event.currentTarget.blur()
+              } else if (event.key === "Enter" && hits[0]) {
+                choose(hits[0].id)
+                event.currentTarget.blur()
+              }
+            }}
+          />
+          {query ? <button type="button" aria-label="Clear search" className="graph-search-clear" onClick={() => setQuery("")}><X aria-hidden /></button> : <kbd className="kbd max-md:hidden" aria-hidden>/</kbd>}
+        </label>
+        <div role="group" aria-label="Show routes" className="graph-filters">
+          {FILTERS.map((item) => (
+            <button key={item.id} type="button" className="graph-filter" aria-pressed={filter === item.id} data-tone={item.id === "all" ? undefined : item.id} onClick={() => setFilter(item.id)}>
+              {item.id === "all" ? null : <span className="status-dot" />}
+              {item.label}
+              <span className="graph-filter-count tnum">{counts[item.id]}</span>
+            </button>
+          ))}
+        </div>
+        {query ? <p className="graph-hint" role="status">{hits.length ? `${hits.length} ${hits.length === 1 ? "match" : "matches"}. Press Enter to open the first.` : "No one on the map matches that."}</p> : null}
+      </div>
+
+      <div ref={dock} className="graph-dock">
+        <div className="graph-zoom" role="group" aria-label="Zoom">
+          <button type="button" aria-label="Zoom out" className="graph-zoom-btn" onClick={() => zoomBy(1 / 1.25)}><Minus aria-hidden /></button>
+          <button ref={zoomLabel} type="button" aria-label="Reset zoom" className="graph-zoom-label tnum" onClick={() => { touched.current = true; moveCamera({ ...camera.current, k: 1 }, true) }}>100%</button>
+          <button type="button" aria-label="Zoom in" className="graph-zoom-btn" onClick={() => zoomBy(1.25)}><Plus aria-hidden /></button>
+          <span className="graph-zoom-rule" aria-hidden />
+          <button type="button" aria-label="Fit map to screen" title="Fit to screen" className="graph-zoom-btn" onClick={() => { touched.current = false; fit(true) }}><Maximize aria-hidden /></button>
+        </div>
+        <Legend />
+      </div>
+
       {rendered && open ? (
-        <Profile node={open} shown={shown} onClose={() => setOpenId(null)} onOpenThread={() => router.push(open.self ? "/inbox?view=stan" : `/people?person=${encodeURIComponent(open.id)}`)} />
+        <Sheet
+          node={open}
+          shown={shown}
+          counts={counts}
+          onClose={() => setOpenId(null)}
+          onGo={choose}
+          onView={() => router.push(open.self ? "/inbox?view=stan" : `/people?person=${encodeURIComponent(open.id)}`)}
+        />
       ) : null}
     </section>
   )
 }
 
-function ZoomBar({
-  label,
-  onIn,
-  onOut,
-  onReset,
-}: {
-  label: React.RefObject<HTMLButtonElement | null>
-  onIn: () => void
-  onOut: () => void
-  onReset: () => void
-}) {
+function Legend() {
   return (
-    <div className="absolute bottom-4 left-4 z-10 flex items-center gap-0.5 rounded-lg bg-white p-1 shadow-[var(--shadow-float)]">
-      <button type="button" aria-label="Zoom out" className="pressable h-7 w-7 rounded-md text-[15px] text-ink-soft hover:bg-[var(--hover)]" onClick={onOut}>
-        −
-      </button>
-      <button ref={label} type="button" aria-label="Reset zoom" className="pressable tnum h-7 min-w-12 rounded-md px-2 text-[12px] font-medium text-mute hover:bg-[var(--hover)]" onClick={onReset}>
-        100%
-      </button>
-      <button type="button" aria-label="Zoom in" className="pressable h-7 w-7 rounded-md text-[15px] text-ink-soft hover:bg-[var(--hover)]" onClick={onIn}>
-        +
-      </button>
+    <div className="graph-legend max-md:hidden" aria-label="Map key">
+      <span className="graph-legend-item"><span className="graph-legend-ring" data-tone="attention" />Needs you</span>
+      <span className="graph-legend-item"><span className="graph-legend-ring" data-tone="progress" />In progress</span>
+      <span className="graph-legend-item"><span className="graph-legend-ring" data-tone="done" />Connected</span>
+      <span className="graph-legend-item"><span className="graph-legend-ring" data-tone="closed" />Closed</span>
+      <span className="graph-legend-sep max-xl:hidden" aria-hidden />
+      <span className="graph-legend-item text-faint max-xl:hidden">Inner ring asks, outer ring meets</span>
     </div>
   )
 }
 
-function radius(id: string) {
-  return id === "you" ? 36 : 28
+function Sheet({ node, shown, counts, onClose, onGo, onView }: {
+  node: GraphNode
+  shown: boolean
+  counts: GraphModel["counts"]
+  onClose: () => void
+  onGo: (id: string) => void
+  onView: () => void
+}) {
+  const profile = profileLink(node.platform, node.handle)
+  const handle = node.handle ? node.handle.replace(/^@/, "") : ""
+  // A connector with no introduction of their own is summarised, not given an alert-coloured status.
+  const summary = node.role === "connector" && node.status.startsWith("Can introduce")
+  return (
+    <aside data-open={shown ? "true" : "false"} aria-label={`${node.name} on the map`} className="profile-sheet graph-sheet">
+      <div className="graph-sheet-head">
+        <span className="graph-sheet-kicker">{node.self ? "Your map" : node.role === "connector" ? "Can introduce you" : "Wants an introduction"}</span>
+        <button type="button" aria-label="Close" className="icon-btn -mr-1.5" onClick={onClose}><X aria-hidden /></button>
+      </div>
+      <div className="graph-sheet-body">
+        <div className="flex items-center gap-3">
+          {node.self ? <span className="graph-you-avatar">{initialsOf(node.name)}</span> : <Avatar name={node.name} size={48} />}
+          <div className="min-w-0">
+            <h2 className="graph-sheet-name">{node.name}</h2>
+            <p className="graph-sheet-line">{node.self ? "Everyone StanOS is working on for you" : node.about || "In an introduction"}</p>
+          </div>
+        </div>
+
+        {node.self ? (
+          <ul className="graph-stats">
+            {(["attention", "progress", "done", "closed"] as const).map((tone) => (
+              <li key={tone}><span className="status-dot" style={{ background: TONE_DOT[tone] }} />{TONE_LABEL[tone]}<span className="tnum ml-auto font-medium text-ink">{counts[tone]}</span></li>
+            ))}
+          </ul>
+        ) : (
+          <>
+            <div className="mt-3.5 flex flex-wrap items-center gap-1.5">
+              {node.status ? summary ? <span className="chip">{node.status}</span> : <StatusBadge tone={node.tone}>{node.status}</StatusBadge> : null}
+              {node.city ? <span className="chip"><MapPin aria-hidden />{node.city}</span> : null}
+              {profile ? (
+                <a href={profile} target="_blank" rel="noopener noreferrer" className="chip">{node.platform} @{handle}<ArrowUpRight aria-hidden /></a>
+              ) : handle ? <span className="chip">{node.platform} @{handle}</span> : null}
+            </div>
+
+            {node.route.length > 1 ? (
+              <section className="graph-sheet-section">
+                <h3>Route</h3>
+                <ol className="graph-route">
+                  {node.route.map((step, index) => (
+                    <li key={`${step.id}-${index}`}>
+                      <button type="button" onClick={() => onGo(step.id)} disabled={step.id === node.id}>
+                        {step.id === YOU ? <span className="graph-you-dot">{initialsOf(step.name)}</span> : <Avatar name={step.name} size={22} />}
+                        <span className="min-w-0 truncate">{step.id === YOU ? "You" : step.name}</span>
+                        {step.id === node.id ? <span className="graph-route-here">Here</span> : null}
+                      </button>
+                    </li>
+                  ))}
+                </ol>
+              </section>
+            ) : null}
+
+            {node.take ? (
+              <section className="graph-sheet-section">
+                <h3>Why this route</h3>
+                <p className="graph-sheet-text">{node.take}</p>
+              </section>
+            ) : null}
+
+            {node.audience ? <p className="graph-sheet-text mt-3">{node.audience}</p> : null}
+
+            {node.reach.length ? (
+              <section className="graph-sheet-section">
+                <h3>Can introduce you to</h3>
+                <ul className="graph-reach">
+                  {node.reach.map((person) => (
+                    <li key={person.id}>
+                      <button type="button" onClick={() => onGo(person.id)}>
+                        <Avatar name={person.name} size={22} />
+                        <span className="min-w-0 flex-1 truncate">{person.name}</span>
+                        <span className="status-dot" style={{ background: TONE_DOT[person.tone] }} title={TONE_LABEL[person.tone]} />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ) : null}
+          </>
+        )}
+      </div>
+      <div className="graph-sheet-foot">
+        <button type="button" className="btn btn-primary w-full" style={{ height: 34 }} onClick={onView}>{node.self ? "Text StanOS" : "View person"}</button>
+      </div>
+    </aside>
+  )
+}
+
+function clip(text: string, max: number) {
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text
 }
 
 function curve(from: Point, to: Point, r1: number, r2: number, bend: number) {
@@ -456,10 +670,10 @@ function curve(from: Point, to: Point, r1: number, r2: number, bend: number) {
   const len = Math.hypot(dx, dy) || 1
   const ux = dx / len
   const uy = dy / len
-  const x1 = from.x + ux * (r1 + 10)
-  const y1 = from.y + uy * (r1 + 10)
-  const x2 = to.x - ux * (r2 + 10)
-  const y2 = to.y - uy * (r2 + 10)
+  const x1 = from.x + ux * (r1 + 8)
+  const y1 = from.y + uy * (r1 + 8)
+  const x2 = to.x - ux * (r2 + 8)
+  const y2 = to.y - uy * (r2 + 8)
   const cx = (x1 + x2) / 2 - uy * bend
   const cy = (y1 + y2) / 2 + ux * bend
   return {
@@ -467,85 +681,4 @@ function curve(from: Point, to: Point, r1: number, r2: number, bend: number) {
     lx: 0.25 * x1 + 0.5 * cx + 0.25 * x2,
     ly: 0.25 * y1 + 0.5 * cy + 0.25 * y2,
   }
-}
-
-function Profile({
-  node,
-  shown,
-  onClose,
-  onOpenThread,
-}: {
-  node: GraphNode
-  shown: boolean
-  onClose: () => void
-  onOpenThread: () => void
-}) {
-  const profile = profileLink(node.platform, node.handle)
-
-  return (
-    <aside
-      data-open={shown ? "true" : "false"}
-      className="profile-sheet absolute right-4 top-4 z-20 w-[288px] max-w-[calc(100%-32px)] rounded-xl bg-white shadow-[var(--shadow-float)]"
-    >
-      <div className="flex flex-col items-center px-4 pb-4 pt-3">
-        <div className="flex w-full items-center justify-between">
-          <button type="button" aria-label="Close profile" className="pressable flex h-7 w-7 items-center justify-center rounded-md text-[17px] leading-none text-mute hover:bg-[var(--hover)] hover:text-ink" onClick={onClose}>
-            ×
-          </button>
-          <button type="button" className="btn btn-secondary btn-sm" onClick={onOpenThread}>
-            {node.self ? "Text StanOS" : "View person"}
-          </button>
-        </div>
-        <span className="mt-2"><Avatar name={node.name} size={56} /></span>
-        <h2 className="mt-3 text-[16px] font-semibold tracking-[-0.015em]">{node.name}</h2>
-        <p className="mt-0.5 px-3 text-center text-[12px] leading-5 text-mute">{node.about}</p>
-        {node.audience ? <p className="mt-2 text-[12px] text-mute">{node.audience}</p> : null}
-        {node.take ? <div className="mt-4 w-full rounded-lg bg-[#f7f7f5] p-3">
-          <p className="text-[11px] font-medium text-faint">Connection evidence</p>
-          <p className="mt-1 text-[12px] leading-[1.55] text-ink-soft">{node.take}</p>
-        </div> : null}
-        {profile ? (
-          <a href={profile} target="_blank" rel="noopener noreferrer" className="chip mt-3">
-            <PlatformIcon platform={node.platform} />
-            {node.handle ? `@${node.handle}` : node.platform}
-          </a>
-        ) : (
-          <p className="chip mt-3">
-            <PlatformIcon platform={node.platform} />
-            {node.handle ? `@${node.handle}` : node.platform}
-          </p>
-        )}
-      </div>
-    </aside>
-  )
-}
-
-function PlatformIcon({ platform }: { platform: string }) {
-  const common = "h-4 w-4 text-mute"
-  if (platform === "X") {
-    return (
-      <svg viewBox="0 0 24 24" className={common} aria-hidden>
-        <path fill="currentColor" d="M14.7 10.3 22 2h-2.2l-6.3 7.2L8.2 2H2l7.7 11L2 22h2.2l6.8-7.8L15.6 22H22l-7.3-11.7Zm-2.4 2.8-.8-1.1L5 3.5h2.4l5 7.1.8 1.1 6.6 9.3h-2.4l-5.1-7.9Z" />
-      </svg>
-    )
-  }
-  if (platform === "LinkedIn") {
-    return (
-      <svg viewBox="0 0 24 24" className={common} aria-hidden>
-        <path fill="currentColor" d="M4.7 3.3A2.2 2.2 0 1 0 4.7 7.7 2.2 2.2 0 0 0 4.7 3.3ZM3 9h3.4v12H3V9Zm5.6 0H12v1.6h.1c.5-.9 1.6-1.8 3.4-1.8 3.6 0 4.3 2.4 4.3 5.5V21H16.4v-5.3c0-1.3 0-2.9-1.8-2.9s-2 1.4-2 2.8V21H8.6V9Z" />
-      </svg>
-    )
-  }
-  if (platform === "Instagram") {
-    return (
-      <svg viewBox="0 0 24 24" className={common} aria-hidden>
-        <path fill="currentColor" d="M8 3h8a5 5 0 0 1 5 5v8a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5V8a5 5 0 0 1 5-5Zm0 2a3 3 0 0 0-3 3v8a3 3 0 0 0 3 3h8a3 3 0 0 0 3-3V8a3 3 0 0 0-3-3H8Zm9.2 1.3a1.2 1.2 0 1 1 0 2.4 1.2 1.2 0 0 1 0-2.4ZM12 8.2A3.8 3.8 0 1 1 8.2 12 3.8 3.8 0 0 1 12 8.2Zm0 2A1.8 1.8 0 1 0 13.8 12 1.8 1.8 0 0 0 12 10.2Z" />
-      </svg>
-    )
-  }
-  return (
-    <svg viewBox="0 0 24 24" className={common} aria-hidden>
-      <circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" strokeWidth="2" />
-    </svg>
-  )
 }
