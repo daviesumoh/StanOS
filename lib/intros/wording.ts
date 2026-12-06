@@ -2,6 +2,7 @@
 // with the live intro, request goal and seed names. One place, so the rules the draft eval
 // checks (YES/NO question, no invented relationships, no private signals to others) hold here.
 
+import { viaOf } from "@/lib/intros/via"
 import { fixturePerson } from "@/lib/directory"
 import type { IntroRow, Store } from "@/lib/db/memory"
 import { askFriend, askTarget, proposal } from "@/lib/ranking/drafts.ts"
@@ -19,10 +20,13 @@ export function purposeOf(goal: Partial<Goal> | null | undefined): string {
   }
 }
 
-function names(intro: IntroRow) {
-  const friend = intro.friend_id ? fixturePerson(intro.friend_id) : null
-  const target = fixturePerson(intro.target_id)
-  const handle = target?.handles.find((h) => h.platform === "instagram")?.handle ?? target?.handles[0]?.handle
+function names(store: Store, intro: IntroRow) {
+  const people = store.snapshot().people
+  const friend = intro.friend_id ? people.find((person) => person.id === intro.friend_id) ?? fixturePerson(intro.friend_id) : null
+  const target = people.find((person) => person.id === intro.target_id) ?? fixturePerson(intro.target_id)
+  const handles = store.listHandles(intro.target_id)
+  const knownHandles = handles.length ? handles : fixturePerson(intro.target_id)?.handles ?? []
+  const handle = knownHandles.find((h) => h.platform === "instagram")?.handle ?? knownHandles[0]?.handle
   return {
     friend: friend?.name ?? undefined,
     target: target?.name ?? "them",
@@ -36,41 +40,52 @@ function goalOf(store: Store, intro: IntroRow): Partial<Goal> | null {
 }
 
 /** StanOS → user: the suggested path, with how many others remain. */
+/** What the intro is about: the parsed kind, else the request's own "for …" / "about …" phrase. */
+export function purposeFor(store: Store, intro: IntroRow): string {
+  const p = purposeOf(goalOf(store, intro))
+  if (p) return p
+  const text = intro.request_id ? store.findRequest(intro.request_id)?.text ?? "" : ""
+  const m = text.split("\n").pop()?.match(/\b(?:for|about|to talk about|to discuss)\s+((?:a|an|the|my|our|some)\s+)?([a-z0-9][^.?!,;]{2,40}?)(?:\s+(?:next|this|on|in|at)\b.*)?[.?!]*$/i)
+  return m ? `${m[1] ?? ""}${m[2]}`.trim() : ""
+}
+
 export function proposalText(store: Store, intro: IntroRow): string {
-  const n = names(intro)
+  const n = names(store, intro)
+  const via = viaOf(intro.id)
   const alternatives = store.listIntros().filter((i) => i.id !== intro.id && i.user_id === intro.user_id && i.request_id === intro.request_id && i.status === "proposed").length
   return proposal({
     user: "you",
     friend: n.friend,
     target: n.targetHandle,
     reason: intro.reason ?? "",
-    purpose: purposeOf(goalOf(store, intro)),
+    purpose: purposeFor(store, intro),
     alternatives,
+    via: via ? (store.snapshot().people.find((p) => p.id === via) ?? fixturePerson(via))?.name?.split(/\s+/)[0] : undefined,
   })
 }
 
 /** StanOS → friend: states only the observed tie. */
 export function friendAskText(store: Store, intro: IntroRow, requesterName: string): string {
-  const n = names(intro)
+  const n = names(store, intro)
   if (!intro.friend_id || !n.friend) throw new Error("friendAskText needs a friend")
   return askFriend({
     user: requesterName,
     friend: n.friend,
     target: n.target,
     reason: intro.reason ?? "",
-    purpose: purposeOf(goalOf(store, intro)),
+    purpose: purposeFor(store, intro),
     tie: tieFor(store, intro.friend_id, intro.target_id),
   })
 }
 
 /** StanOS → target, via the friend or directly. */
 export function targetAskText(store: Store, intro: IntroRow, requesterName: string): string {
-  const n = names(intro)
+  const n = names(store, intro)
   return askTarget({
     user: requesterName,
     friend: n.friend,
     target: n.target,
     reason: "",
-    purpose: purposeOf(goalOf(store, intro)),
+    purpose: purposeFor(store, intro),
   })
 }

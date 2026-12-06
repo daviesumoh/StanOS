@@ -11,6 +11,8 @@ export type Person = {
   role: string | null
   handles: Array<{ platform: Platform; handle: string; followers: number | null; platform_user_id: string | null }>
   is_user: boolean
+  /** my_network only: how the sender knows them (their own data, so it's theirs to see). */
+  tie?: { topics?: string[]; label?: string | null; sources: string[]; email_domain: string | null; email_count: number; last_email_at: string | null; dm_count?: number; last_dm_at?: string | null; met_count: number; last_met_at: string | null; i_follow: boolean; follows_me: boolean }
 }
 
 export type ToolContext = {
@@ -39,6 +41,11 @@ export type LookupPersonInput = {
 
 export type MyNetworkInput = {
   filter?: { city?: string; platform?: Platform }
+  /** Only people whose topics, relationship label, bio, role or company mention this. */
+  about?: string
+  /** "recent" (default): latest email or meeting first; "strongest": most emails, meetings and mutual follows. */
+  sort?: "recent" | "strongest"
+  limit?: number
 }
 
 export type FindPathsInput = {
@@ -55,6 +62,10 @@ export type PathIntro = {
   signals?: IntroSignals
   /** Tracked-link code for Stan sale attribution (intros.link_code). */
   link_code?: string
+  /** Two hops: friend_id asks via_id, who knows the target (lib/intros/via.ts). */
+  via_id?: string | null
+  /** The via's first name, for the proposal ("Want me to ask Ben to ask Cleo?"). */
+  via?: string
 }
 
 export type IntroSignals = { user_friend: number; friend_target: number; availability: number; yes_rate: number }

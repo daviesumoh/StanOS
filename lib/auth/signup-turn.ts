@@ -1,5 +1,5 @@
 export const SOCIAL_ASK =
-  "Send whichever you want to connect: LinkedIn, X, Instagram, or TikTok. A handle is enough, like @name. Text skip if you'd rather do this later."
+  "Which accounts do you have? Send just the ones you use, each with its app, like:\nig @name\nx @name\ntiktok @name\nlinkedin.com/in/name\nOr text SKIP."
 
 const GREETING = /^(hi|hey|hello|yo|sup|hiya|start|help)[.!?\s]*$/i
 const SKIP = /^(skip|none|later|not now|no thanks|no)[.!?\s]*$/i
@@ -24,6 +24,8 @@ export type SignupAdvance =
       password?: string
       handles?: SignupHandle[]
       socialsSkipped?: boolean
+      /** A handle sent without its app: the reply asks which app; the next text answers. */
+      askApp?: string
     }
 
 /** Same account order on every surface. Text already has the phone, so it asks for the rest. */
@@ -31,12 +33,10 @@ export function continueSignup(state: SignupState, text: string): SignupAdvance 
   if (state.handles.length > 0 || state.socialsSkipped) return { done: true }
 
   const message = text.trim()
-  // A name we already have (a card or a text) plus two handles is the social step, not a new account form.
+  // A name we already have (a card or a text) plus handles with their apps is the social step.
   if (state.name && !state.hasPassword) {
     const early = parseSocials(message)
-    if (early.some((item) => item.platform === "instagram") && early.some((item) => item.platform === "x")) {
-      return { done: false, reply: "On it.", handles: early }
-    }
+    if (early.length && !bareHandles(message).length) return { done: false, reply: savedHandles(early), handles: early }
   }
   if (!state.name) {
     if (!isName(message)) return { done: false, reply: "What's your name?" }
@@ -45,19 +45,35 @@ export function continueSignup(state: SignupState, text: string): SignupAdvance 
   if (!state.email) {
     const email = message.toLowerCase()
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { done: false, reply: "What's your email?" }
-    return { done: false, reply: "Set a password for this account. Use at least 8 characters.", email }
-  }
-  if (!state.hasPassword) {
-    if (message.length < 8) return { done: false, reply: "Use at least 8 characters for the password." }
-    return { done: false, reply: SOCIAL_ASK, password: message }
+    // No password over text: it would sit in the chat forever. "web login" sets one when wanted.
+    return { done: false, reply: SOCIAL_ASK, email }
   }
 
   if (SKIP.test(message)) {
     return { done: false, reply: "You're set. Text me who you want to meet.", socialsSkipped: true }
   }
   const handles = parseSocials(message)
+  const bare = bareHandles(message)
+  if (!handles.length && bare.length) return { done: false, reply: whichApp(bare[0]), askApp: bare[0] }
   if (!handles.length) return { done: false, reply: SOCIAL_ASK }
-  return { done: false, reply: "On it.", handles }
+  const skipped = bare.length ? ` I left out ${bare.map((h) => `@${h}`).join(", ")}: send it with its app, like "ig @${bare[0]}".` : ""
+  return { done: false, reply: `${savedHandles(handles)}${skipped}`, handles }
+}
+
+const APP_NAMES: Record<SignupHandle["platform"], string> = { instagram: "Instagram", x: "X", tiktok: "TikTok", linkedin: "LinkedIn" }
+
+export const whichApp = (handle: string) => `Which app is @${handle} on? Reply ig, x, tiktok or linkedin.`
+
+/** "Got it: Instagram @a, X @b. On it." with how to fix one. */
+export function savedHandles(handles: SignupHandle[]): string {
+  const list = handles.map((h) => `${APP_NAMES[h.platform]} ${h.platform === "linkedin" ? h.handle : `@${h.handle}`}`).join(", ")
+  return `Got it: ${list}. On it. To fix or add one later, text it with its app, like "x @name".`
+}
+
+/** The answer to whichApp: "ig", "it's my x", "tiktok". */
+export function appAnswer(text: string): SignupHandle["platform"] | null {
+  const m = text.trim().toLowerCase().match(/^(?:it'?s\s+|that'?s\s+|on\s+)?(?:my\s+)?(instagram|insta|ig|x|twitter|tiktok|tt|linkedin|li)[.!]?$/)
+  return m ? platformOf(m[1]) : null
 }
 
 function isName(value: string) {
@@ -69,30 +85,53 @@ function cleanName(value: string) {
   return value.replace(/\s+/g, " ").trim()
 }
 
+/**
+ * Handles with their app: "ig @name", "x: name", "my tiktok is @name", or a profile link
+ * (instagram.com/name, x.com/name, tiktok.com/@name, linkedin.com/in/name). A handle with no app
+ * is never guessed: see bareHandles.
+ */
 export function parseSocials(text: string): SignupHandle[] {
   const found: SignupHandle[] = []
-  const labeled =
-    /\b(instagram|ig|linkedin|tiktok|twitter|x)\b[^@\n]{0,24}@([a-z0-9._-]+)/gi
-  for (const match of text.matchAll(labeled)) {
-    const handle = match[2]?.toLowerCase()
-    const platform = platformOf(match[1] ?? "")
-    if (handle && platform) found.push({ platform, handle })
+  const links: [RegExp, SignupHandle["platform"]][] = [
+    [/(?:https?:\/\/)?(?:www\.)?instagram\.com\/([a-z0-9._]+)/gi, "instagram"],
+    [/(?:https?:\/\/)?(?:www\.)?(?:x|twitter)\.com\/([a-z0-9_]+)/gi, "x"],
+    [/(?:https?:\/\/)?(?:www\.)?tiktok\.com\/@?([a-z0-9._]+)/gi, "tiktok"],
+    [/(?:https?:\/\/)?(?:[a-z]{2,3}\.)?linkedin\.com\/in\/([a-z0-9-_%]+)/gi, "linkedin"],
+  ]
+  let rest = text
+  for (const [re, platform] of links) {
+    for (const m of text.matchAll(re)) { found.push({ platform, handle: m[1].toLowerCase() }); rest = rest.replace(m[0], " ") }
   }
-  if (found.length) return dedupe(found)
-  const bare = [...text.matchAll(/@([a-z0-9._-]+)/gi)].map((match) => match[1]?.toLowerCase()).filter(Boolean) as string[]
-  if (bare[0]) found.push({ platform: "instagram", handle: bare[0] })
-  if (bare[1]) found.push({ platform: "x", handle: bare[1] })
-  if (bare[2]) found.push({ platform: "linkedin", handle: bare[2] })
-  if (bare[3]) found.push({ platform: "tiktok", handle: bare[3] })
-  return found
+  // "ig @name", "x: name", "instagram is @name", "my twitter: @name"
+  const labeled = /\b(instagram|insta|ig|linkedin|li|tiktok|tt|twitter|x)\b\s*(?:is|=|:|-|handle|username|account)?\s*(?:is|:)?\s*@?([a-z0-9._-]{1,30})\b/gi
+  for (const m of rest.matchAll(labeled)) {
+    const platform = platformOf(m[1] ?? "")
+    const handle = m[2]?.toLowerCase()
+    if (!platform || !handle || /^(is|and|my|the|handle|username|account)$/.test(handle)) continue
+    found.push({ platform, handle })
+  }
+  // "@name on ig", "@name (x)"
+  // Needs a connector on the same line, so "ig @a\nx @b" doesn't also read "@a … x".
+  for (const m of rest.matchAll(/@([a-z0-9._-]+)[ \t]*(?:on|for|\(|-)[ \t]*(?:my[ \t]+)?\b(instagram|insta|ig|linkedin|tiktok|twitter|x)\b/gi)) {
+    const platform = platformOf(m[2] ?? "")
+    const handle = m[1].toLowerCase()
+    if (platform && !found.some((f) => f.handle === handle)) found.push({ platform, handle })
+  }
+  return dedupe(found)
+}
+
+/** @handles in the text that no app was given for. */
+export function bareHandles(text: string): string[] {
+  const named = new Set(parseSocials(text).map((h) => h.handle))
+  return [...text.matchAll(/@([a-z0-9._-]+)/gi)].map((m) => m[1].toLowerCase()).filter((h) => !named.has(h))
 }
 
 function platformOf(word: string): SignupHandle["platform"] | null {
   const value = word.toLowerCase()
-  if (value === "instagram" || value === "ig") return "instagram"
+  if (value === "instagram" || value === "ig" || value === "insta") return "instagram"
   if (value === "x" || value === "twitter") return "x"
-  if (value === "linkedin") return "linkedin"
-  if (value === "tiktok") return "tiktok"
+  if (value === "linkedin" || value === "li") return "linkedin"
+  if (value === "tiktok" || value === "tt") return "tiktok"
   return null
 }
 

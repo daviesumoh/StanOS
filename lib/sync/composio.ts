@@ -27,10 +27,19 @@ async function call<T>(path: string, body: unknown, o: ComposioOptions, method =
   return (await res.json()) as T
 }
 
+/** Deletes a connected account at Composio (the user's tokens go with it). */
+export async function deleteAccount(accountId: string, o: ComposioOptions = {}): Promise<void> {
+  const key = o.apiKey ?? process.env.COMPOSIO_API_KEY
+  if (!key) return
+  const f = o.fetch ?? (globalThis.fetch as unknown as Fetch)
+  const res = await f(`${o.base ?? "https://backend.composio.dev"}/api/v3/connected_accounts/${encodeURIComponent(accountId)}`, { method: "DELETE", headers: { "x-api-key": key } })
+  if (!res.ok && res.status !== 404) throw new ComposioError(res.status, `composio delete → ${res.status}`)
+}
+
 /** A Connect Link for one toolkit ("gmail", "googlecalendar"), owned by our user id. */
-export async function connectLink(userId: string, toolkit: string, o: ComposioOptions = {}): Promise<{ url: string; accountId: string }> {
+export async function connectLink(userId: string, toolkit: string, o: ComposioOptions = {}, callbackUrl?: string): Promise<{ url: string; accountId: string }> {
   const s = await call<{ session_id: string }>("/tool_router/session", { user_id: userId, toolkits: { enable: [toolkit] } }, o)
-  const l = await call<{ redirect_url: string; connected_account_id: string }>(`/tool_router/session/${s.session_id}/link`, { toolkit }, o)
+  const l = await call<{ redirect_url: string; connected_account_id: string }>(`/tool_router/session/${s.session_id}/link`, { toolkit, ...(callbackUrl ? { callback_url: callbackUrl } : {}) }, o)
   return { url: l.redirect_url, accountId: l.connected_account_id }
 }
 

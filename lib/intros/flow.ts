@@ -1,4 +1,11 @@
 import { createHash, randomUUID } from "node:crypto"
+import { randomBytes } from "node:crypto"
+import { publicUrl } from "@/lib/cards/cards"
+import { cacheSet } from "@/lib/cache"
+import { purposeFor } from "./wording"
+import { rememberVia, viaFriendDraft, viaOf, voucherOf, vouchedDraft } from "@/lib/intros/via"
+import { network } from "@/lib/tools/network-data"
+import { safeFirstName } from "@/lib/ranking/safe-text.ts"
 import { fixturePerson } from "@/lib/directory"
 import { friendAskText, proposalText } from "@/lib/intros/wording"
 import { OpenAskConflict, type IntroRow, type Store } from "@/lib/db/memory"
@@ -54,6 +61,7 @@ export function saveProposed(store: Store, userId: string, requestId: string | n
     const existing = store.findIntro(id)
     if (existing && !(existing.user_id === userId && existing.status === "proposed")) id = randomUUID()
     const row = store.insertIntro(blankIntro({ id, userId, requestId, path }))
+    if (path.via_id) rememberVia(row.id, path.via_id)
     if (!top || row.score > top.score) top = row
   }
   return top
@@ -162,10 +170,40 @@ export async function sendAsk(input: {
 }
 
 export function askDraft(store: Store, intro: IntroRow, requesterName: string): string {
+  if (viaOf(intro.id)) return viaFriendDraft(store, intro, requesterName)
+  const voucher = voucherOf(intro.id)
+  if (voucher) return vouchedDraft(store, intro, requesterName, voucher)
   return friendAskText(store, intro, requesterName)
 }
 
-export async function openIntro(input: {
+/**
+ * Connect an intro (a group, a handoff or a forward), then send each side the walk-up brief
+ * (lib/intros/brief.ts): who to look for, an opener, and the event if there is one.
+ */
+export async function openIntro(input: { store: Store; intro: IntroRow; messenger: Messenger }): Promise<string> {
+  // Never connect someone with themselves (same person, or the same phone under two records).
+  const me = input.store.findUserById(input.intro.user_id)
+  const them = person(input.intro.target_id)
+  if (me && (me.person_id === input.intro.target_id || (them?.phone && them.phone === me.phone))) {
+    input.store.updateIntro(input.intro.id, { status: "declined" })
+    return "That's you! Text me who you'd like to meet."
+  }
+  const result = await openIntroCore(input)
+  // An email intro hasn't connected anyone yet: the brief waits for a real chat.
+  if (/is emailing/.test(result)) return result
+  try {
+    const intro = input.store.findIntro(input.intro.id) ?? input.intro
+    const { briefs } = await import("./brief")
+    const b = briefs(input.store, intro)
+    const requester = input.store.findUserById(intro.user_id)
+    const target = person(intro.target_id)
+    if (b.toRequester && requester?.phone && !requester.phone.startsWith("web:")) await input.messenger.send(requester.phone, b.toRequester)
+    if (b.toTarget && target?.phone) await input.messenger.send(target.phone, b.toTarget)
+  } catch { /* the intro is made; a brief that fails to send isn't worth failing it */ }
+  return result
+}
+
+async function openIntroCore(input: {
   store: Store
   intro: IntroRow
   messenger: Messenger
@@ -198,6 +236,24 @@ export async function openIntro(input: {
     const chat = input.store.createChat({ linqChatId: sent.chatId, kind: "group", userId: intro.user_id })
     input.store.updateIntro(intro.id, { status: "connected", chat_id: chat.id, channel: "imessage" })
     return `You're in a group with ${names}.`
+  }
+  // The target isn't on StanOS but the friend has their email (Gmail): the friend gets an intro
+  // email ready to send from their own mail app, with the requester cc'd. The target's email goes
+  // only to the friend, who already has it; the requester hears back when the target replies.
+  const targetEmail = network.handles.find((h) => h.person_id === intro.target_id && h.platform === "email")?.handle
+  if (friend?.phone && targetEmail && requester?.phone) {
+    const t = safeFirstName(target?.name, "there"), r = safeFirstName(requester.name, "my friend"), f = safeFirstName(friend.name, "your friend")
+    const about = purposeFor(input.store, intro)
+    const reach = requester.email ? "" : `\n\nYou can reach ${r} at ${requester.phone}.`
+    const body = `Hi ${t},\n\nI'd love to introduce you to ${requester.name ?? r}${about ? `, who'd like to connect about ${about}` : ""}. I think you two would get along.${reach}\n\n${r}, meet ${t}. I'll let you two take it from here!\n\n${f}`
+    const mailto = `mailto:${encodeURIComponent(targetEmail)}?${[requester.email ? `cc=${encodeURIComponent(requester.email)}` : "", `subject=${encodeURIComponent(`Intro: ${t} <> ${r}`)}`, `body=${encodeURIComponent(body)}`].filter(Boolean).join("&")}`
+    // A short link that opens Mail with it filled in (the raw mailto: is a wall of %20s).
+    const code = randomBytes(5).toString("hex")
+    cacheSet("mailto", code, mailto, 30 * 86_400_000)
+    await input.messenger.send(friend.phone, `${t} isn't on StanOS, so I wrote an intro email for you to send${requester.email ? ` (${r} is cc'd)` : ""}. Tap to open it in Mail, edit anything, and send:\n${publicUrl()}/m/${code}`)
+    input.store.updateIntro(intro.id, { status: "connected", channel: "manual" })
+    // The caller texts this to the requester.
+    return `${f} is emailing ${t} to introduce you${requester.email ? `, cc'ing you at ${requester.email}` : ""}. You'll hear from ${t} directly if they're keen.`
   }
   const forwardTo = friend?.phone ?? requester?.phone
   if (forwardTo) await input.messenger.send(forwardTo, `Forward this: ${blurb}`)

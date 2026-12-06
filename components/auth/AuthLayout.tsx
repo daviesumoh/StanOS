@@ -27,7 +27,7 @@ export function AuthLayout({
         </Link>
         {action}
       </header>
-      <main className="mx-auto grid w-full max-w-6xl items-start gap-8 px-5 pb-16 md:px-8 lg:grid-cols-[minmax(0,1fr)_28rem] lg:gap-16 lg:pt-4">
+      <main className="pane-in mx-auto grid w-full max-w-6xl items-start gap-8 px-5 pb-16 md:px-8 lg:grid-cols-[minmax(0,1fr)_28rem] lg:gap-16 lg:pt-4">
         <section className="lg:sticky lg:top-8">
           <p className="text-[12px] font-medium text-faint">{step}</p>
           <h1 className="mt-2 max-w-[16ch] text-[34px] font-semibold leading-[1.05] tracking-[-0.04em] md:text-[40px]">

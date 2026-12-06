@@ -24,6 +24,7 @@ export interface PathRow {
   // null: unknown, because that following list wasn't scraped completely
   target_follows_friend: boolean | null;
   friend_follows_target: boolean | null;
+  friend_knows_target?: 'well' | 'some' | 'contact' | null;
 }
 
 export interface NetworkReader {
@@ -124,6 +125,7 @@ export async function findPaths(
           connected_before: await net.connectedBefore(row.friend_id, target),
           target_follows_friend: row.target_follows_friend,
           friend_follows_target: row.friend_follows_target,
+          friend_knows_target: row.friend_knows_target ?? null,
         },
         history: await history(row.friend_id),
         names: { friend: firstName(await net.name(row.friend_id)), target: targetName },

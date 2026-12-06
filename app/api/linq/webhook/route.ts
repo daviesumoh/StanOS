@@ -1,7 +1,8 @@
 import { getStore } from "@/lib/db/memory"
 import { handleInbound } from "@/lib/gateway/handle-inbound"
 import { ensureJobLoop } from "@/lib/jobs/runner"
-import { parseInbound } from "@/lib/linq/parse"
+import { parseInbound, parseReaction } from "@/lib/linq/parse"
+import { onReaction } from "@/lib/feedback"
 import { createLinqGroup, sendLinqMessage } from "@/lib/linq/send"
 import { verifyWebhook, WebhookVerificationError } from "@/lib/linq/verify"
 
@@ -43,6 +44,17 @@ export async function POST(request: Request) {
     body = JSON.parse(rawBody)
   } catch {
     return Response.json({ error: "invalid json" }, { status: 400 })
+  }
+
+  // A tapback on a StanOS reply: feedback (lib/feedback.ts).
+  const reaction = parseReaction(body)
+  if (reaction) {
+    const store = getStore()
+    const user = store.findUserByPhone(reaction.from)
+    if (!user || !store.claimEvent(reaction.eventId)) return Response.json({ status: "ignored" })
+    const ask = onReaction(store, { user, chatLinqId: reaction.chatId, messageLinqId: reaction.messageId, type: reaction.type, now: new Date() })
+    if (ask) await sendLinqMessage(reaction.from, ask).catch(() => undefined)
+    return Response.json({ status: "feedback" })
   }
 
   let parsed: ReturnType<typeof parseInbound>

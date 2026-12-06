@@ -1,4 +1,5 @@
 import { fixturePerson } from "@/lib/directory"
+import { handOff } from "@/lib/intros/via"
 import type { IntroRow, Store, UserRow } from "@/lib/db/memory"
 import { targetAskText } from "@/lib/intros/wording"
 import { isCancel, isSend, reviseDraft, type Reviser } from "@/lib/intros/revise"
@@ -18,15 +19,27 @@ export async function routeShortReply(input: {
   answer: "yes" | "no"
   messenger: Messenger
   now: Date
+  introId?: string
+  previewOnly?: boolean
 }): Promise<{ reply: string; introId: string | null } | null> {
   const { store, user, answer, messenger, now } = input
-  const ask = openAskFor(store, user.person_id)
+  const ask = input.introId || input.previewOnly ? null : openAskFor(store, user.person_id)
   if (ask && ask.friend_id === user.person_id && ask.status === "asking_friend") {
     if (answer === "no") {
       store.updateIntro(ask.id, { friend_answer: "no", status: "declined" })
       const next = offerNext(store, ask.request_id, ask.user_id)
       await tellUser(store, ask.user_id, next?.text ?? "They said no, and I don't have another path.", next?.introId ?? null, messenger)
       return { reply: "Got it. I won't ask again.", introId: null }
+    }
+    // Two hops: this friend vouched; now ask the person who knows the target (lib/intros/via.ts).
+    const via = handOff(store, ask)
+    if (via) {
+      const moved = store.findIntro(ask.id) as IntroRow
+      const requester = store.findUserById(ask.user_id)
+      const viaName = fixturePerson(via)?.name?.split(/\s+/)[0] ?? "them"
+      const sent = await sendAsk({ store, intro: moved, to: "friend", draft: askDraft(store, moved, requester?.name ?? "a friend"), messenger, now })
+      if (requester) await tellUser(store, requester.id, `${user.name ?? "Your friend"} is in. I'm asking ${viaName} now.`, null, messenger)
+      return { reply: sent.waiting ? `Thanks! ${viaName} has another ask open, so I'll ask when it clears.` : `Thanks! I'll ask ${viaName} and say you suggested it.`, introId: null }
     }
     store.updateIntro(ask.id, { friend_answer: "yes" })
     const target = fixturePerson(ask.target_id)
@@ -50,7 +63,7 @@ export async function routeShortReply(input: {
     }
     const opened = await openIntro({ store, intro: store.findIntro(ask.id) as IntroRow, messenger })
     if (requester) await messenger.send(requester.phone, opened)
-    return { reply: "Thanks. I'll pass the intro along.", introId: null }
+    return { reply: /is emailing/.test(opened) ? "Thanks! Send that email when you're ready, and they'll take it from there." : "Thanks. I'll pass the intro along.", introId: null }
   }
 
   if (ask && ask.target_id === user.person_id && ask.status === "asking_target") {
@@ -72,9 +85,9 @@ export async function routeShortReply(input: {
   }
 
   const chat = store.findDmByUser(user.id)
-  const proposalId = chat
+  const proposalId = input.introId ?? (chat
     ? [...store.listMessages(chat.id, 20)].reverse().find((message) => message.direction === "out" && message.intro_id)?.intro_id
-    : null
+    : null)
   const proposal = proposalId ? store.findIntro(proposalId) : null
   if (!proposal || proposal.status !== "proposed" || proposal.user_id !== user.id) return null
 
@@ -84,21 +97,26 @@ export async function routeShortReply(input: {
     return { reply: next?.text ?? "Okay. I won't ask them.", introId: next?.introId ?? null }
   }
 
-  // YES to the path: show the exact ask first. Nothing is sent until the user replies SEND.
+  // A YES authorizes the introduction request. Review is an explicit, optional action.
   const requesterName = user.name ?? "Someone"
   const to = proposal.friend_id ? "friend" : "target"
-  const draft = to === "friend" ? askDraft(store, proposal, requesterName) : targetDraft(store, proposal, requesterName)
-  store.updateIntro(proposal.id, { status: "reviewing", draft })
-  return { reply: reviewPrompt(proposal, draft), introId: proposal.id }
+  const draft = proposal.draft || (to === "friend" ? askDraft(store, proposal, requesterName) : targetDraft(store, proposal, requesterName))
+  if (input.previewOnly) {
+    store.updateIntro(proposal.id, { status: "reviewing", draft })
+    return { reply: reviewPrompt(store, proposal, draft), introId: proposal.id }
+  }
+  store.updateIntro(proposal.id, { status: "approved", draft, user_yes_at: now.toISOString() })
+  const result = await sendAsk({ store, intro: store.findIntro(proposal.id) as IntroRow, to, draft, messenger, now })
+  return { reply: result.text, introId: proposal.id }
 }
 
-function recipientName(intro: IntroRow): string {
+function recipientName(store: Store, intro: IntroRow): string {
   const id = intro.friend_id ?? intro.target_id
-  return fixturePerson(id)?.name ?? "them"
+  return store.snapshot().people.find((person) => person.id === id)?.name ?? fixturePerson(id)?.name ?? "them"
 }
 
-function reviewPrompt(intro: IntroRow, draft: string): string {
-  return `Here's what I'll send ${recipientName(intro)}:\n\n"${draft}"\n\nReply SEND to send it, tell me what to change, or CANCEL.`
+function reviewPrompt(store: Store, intro: IntroRow, draft: string): string {
+  return `Here's what I'll send ${recipientName(store, intro)}:\n\n"${draft}"\n\nReply SEND to send it, tell me what to change, or CANCEL.`
 }
 
 /**
@@ -113,16 +131,18 @@ export async function routeReview(input: {
   messenger: Messenger
   now: Date
   reviser?: Reviser
+  introId?: string
 }): Promise<{ reply: string; introId: string | null } | null> {
   const { store, user, text, messenger, now } = input
   // The draft in review is found by its state, not by whichever proposal was texted last.
-  const intro = reviewingIntro(store, user)
+  const intro = input.introId ? store.findIntro(input.introId) : reviewingIntro(store, user)
+  if (intro && (intro.user_id !== user.id || intro.status !== "reviewing")) return null
   if (!intro || !intro.draft) return null
 
   // This person may also have been asked for an intro. A bare yes/no answers that ask;
   // only an explicit SEND sends their own draft.
   const askedOf = openAskFor(store, user.person_id)
-  if (askedOf && !/^\s*send\b/i.test(text) && shortReply(text)) return null
+  if (!input.introId && askedOf && !/^\s*send\b/i.test(text) && shortReply(text)) return null
 
   // A new request ends the review; the gateway handles it as a new ask.
   if (isNewAsk(parseRules(text)) && !looksLikeFeedback(text)) {
@@ -150,7 +170,7 @@ export async function routeReview(input: {
   }
 
   const revised = await reviseDraft(
-    { draft: intro.draft, feedback: text, requester: user.name ?? "Your friend", recipient: recipientName(intro) },
+    { draft: intro.draft, feedback: text, requester: user.name ?? "Your friend", recipient: recipientName(store, intro) },
     input.reviser,
   )
   if (!revised) {
@@ -165,7 +185,7 @@ export async function routeReview(input: {
     return { reply: "That message already went out, so I didn't change it.", introId: intro.id }
   }
   store.updateIntro(intro.id, { draft: revised })
-  return { reply: reviewPrompt(intro, revised), introId: intro.id }
+  return { reply: reviewPrompt(store, intro, revised), introId: intro.id }
 }
 
 /** Intros waiting on this friend's choice about telling the requester. */

@@ -1,13 +1,10 @@
 import { getStore } from "@/lib/db/memory"
 import { imessageHandle, parseTeam } from "@/lib/demo/team.ts"
+import { configuredLine } from "@/lib/linq/number"
 
-/**
- * LINQ_FROM: the line StanOS sends from (E.164). Set it once the account has more than one line,
- * e.g. a dedicated line next to the old sandbox one; unset, Linq picks an eligible line.
- */
-function fromLine(): { from?: string } {
-  const from = process.env.LINQ_FROM?.trim()
-  return from ? { from } : {}
+/** Always send from +1 (949) 232-2007 unless STANOS_NUMBER or LINQ_FROM names another line. */
+function fromLine(): { from: string } {
+  return { from: configuredLine() }
 }
 
 export type SentMessage = {
@@ -50,6 +47,9 @@ export async function sendLinqMessage(to: string, text: string): Promise<SentMes
   // An X user ("x:<id>") gets an X DM from @StanOS instead (lib/x).
   if (to.startsWith("x:")) {
     if (!recipientAllowed([to])) return { messageId: `blocked-${crypto.randomUUID()}`, chatId: `blocked-${to}` }
+    // Encrypted X Chat once its keys are set up (X's current DMs); classic DMs otherwise.
+    const { xChatReady, xChatSend } = await import("@/lib/x/chat")
+    if (xChatReady()) return xChatSend(to, text)
     const { xSend } = await import("@/lib/x/client")
     return xSend(to, text)
   }
@@ -57,6 +57,28 @@ export async function sendLinqMessage(to: string, text: string): Promise<SentMes
     console.warn(`[linq] not sending to ${to}: not opted in and not in STANOS_SEND_ONLY_TO`)
     return { messageId: `blocked-${crypto.randomUUID()}`, chatId: `blocked-${to}` }
   }
+  // Each link in its own bubble, so iMessage shows its preview card (it only does for a link
+  // that's alone in a message); the text around it goes in order between them.
+  let last: SentMessage | null = null
+  for (const part of bubbles(text)) last = await postLinq(to, part)
+  return last ?? postLinq(to, text)
+}
+
+const URL_IN_TEXT = /(?:https?:\/\/|mailto:)[^\s]*[^\s.,;:!?)\]"']/g
+
+/** "Card: https://a\nPhoto: https://b. Enjoy" → ["Card:", "https://a", "Photo:", "https://b", ". Enjoy"] (trimmed, empties dropped). */
+export function bubbles(text: string): string[] {
+  const out: string[] = []
+  let at = 0
+  for (const m of text.matchAll(URL_IN_TEXT)) {
+    out.push(text.slice(at, m.index!).trim(), m[0])
+    at = m.index! + m[0].length
+  }
+  out.push(text.slice(at).replace(/^[.,;!?\s]+(?=\S)/, "").trim())
+  return out.filter((p) => p && !/^[.,;:!?\s]+$/.test(p))
+}
+
+async function postLinq(to: string, text: string): Promise<SentMessage> {
   const key = process.env.LINQ_API_KEY
   if (!key) {
     return { messageId: `local-${crypto.randomUUID()}`, chatId: `local-${to}` }

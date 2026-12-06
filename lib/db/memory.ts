@@ -187,6 +187,8 @@ export type Store = {
   claimEvent(eventId: string): boolean
   releaseEvent(eventId: string): void
   findUserByPhone(phone: string): UserRow | null
+  /** Testing: forget the user on this phone (their row and handles), so they start over. */
+  forgetPhone(phone: string): number
   createUser(input: { phone: string }): { user: UserRow; person: PersonRow }
   findChatByLinqId(linqChatId: string): ChatRow | null
   findDmByUser(userId: string): ChatRow | null
@@ -200,6 +202,7 @@ export type Store = {
     linqMessageId: string
     introId?: string | null
     attachments?: MessageAttachment[]
+    createdAt?: string
   }): MessageRow
   deleteMessageByLinqId(linqMessageId: string): void
   listMessages(chatId: string, limit: number): MessageRow[]
@@ -214,7 +217,9 @@ export type Store = {
   listIntros(): IntroRow[]
   findUserById(id: string): UserRow | null
   findUserByPersonId(personId: string): UserRow | null
-  adoptUser(input: { phone: string; personId: string; name: string | null; userId?: string }): UserRow
+  /** replace: a row for this phone that belongs to someone else (a stranger record made before
+   * the phone was known to be a team member) is dropped for the known identity. */
+  adoptUser(input: { phone: string; personId: string; name: string | null; userId?: string; replace?: boolean }): UserRow
   /** The user's name, e.g. given while onboarding from someone's card. */
   renameUser(userId: string, name: string): UserRow | null
   updateUser(
@@ -223,6 +228,7 @@ export type Store = {
   ): UserRow | null
   setHandles(personId: string, handles: Array<{ platform: string; handle: string; followers?: number | null; platformUserId?: string | null }>): void
   listHandles(personId: string): HandleRow[]
+  upsertPerson(row: PersonRow): PersonRow
   upsertAccount(input: { userId: string; provider: string; externalId: string }): AccountRow
   listAccounts(userId: string): AccountRow[]
   enqueueJob(input: { kind: JobRow["kind"]; userId: string; runAt: string; payload: unknown }): JobRow
@@ -284,6 +290,17 @@ export function createMemoryStore(saved?: {
     },
     releaseEvent(eventId) {
       events.delete(eventId)
+    },
+    forgetPhone(phone) {
+      let n = 0
+      for (let i = users.length - 1; i >= 0; i--) {
+        if (users[i].phone !== phone) continue
+        const pid = users[i].person_id
+        for (let j = handles.length - 1; j >= 0; j--) if (handles[j].person_id === pid) handles.splice(j, 1)
+        users.splice(i, 1)
+        n++
+      }
+      return n
     },
     findUserByPhone(phone) {
       return users.find((user) => user.phone === phone) ?? null
@@ -356,7 +373,7 @@ export function createMemoryStore(saved?: {
         attachments: input.attachments ?? [],
         intro_id: input.introId ?? null,
         linq_message_id: input.linqMessageId,
-        created_at: new Date().toISOString(),
+        created_at: input.createdAt ?? new Date().toISOString(),
       }
       messages.push(message)
       return message
@@ -431,6 +448,10 @@ export function createMemoryStore(saved?: {
       return user
     },
     adoptUser(input) {
+      if (input.replace) {
+        const stale = users.findIndex((user) => user.phone === input.phone && user.person_id !== input.personId)
+        if (stale >= 0) users.splice(stale, 1)
+      }
       const existing = users.find((user) => user.phone === input.phone || user.person_id === input.personId)
       if (existing) return existing
       if (!people.some((person) => person.id === input.personId)) {
@@ -487,6 +508,15 @@ export function createMemoryStore(saved?: {
     },
     listHandles(personId) {
       return handles.filter((handle) => handle.person_id === personId)
+    },
+    upsertPerson(row) {
+      const existing = people.find((person) => person.id === row.id)
+      if (existing) {
+        Object.assign(existing, row)
+        return existing
+      }
+      people.push(row)
+      return row
     },
     upsertAccount(input) {
       const existing = accounts.find((account) => account.user_id === input.userId && account.provider === input.provider)
@@ -591,7 +621,7 @@ function persist(store: Store): Store {
 
 export function getStore(): Store {
   // A dev server keeps this object across hot reloads. Rebuild it when a new method is missing.
-  if (globalStore.__stanosStore && typeof globalStore.__stanosStore.updateUser === "function") {
+  if (globalStore.__stanosStore && typeof globalStore.__stanosStore.updateUser === "function" && typeof globalStore.__stanosStore.upsertPerson === "function") {
     return globalStore.__stanosStore
   }
   globalStore.__stanosStore = undefined

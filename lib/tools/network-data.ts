@@ -157,7 +157,7 @@ export const network: Network = load()
 // change is logged to data/network-overlay.json and replayed at startup, so a restart keeps
 // them. In memory only under tests or STANOS_PERSIST=0. The Postgres write side replaces this.
 
-type Op = ["person", NetPerson, NetHandle[]] | ["connection", ConnectionWrite] | ["follow", string, string, string] | ["user", UserWrite]
+type Op = ["person", NetPerson, NetHandle[]] | ["connection", ConnectionWrite] | ["follow", string, string, string] | ["user", UserWrite] | ["forget", string, string[]] | ["update", string, PersonPatch]
 const overlayFile = () => path.join(dataDir(), "network-overlay.json")
 const ops: Op[] = []
 const seenOps = new Set<string>() // a re-sync repeats identical writes; log each once
@@ -194,6 +194,8 @@ function replay(): void {
       if (op[0] === "person") addPerson(op[1], op[2])
       else if (op[0] === "connection") addConnection(op[1])
       else if (op[0] === "user") addUser(op[1])
+      else if (op[0] === "forget") forgetSources(op[1], op[2])
+      else if (op[0] === "update") updatePerson(op[1], op[2])
       else addFollow(op[1], op[2], op[3])
     }
   } finally {
@@ -207,7 +209,10 @@ export function addPerson(person: NetPerson, personHandles: NetHandle[]): void {
   record(["person", person, personHandles])
   if (!network.people.some((p) => p.id === person.id)) network.people.push(person)
   for (const h of personHandles) {
-    if (!network.handles.some((x) => x.platform === h.platform && x.handle.toLowerCase() === h.handle.toLowerCase())) network.handles.push(h)
+    // Public handles name one account, so one person each. An email or phone is private to the
+    // user whose contacts it came from: each user's person for it keeps its own copy.
+    const perPerson = h.platform === "email" || h.platform === "phone"
+    if (!network.handles.some((x) => x.platform === h.platform && x.handle.toLowerCase() === h.handle.toLowerCase() && (!perPerson || x.person_id === h.person_id))) network.handles.push(h)
   }
 }
 
@@ -232,6 +237,13 @@ export type ConnectionWrite = {
   last_email_at?: string | null
   met_count?: number
   last_met_at?: string | null
+  dm_count?: number
+  last_dm_at?: string | null
+  comment_count?: number
+  like_count?: number
+  /** Private to user_id: what they talk about (tags only, never messages) and how they know them. */
+  topics?: string[]
+  label?: string | null
 }
 
 export function addConnection(row: ConnectionWrite): void {
@@ -247,10 +259,52 @@ export function addConnection(row: ConnectionWrite): void {
   if (row.i_follow) prev.i_follow = true
   if (row.follows_me) prev.follows_me = true
   if (row.phone && !prev.phone) prev.phone = row.phone
-  for (const k of ["email_count", "met_count"] as const) if (row[k] != null) prev[k] = Math.max(Number(prev[k] ?? 0), row[k]!)
-  for (const k of ["last_email_at", "last_met_at"] as const) if (row[k] && (!prev[k] || String(prev[k]) < row[k]!)) prev[k] = row[k]
+  for (const k of ["email_count", "met_count", "dm_count", "comment_count", "like_count"] as const) if (row[k] != null) prev[k] = Math.max(Number(prev[k] ?? 0), row[k]!)
+  for (const k of ["last_email_at", "last_met_at", "last_dm_at"] as const) if (row[k] && (!prev[k] || String(prev[k]) < row[k]!)) prev[k] = row[k]
+  if (row.topics?.length) prev.topics = row.topics.slice(0, 6)
+  if (row.label) prev.label = row.label
   prev.sources = [...new Set([...((prev.sources as string[]) ?? []), row.source])].sort()
   prev.updated_at = new Date().toISOString()
+}
+
+/**
+ * A user disconnected a source: drop it from their ties. A tie only that source gave is removed;
+ * email counts go with gmail, meetings with calendar. Returns how many ties changed.
+ */
+export function forgetSources(userId: string, sources: string[]): number {
+  record(["forget", userId, sources])
+  // A later re-sync would log identical writes again; let them through.
+  for (const k of [...seenOps]) if (k.startsWith('["connection"') && k.includes(`"user_id":${JSON.stringify(userId)}`)) seenOps.delete(k)
+  const drop = new Set(sources)
+  let n = 0
+  // In place: other modules hold this array.
+  const kept = network.connections.filter((c) => {
+    if (c.user_id !== userId) return true
+    const had = (c.sources as string[]) ?? []
+    if (!had.some((s) => drop.has(s))) return true
+    n++
+    const left = had.filter((s) => !drop.has(s))
+    const row = c as unknown as Record<string, unknown>
+    if (drop.has("gmail")) { row.email_count = 0; row.last_email_at = null }
+    if (drop.has("calendar") && !left.includes("manual")) { row.met_count = 0; row.last_met_at = null }
+    c.sources = left
+    return left.length > 0
+  })
+  network.connections.splice(0, network.connections.length, ...kept)
+  return n
+}
+
+export type PersonPatch = { bio?: string | null; role?: string | null; org?: string | null; city?: string | null; refreshed_at?: string }
+
+/** Fill in what research found. Only empty fields are set, except bio, which research owns. */
+export function updatePerson(id: string, patch: PersonPatch): void {
+  const p = network.people.find((x) => x.id === id) as unknown as Record<string, unknown> | undefined
+  if (!p) return
+  record(["update", id, patch])
+  for (const [k, v] of Object.entries(patch)) {
+    if (v == null || v === "") continue
+    if (k === "bio" || k === "refreshed_at" || !p[k]) p[k] = v
+  }
 }
 
 /** follower → followed, once. */

@@ -14,7 +14,7 @@ import { parseMbox } from "@/lib/ingest/mbox.ts"
 import { personId } from "@/lib/ingest/merge.ts"
 import type { Contact } from "@/lib/ingest/types.ts"
 import { e164, normName } from "@/lib/ingest/util.ts"
-import { addConnection, addPerson, network, personByHandle, type NetHandle, type NetPerson } from "@/lib/tools/network-data"
+import { addConnection, addPerson, network, type NetHandle, type NetPerson } from "@/lib/tools/network-data"
 import { proxyGet, type ComposioOptions } from "./composio"
 
 const GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me"
@@ -121,29 +121,64 @@ export async function googleContacts(userId: string, account: string, o: Composi
 }
 
 /** A synced contact as a network person: by email, then phone, then full name; else added. */
-function personFor(c: Contact): string {
-  for (const e of c.emails) { const p = personByHandle("email", e); if (p) return p.id }
+const FREE_MAIL = /^(gmail|googlemail|outlook|hotmail|live|msn|yahoo|ymail|icloud|me|mac|aol|proton|protonmail|pm|gmx|mail|hey|fastmail|zoho|yandex|qq|163|rogers|bell|sympatico|shaw|telus|comcast|verizon|att|sbcglobal)\./i
+
+/** "maya@glossier.com" → "Glossier". Null for personal mail and school or gov domains. */
+export function orgFromEmail(email: string | undefined): string | null {
+  const domain = email?.split("@")[1]?.toLowerCase()
+  if (!domain || FREE_MAIL.test(domain) || /\.(edu|gov|ac\.[a-z]{2})$/.test(domain)) return null
+  const parts = domain.split(".")
+  const name = parts.length > 2 && parts.at(-2)!.length <= 3 ? parts.at(-3)! : parts.at(-2)!
+  return name ? name.charAt(0).toUpperCase() + name.slice(1) : null
+}
+
+/**
+ * The person for a contact. An email or phone matches only a StanOS user's own (they vouch for
+ * it) or this user's own earlier contacts: never another user's contacts, whose private details
+ * would otherwise attach to this user's person (same rule as #78 for the Postgres import).
+ */
+function personFor(c: Contact, userId: string): string {
+  const mine = new Set(network.connections.filter((x) => x.user_id === userId).map((x) => x.person_id))
+  for (const e of c.emails) {
+    const user = network.users.find((u) => u.phone?.toLowerCase() === e)
+    if (user) return user.person_id
+    const p = network.handles.find((h) => h.platform === "email" && h.handle === e && mine.has(h.person_id))
+    if (p) return p.person_id
+  }
   for (const ph of c.phones) {
-    const hit = network.connections.find((x) => x.phone === ph) ?? network.users.find((u) => u.phone === ph)
+    const hit = network.users.find((u) => u.phone === ph) ?? network.connections.find((x) => x.user_id === userId && x.phone === ph)
     if (hit) return hit.person_id
   }
   // No matching on name alone: two different Sam Lees would share private email and meeting
   // counts. Without an email or phone in common, it's a new person.
   const full = normName(c.name ?? "")
-  const key = c.emails[0] ? `email:${c.emails[0]}` : c.phones[0] ? `phone:${c.phones[0]}` : `name:${full}`
+  // Per user: two users' contacts with the same email are two people until a user vouches.
+  const key = `${userId}:${c.emails[0] ? `email:${c.emails[0]}` : c.phones[0] ? `phone:${c.phones[0]}` : `name:${full}`}`
   const id = personId(key)
-  addPerson({ id, name: c.name, bio: null, city: null, followers: null, org: c.org ?? null, role: c.role ?? null, refreshed_at: new Date().toISOString() } as unknown as NetPerson,
+  addPerson({ id, name: c.name, bio: null, city: null, followers: null, org: c.org ?? orgFromEmail(c.emails[0]), role: c.role ?? null, refreshed_at: new Date().toISOString() } as unknown as NetPerson,
     c.emails.map((e) => ({ platform: "email", handle: e, person_id: id, url: null }) as unknown as NetHandle))
   return id
+}
+
+/** Saves contacts as the user's ties (matched by email or phone, never by name alone). */
+export function saveContacts(userId: string, self: Set<string>, rows: Contact[], source: string): number {
+  return write(userId, self, rows, source)
 }
 
 function write(userId: string, self: Set<string>, rows: Contact[], source: string): number {
   let n = 0
   for (const c of rows) {
     if (c.emails.some((e) => self.has(e))) continue
+    const id = personFor(c, userId)
+    const p = network.people.find((x) => x.id === id) as { org?: string | null } | undefined
+    if (p && !p.org) p.org = c.org ?? orgFromEmail(c.emails[0])
     addConnection({
-      user_id: userId, person_id: personFor(c), source, phone: c.phones[0] ?? null,
+      user_id: userId, person_id: id, source, phone: c.phones[0] ?? null,
       email_count: c.email_count, last_email_at: c.last_email_at, met_count: c.met_count, last_met_at: c.last_met_at,
+      ...(() => {
+        const x = c as Contact & { dm_count?: number; last_dm_at?: string | null; topics?: string[]; label?: string | null }
+        return { dm_count: x.dm_count, last_dm_at: x.last_dm_at, topics: x.topics, label: x.label }
+      })(),
     })
     n++
   }

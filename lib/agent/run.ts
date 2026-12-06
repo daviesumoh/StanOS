@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs"
+import { feedbackNotes } from "@/lib/feedback"
 import path from "node:path"
 import { runTool, type LiveEventOutput } from "@/lib/tools/live"
 import type { Store } from "@/lib/db/memory"
@@ -21,9 +22,10 @@ export type ThreadMessage = {
 const INSTRUCTIONS = readFileSync(path.join(process.cwd(), "lib/ranking/agent-instructions.md"), "utf8")
 export const SYSTEM_PROMPT = `${INSTRUCTIONS}
 ## This server
-- Call search_people or lookup_person, then find_paths. Reply with the top path only: the reason from find_paths verbatim, then "Ask {friend} to introduce you to {target}? YES or NO."
+- Call search_people or lookup_person, then find_paths. Reply with the top path only: the reason from find_paths verbatim, then "Ask {friend} to introduce you to {target}? YES or NO." If the path has a via (two hops: the friend asks someone who knows the target), end with "Want me to ask {friend} to ask {via}? YES or NO." instead.
 - Do not call send_ask or open_intro: the gateway sends asks after it records a YES.
-- A user message may include lines starting with "Image:". Those are screenshot URLs from iMessage. Pass them as load_event images.`
+- A user message may include lines starting with "Image:". Those are screenshot URLs from iMessage. Pass them as load_event images.
+- This is iMessage: keep every reply under 280 characters, ask at most one question, and use no markdown (no **, #, bullets or numbered lists): it shows as raw symbols.`
 
 /**
  * What the requester may know about an intro's progress. Anything past the friend's YES is the
@@ -61,6 +63,7 @@ export async function runAgent(input: {
     SYSTEM_PROMPT,
     `Open requests: ${JSON.stringify(openRequests.map((request) => ({ id: request.id, text: request.text })))}`,
     `Open intros: ${JSON.stringify(openIntros.map((intro) => ({ id: intro.id, status: requesterView(intro.status, intro.friend_id), reason: intro.reason })))}`,
+    ...(feedbackNotes(input.userId).length ? [`This user's feedback on your earlier replies (follow it): ${JSON.stringify(feedbackNotes(input.userId))}`] : []),
   ].join("\n")
 
   const model = input.model ?? modelFromEnv()
@@ -98,6 +101,9 @@ export async function runAgent(input: {
             intro_id: top?.id ?? null,
           },
         })
+        // Answered: close it, so the user's next text (a thanks, another question) doesn't re-run
+        // the same lookup. A screenshot later still reaches load_event through the chat history.
+        if (requestId) input.store.updateRequest(requestId, { status: "done" })
       }
       return output
     },
