@@ -2,7 +2,7 @@ import { runAgent } from "@/lib/agent/run"
 import { parseRules, type Goal } from "@/lib/ranking/parse-request.ts"
 import { isNewAsk, mergeGoal } from "@/lib/agent/goal"
 import { SPOT_COMMAND, routeSpot, spotCommand } from "@/lib/intros/spot"
-import { CARD_COMMAND, cardCommand, GROUP_COMMAND, groupCommand, routeCard, routeGroupConsent, tellOwnerSignedUp } from "@/lib/cards/cards"
+import { CARD_COMMAND, cardCommand, GROUP_COMMAND, groupCommand, routeCard, routeGroupConsent, setHasSocials, tellOwnerSignedUp } from "@/lib/cards/cards"
 import { CONNECT_GOOGLE, startGoogleConnect } from "@/lib/sync/flow"
 import { CONNECT_EVENTBRITE, startEventbriteConnect } from "@/lib/sync/eventbrite"
 import { CONNECT_OUTLOOK, startOutlookConnect } from "@/lib/sync/outlook"
@@ -50,6 +50,7 @@ export async function handleInbound(input: {
   const now = input.now ?? new Date()
   const send = input.send ?? sendLinqMessage
   const messenger = { send, group: input.group ?? createLinqGroup }
+  setHasSocials(async (u) => (await store.listHandles(u.person_id)).some((h) => ["instagram", "x", "linkedin", "tiktok"].includes(h.platform)))
   if (message.isGroup) return { status: "ignored" }
   if (!await store.claimEvent(input.deliveryId)) return { status: "duplicate" }
   if (await store.findMessageByLinqId(message.messageId)) return { status: "duplicate" }
@@ -295,7 +296,7 @@ async function decideReply(input: {
     }
     // Sign-up finished this turn: offer what can be connected, and tell whoever's card brought them in.
     const finished = Boolean(signup.handles?.length || signup.socialsSkipped)
-    if (finished) await tellOwnerSignedUp({ ...input.user, name: signup.name ?? input.user.name }, signup.handles ?? [], input.messenger)
+    if (finished) void tellOwnerSignedUp(input.store, { ...input.user, name: signup.name ?? input.user.name }, signup.handles ?? [], input.messenger).catch(() => undefined)
     const offer = finished ? offerConnections(input.user, input.now) : null
     return { text: offer ? `${signup.reply}\n\n${offer}` : signup.reply, introId: null }
   }
