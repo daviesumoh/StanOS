@@ -48,22 +48,24 @@ This is the hardest part of the design. Today `lib/ingest/merge.ts` joins record
 
 What can link one person's accounts, strongest first:
 
-| Signal | Where it comes from | Strength | Tested |
-| --- | --- | --- | --- |
-| Same platform id or handle | Any two sources on one platform | Proof | Yes, used today |
-| Same email or phone | Contacts, Google, LinkedIn export, iMessage sender | Proof | Yes, used today |
-| A profile links to the other account | X profile `url` and bio links; Instagram bio link | Proof | Checked on 14 X accounts: none linked to Instagram |
-| The same personal website on both profiles | X profile `url`; Instagram bio link | Strong | 10 of the 14 X accounts link a personal site. The Instagram side is not checked yet |
-| A contact card listing social profiles | Phone and Google contacts | Strong | No |
-| A cross-platform lookup service | SocialCrawl `prism/find-accounts` (6 credits a call) | Strong, if accurate | No |
-| Same handle on both platforms | Two following lists | Weak: common handles collide | No |
-| Same full name | Any two sources | Weak | Yes, used today |
+| Signal | Where it comes from | Strength | Public or private | Tested |
+| --- | --- | --- | --- | --- |
+| Same platform id or handle | Any two sources on one platform | Proof | Public | Yes, used today |
+| Same email or phone | Contacts, Google, LinkedIn export, iMessage sender | Proof | Private | Yes, used today |
+| A profile links to the other account | X profile `url` and bio links; Instagram bio link | Proof | Public | Checked on 14 X accounts: none linked to Instagram |
+| The same personal website on both profiles | X profile `url`; Instagram bio link | Strong | Public | 10 of the 14 X accounts link a personal site. The Instagram side is not checked yet |
+| A contact card listing social profiles | Phone and Google contacts | Strong | Private | No |
+| A cross-platform lookup service | SocialCrawl `prism/find-accounts` (6 credits a call) | Strong, if accurate | Public | No |
+| Same handle on both platforms | Two following lists | Weak: common handles collide | Public | No |
+| Same full name | Any two sources | Weak | Public | Yes, used today |
+| The user confirmed it | The confirm question below | Proof | Private | No |
 
 **Rules:**
 - **Joining on its own:** one proof signal, or two strong or weak signals from independent sources, joins two records.
 - **One weak signal:** it is stored as a candidate pair (`person_id`, `other_id`, `signals`, `score`). A candidate can rank a path, but StanOS never messages someone because of it.
 - **When a candidate decides the path:** if a candidate pair is the only thing linking a proposed path, StanOS asks the user to confirm ("Is @jess_ig on Instagram the same Jess as @jess on X?"). The answer is saved as a proof signal.
 - **Undoing a join:** every join records its signals, so a wrong one can be split again.
+- **Private evidence stays with its owner.** A signal is private when it came from one user's data: their contacts, email, uploads, or their answer to the confirm question. A join or candidate that needs a private signal is stored with that user's `user_id` and used only in that user's own paths, ranking and prompts. It never merges rows in the shared `people` table. Otherwise, if Alice's contacts tied a public profile to someone's private second account, Bob's path search or confirm question could reveal the tie. Only links made from public signals alone are shared and merge `people` for everyone. One exception: a user's own accounts, proved by their own sign-ins, are joined for everyone, because the person is vouching for themselves.
 
 ## Engagement, not DMs
 
@@ -275,14 +277,14 @@ Index on `(kind, key)`.
 
 **`api_usage`** (private): `id`, `user_id`, `request_id` (null), `provider`, `operation`, `units`, `cost_usd`, `at`. Per-user and per-request totals are summed from it before each paid call.
 
-**`identity_links`** (shared): how two records were judged to be the same person. Columns: `person_id`, `other_id`, `signals` (jsonb list of signal and source), `score`, `status` (`joined`, `candidate`, `rejected`), `decided_at`. A `joined` row records why a join happened, and a `rejected` row stops the same pair from being suggested again.
+**`identity_links`** (shared or private): how two records were judged to be the same person. Columns: `person_id`, `other_id`, `user_id` (null), `signals` (jsonb list of signal, source and whether it is public), `score`, `status` (`joined`, `candidate`, `rejected`), `decided_at`. `user_id` is null only when every signal is public; a check constraint enforces this, and a row with a `user_id` is read only for that user. A shared `joined` row merges the two `people` rows; a private one is applied when that user's network is read, as an alias from one id to the other. A `joined` row records why a join happened, and a `rejected` row stops the same pair from being suggested again, for everyone if shared and for that user if private.
 
 **`people`**: add `suppressed_at timestamptz`. When someone asks to be left out, StanOS stops fetching data about them and they never appear as a candidate.
 
 ### Privacy rules
 
 - **No message text is stored,** only counts, times and who spoke last. Observations drop message text before they are saved.
-- **Private rows never decide what another user sees.** That covers `connections`, `interactions`, private `observations`, user-scoped `affiliations` and `user_memory`. They can decide whom StanOS asks, because that person answers for themselves. This settles doc 3's open question 1, if the team agrees.
+- **Private rows never decide what another user sees.** That covers `connections`, `interactions`, private `observations`, user-scoped `affiliations`, private `identity_links` and `user_memory`. They can decide whom StanOS asks, because that person answers for themselves. This settles doc 3's open question 1, if the team agrees.
 - **Users can see and delete their own data:** connected sites, memories, and the data that came from their sign-ins.
 
 ## Demo: "connect once, StanOS already knows your world"
@@ -310,7 +312,7 @@ A connector-app demo would show "ask about your inbox". This one shows that Stan
 | Sign-up import | `saveFollowingList`, `saveImport` (#48) | Who the user follows on X and Instagram, from SocialCrawl, saved with `saveFollowingList` and as `connections` | Davies |
 | Engagement checks for candidate paths | Ranking signals in `rank.ts` | One SocialCrawl search per candidate pair → `engagements` | Davies (fetch), Luke (score) |
 | "Here's your world" message | Ranking signals in `rank.ts` | A summary that orders people by tie strength and names the top affiliations | Luke |
-| Identity rules | Merge on handle, email, phone, full name (`lib/ingest/merge.ts`) | Personal-website signal, `identity_links`, the confirm question | Davies |
+| Identity rules | Merge on handle, email, phone, full name (`lib/ingest/merge.ts`) | Personal-website signal, `identity_links` with private links scoped to their user, the confirm question; check that `merge.ts` never joins shared `people` rows on one user's private signals (email, phone, contact cards) | Davies |
 | Match over known people | `person_embeddings`, `match_people`, local embedder | Embed every person at import; filters from the parsed request | Davies |
 | Ranking without DMs | `rank.ts` scores "DMed in the last 90 days" from `dm_count` (doc 3) | Score replies, comments and mentions instead; stop reading `dm_count` in ranking and `paths_to` | Luke |
 | Person brief | Model access | `person_briefs` writer; private half from `connections`, `engagements` and `interactions` | Luke |
