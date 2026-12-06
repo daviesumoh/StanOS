@@ -403,12 +403,15 @@ export type FollowingSummary = { people_created: number; follows: number; follow
 export const FOLLOW_PLATFORMS = ["instagram", "x", "linkedin", "tiktok", "bluesky", "github", "mastodon", "threads"]
 // A scraper's list is capped (STANOS_APIFY_MAX_RUNS, limit 1000 per list); this bounds one call.
 export const MAX_FOLLOWING = 10_000
+// The connections source a scraped list stands for, per platform. Platforms without one write no connections.
+const SCRAPE_SOURCE: Record<string, string> = { instagram: "ig_scrape", x: "x_scrape", bluesky: "bluesky", github: "github", mastodon: "mastodon" }
 
 /**
  * Saves a scraped following list. Accounts are matched to people by handle, or added. A complete
  * list replaces the owner's follows on that platform, so someone they unfollowed drops out; a
  * partial list only adds. following_scrapes records the latest scrape, which paths_to reads to
- * tell "doesn't follow" from "unknown". Locks and timeouts as saveImport.
+ * tell "doesn't follow" from "unknown". When the owner is a user, their connections follow the
+ * list too: see saveConnections. Locks and timeouts as saveImport.
  */
 export async function saveFollowingList(sql: postgres.Sql | postgres.TransactionSql, list: FollowingList): Promise<FollowingSummary> {
   if (!UUID.test(list.owner_id)) throw new Error("invalid following list: owner_id must be a uuid")
@@ -465,13 +468,64 @@ async function saveFollowing(tx: postgres.TransactionSql, list: FollowingList, a
     ? (await tx<{ followed_id: string }[]>`
         delete from follows
         where follower_id = ${list.owner_id} and platform = ${list.platform} and followed_id <> all(${followed}::uuid[])
-        returning followed_id`).length
-    : 0
+        returning followed_id`).map((r) => r.followed_id)
+    : []
+  await saveConnections(tx, list, followed, removed)
   await tx`
     insert into following_scrapes (person_id, platform, scraped_at, complete, row_count)
     values (${list.owner_id}, ${list.platform}, now(), ${list.complete}, ${followed.length})
     on conflict (person_id, platform) do update
       set scraped_at = excluded.scraped_at, complete = excluded.complete, row_count = excluded.row_count`
 
-  return { people_created: created.length, follows: followed.length, follows_removed: removed }
+  return { people_created: created.length, follows: followed.length, follows_removed: removed.length }
+}
+
+/**
+ * A user's own list also updates who they know. Everyone they follow gets a connection with
+ * i_follow and the platform's scrape source, merged into any row they had (a phone contact keeps
+ * its phone), and follows_me when a follow back is already stored. For someone they unfollowed:
+ * i_follow stays true only while they still follow them on another platform; the source goes once
+ * no follow is left between them on this platform either way; and the row goes once no source and
+ * no follow on any platform is left. LinkedIn, TikTok and Threads lists add no source, so a row that
+ * only such a follow still holds keeps the source it had. Any list, a target's too, marks the
+ * connections that users it follows have to its owner as following them.
+ */
+async function saveConnections(tx: postgres.TransactionSql, list: FollowingList, followed: string[], removed: string[]) {
+  if (followed.length) {
+    await tx`
+      update connections c set follows_me = true, updated_at = now()
+      from users u
+      where u.id = c.user_id and u.person_id = any(${followed}::uuid[]) and c.person_id = ${list.owner_id} and not c.follows_me`
+  }
+  const source = SCRAPE_SOURCE[list.platform]
+  const [user] = source ? await tx<{ id: string }[]>`select id from users where person_id = ${list.owner_id}` : []
+  if (!user) return
+  if (followed.length) {
+    await tx`
+      insert into connections (user_id, person_id, i_follow, follows_me, sources)
+      select ${user.id}, id, true,
+             exists (select 1 from follows f where f.follower_id = id and f.followed_id = ${list.owner_id}),
+             array[${source}]
+      from unnest(${followed}::uuid[]) as id
+      on conflict (user_id, person_id) do update
+        set i_follow = true,
+            follows_me = connections.follows_me or excluded.follows_me,
+            sources = (select array_agg(distinct s order by s) from unnest(connections.sources || excluded.sources) as s),
+            updated_at = now()
+        where not connections.i_follow or not (${source} = any(connections.sources)) or (excluded.follows_me and not connections.follows_me)`
+  }
+  if (!removed.length) return
+  const between = (platform: postgres.PendingQuery<postgres.Row[]>) => tx`exists (select 1 from follows f where ${platform}
+    and ((f.follower_id = ${list.owner_id} and f.followed_id = c.person_id) or (f.follower_id = c.person_id and f.followed_id = ${list.owner_id})))`
+  const onThisPlatform = between(tx`f.platform = ${list.platform}`)
+  await tx`
+    delete from connections c
+    where c.user_id = ${user.id} and c.person_id = any(${removed}::uuid[]) and c.sources <@ array[${source}]::text[]
+      and not ${between(tx`true`)}`
+  await tx`
+    update connections c
+    set i_follow = exists (select 1 from follows f where f.follower_id = ${list.owner_id} and f.followed_id = c.person_id),
+        sources = case when ${onThisPlatform} or c.sources <@ array[${source}]::text[] then c.sources else array_remove(c.sources, ${source}::text) end,
+        updated_at = now()
+    where c.user_id = ${user.id} and c.person_id = any(${removed}::uuid[])`
 }

@@ -45,8 +45,14 @@ export function purposeFor(store: Store, intro: IntroRow): string {
   const p = purposeOf(goalOf(store, intro))
   if (p) return p
   const text = intro.request_id ? store.findRequest(intro.request_id)?.text ?? "" : ""
-  const m = text.split("\n").pop()?.match(/\b(?:for|about|to talk about|to discuss)\s+((?:a|an|the|my|our|some)\s+)?([a-z0-9][^.?!,;]{2,40}?)(?:\s+(?:next|this|on|in|at)\b.*)?[.?!]*$/i)
-  return m ? `${m[1] ?? ""}${m[2]}`.trim() : ""
+  const m = text.split("\n")[0]?.match(/\b(?:for|about|to talk about|to discuss)\s+((?:a|an|the|my|our)\s+)?([a-z0-9][^.?!,;]{2,40}?)(?:\s+(?:next|this|on|in|at|with)\b.*)?[.?!]*$/i)
+  if (!m) return ""
+  const phrase = `${(m[1] ?? "").replace(/^(my|our)\s+/i, "their ")}${m[2]}`.trim()
+  // An activity ("a brand shoot", "their podcast"), not a role ("a photographer"), a person or
+  // anything private: those stay out of what friends and strangers read.
+  const ACTIVITY = /\b(shoot|collab\w*|project|podcast|video|campaign|partnership|brand deal|launch|workshop|panel|event|startup|show|tour|album|book|course|class|interview|feature|sponsorship|hackathon|meetup|newsletter)s?\b/i
+  const PRIVATE = /\b(divorce|custody|health|medical|therap\w*|diagnos\w*|lawsuit|legal|debt|loan|bankrupt\w*|pregnan\w*|sick|illness|disease|cancer|disorder|recovery|addiction|rehab|mental|grief|funeral|visa|immigration)\b/i
+  return ACTIVITY.test(phrase) && !PRIVATE.test(phrase) && !/\b(friend|someone|somebody|that|this|it|them)\b/i.test(phrase) ? phrase : ""
 }
 
 export function proposalText(store: Store, intro: IntroRow): string {
@@ -58,7 +64,7 @@ export function proposalText(store: Store, intro: IntroRow): string {
     friend: n.friend,
     target: n.targetHandle,
     reason: intro.reason ?? "",
-    purpose: purposeFor(store, intro),
+    purpose: purposeFor(store, intro).replace(/^their /, "your "), // said to the requester
     alternatives,
     via: via ? (store.snapshot().people.find((p) => p.id === via) ?? fixturePerson(via))?.name?.split(/\s+/)[0] : undefined,
   })

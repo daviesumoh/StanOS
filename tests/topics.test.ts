@@ -39,3 +39,27 @@ describe("admin ties import", () => {
     assert.equal(theirs.people.length, 0)
   })
 })
+
+describe("review fixes: data", () => {
+  it("\"AI\" filters, and \"art\" doesn't match \"startup\"", async () => {
+    const { addPerson, addConnection, network } = await import("@/lib/tools/network-data")
+    const { callStub } = await import("@/lib/tools/stubs")
+    addPerson({ id: "p-ai", name: "Ai Person", bio: "Builds AI agents", city: null, followers: null, org: null, role: null, refreshed_at: null } as never, [])
+    addPerson({ id: "p-st", name: "Startup Person", bio: "Startup founder", city: null, followers: null, org: null, role: null, refreshed_at: null } as never, [])
+    for (const id of ["p-ai", "p-st"]) addConnection({ user_id: "u-filter", person_id: id, source: "contacts" })
+    const names = (about: string) => (callStub("my_network", { userId: "u-filter", now: new Date() }, { about }) as unknown as { people: { name: string }[] }).people.map((p) => p.name)
+    assert.deepEqual(names("AI"), ["Ai Person"])
+    assert.deepEqual(names("art"), [])
+    assert.ok(network.people.length > 0)
+  })
+
+  it("a contact file can't set a StanOS user's public company", async () => {
+    const { addUser, addPerson, network } = await import("@/lib/tools/network-data")
+    const { saveContacts } = await import("@/lib/sync/google")
+    const { contact } = await import("@/lib/ingest/types")
+    addPerson({ id: "p-nina", name: "Nina Newbie", bio: null, city: null, followers: null, org: null, role: null, refreshed_at: null } as never, [])
+    addUser({ id: "u-nina", person_id: "p-nina", phone: "+14165553777", name: "Nina" })
+    saveContacts("u-other", new Set(), [contact("contacts", { name: "Nina N", phones: ["+14165553777"], emails: ["nina@stealthstartup.com"] })], "phone_contacts")
+    assert.equal((network.people.find((p) => p.id === "p-nina") as unknown as { org: string | null }).org, null)
+  })
+})

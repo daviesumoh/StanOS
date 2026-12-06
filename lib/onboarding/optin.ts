@@ -14,14 +14,20 @@ import type { Store, UserRow } from "@/lib/db/memory"
 import { composioOn, deleteAccount, type ComposioOptions } from "@/lib/sync/composio"
 import { startEventbriteConnect } from "@/lib/sync/eventbrite"
 import { startGoogleConnect } from "@/lib/sync/flow"
+import { startOutlookConnect } from "@/lib/sync/outlook"
 import { forgetSources, network } from "@/lib/tools/network-data"
 
-type Source = "google" | "eventbrite"
+type Source = "google" | "outlook" | "eventbrite"
 const SOURCES: { key: Source; label: string; what: string; start: (s: Store, u: UserRow, now: Date, o?: ComposioOptions) => Promise<string>; providers: string[]; ties: string[] }[] = [
   {
     key: "google", label: "Google",
     what: "who you email and meet (names and dates only, never what you wrote). I'll also spot the Luma, Eventbrite and Partiful events on your calendar",
     start: startGoogleConnect, providers: ["gmail", "google_calendar"], ties: ["gmail", "calendar", "contacts"],
+  },
+  {
+    key: "outlook", label: "Outlook",
+    what: "who you email and meet in Outlook (names and dates only)",
+    start: startOutlookConnect, providers: ["outlook"], ties: ["outlook", "outlook_calendar"],
   },
   {
     key: "eventbrite", label: "Eventbrite",
@@ -30,16 +36,20 @@ const SOURCES: { key: Source; label: string; what: string; start: (s: Store, u: 
   },
 ]
 const HOURS = 3_600_000
+/** "gmail:ca_123" → "gmail": one family per kind of account, however many are connected. */
+const family = (provider: string) => provider.split(":")[0]
 
 /** The offer sent once sign-up is done. Null when nothing can be connected on this StanOS. */
 export function offerConnections(user: UserRow, now: Date): string | null {
   if (!composioOn()) return null
   cacheSet("optin", user.id, { at: now.toISOString() }, 12 * HOURS)
   const lines = SOURCES.map((s, i) => `${i + 1}. ${s.label}: ${s.what}.`)
-  return ["Want better intros? Connect what you'd like me to use (reply 1, 2, 3, all, or SKIP):", ...lines, "3. Your phone contacts: text \"add contacts\" and I'll show you how (30 seconds).", "Text \"what do you know about me\" anytime to see or remove it."].join("\n")
+  const c = SOURCES.length + 1
+  const picks = Array.from({ length: c }, (_, i) => i + 1).join(", ")
+  return [`Want better intros? Connect what you'd like me to use (reply ${picks}, all, or SKIP):`, ...lines, `${c}. Your phone contacts: text "add contacts" and I'll show you how (30 seconds).`, "Text \"what do you know about me\" anytime to see or remove it."].join("\n")
 }
 
-const ALL = /^\s*(both|all|yes|yeah|yep|sure|ok|okay|y)\b/i
+const ALL = /^\s*(all|everything|yes|yeah|yep|sure|ok|okay|y)\b/i
 const SKIP = /^\s*(skip|no|nope|nah|later|not now|none|n)\b/i
 
 /** A reply to the offer. Null if there's no open offer or the text isn't an answer to it. */
@@ -54,10 +64,10 @@ export async function routeOptin(store: Store, user: UserRow, text: string, now:
   else {
     // Only a pure pick ("1", "google", "1 and 2", "connect eventbrite"): "disconnect google" or a
     // question that mentions Google isn't an answer to the offer.
-    const rest = t.replace(/\b(connect|please|and|just|only|the|my|phone)\b|google|gmail|calendar|eventbrite|contacts|[\d,&+.!\s]/g, "")
+    const rest = t.replace(/\b(connect|please|and|just|only|the|my|phone)\b|google|gmail|calendar|outlook|microsoft|eventbrite|contacts|[\d,&+.!\s]/g, "")
     if (rest) return null
-    wantsContacts = /(^|[^\d])3([^\d]|$)|contacts/.test(t)
-    picked = SOURCES.filter((s, i) => new RegExp(`(^|[^\\d])${i + 1}([^\\d]|$)`).test(t) || t.includes(s.key) || (s.key === "google" && /gmail|calendar/.test(t)))
+    wantsContacts = new RegExp(`(^|[^\\d])${SOURCES.length + 1}([^\\d]|$)|contacts`).test(t)
+    picked = SOURCES.filter((s, i) => new RegExp(`(^|[^\\d])${i + 1}([^\\d]|$)`).test(t) || t.includes(s.key) || (s.key === "google" && /gmail|calendar/.test(t)) || (s.key === "outlook" && /microsoft/.test(t)))
     if (!picked.length && !wantsContacts) return null
   }
   cacheSet("optin", user.id, null, 1)
@@ -71,31 +81,32 @@ export async function routeOptin(store: Store, user: UserRow, text: string, now:
 /** Once per user: when StanOS finds no way in, offer Google. Null if connected or already asked. */
 export function noPathNudge(store: Store, user: UserRow, reply: string): string | null {
   if (!composioOn() || !/nobody in your network|couldn't find a way|no way in|not connected to them yet/i.test(reply)) return null
-  if (store.listAccounts(user.id).some((a) => a.provider === "gmail") || cacheGet("nudged-google", user.id)) return null
+  if (store.listAccounts(user.id).some((a) => family(a.provider) === "gmail") || cacheGet("nudged-google", user.id)) return null
   cacheSet("nudged-google", user.id, true, 30 * 24 * HOURS)
   return "Want me to look harder? Text \"connect google\" and I'll check who you've emailed and met (names and dates only)."
 }
 
 export const WHAT_DO_YOU_KNOW = /^\s*(what do you know( about me)?|what('?s| is) connected|my data|privacy|what can you see)\s*\??\s*$/i
-export const DISCONNECT = /^\s*(disconnect|remove|unlink|stop syncing|delete)\s+(my\s+)?(google|gmail|calendar|eventbrite|contacts)\s*[.!]?\s*$/i
+export const DISCONNECT = /^\s*(disconnect|remove|unlink|stop syncing|delete)\s+(my\s+)?(google|gmail|calendar|outlook|eventbrite|contacts)\s*[.!]?\s*$/i
 
 export function whatDoYouKnow(store: Store, user: UserRow): string {
   const handles = store.listHandles(user.person_id).map((h) => `${h.platform} @${h.handle}`)
   const ties = network.connections.filter((c) => c.user_id === user.id)
   const by = (src: string) => ties.filter((c) => ((c.sources as string[]) ?? []).includes(src)).length
-  const accounts = new Set(store.listAccounts(user.id).filter((a) => !cacheGet("sync-off", `${user.id}:${SOURCES.find((s) => s.providers.includes(a.provider))?.key}`)).map((a) => a.provider))
+  const accounts = new Set(store.listAccounts(user.id).filter((a) => !cacheGet("sync-off", `${user.id}:${SOURCES.find((s) => s.providers.includes(family(a.provider)))?.key}`)).map((a) => family(a.provider)))
   const lines = [
     `Name: ${user.name ?? "not set"}${handles.length ? `. Handles: ${handles.join(", ")}` : ""}.`,
     accounts.has("gmail") || accounts.has("google_calendar")
       ? `Google: connected. ${by("gmail")} people you email, ${by("calendar")} you've met, ${by("contacts")} contacts. Text "disconnect google" to remove it.`
       : "Google: not connected. Text \"connect google\" to add it.",
+    accounts.has("outlook") ? "Outlook: connected. Text \"disconnect outlook\" to remove it." : null,
     accounts.has("eventbrite") ? "Eventbrite: connected (your upcoming tickets). Text \"disconnect eventbrite\" to remove it." : "Eventbrite: not connected. Text \"connect eventbrite\" to add it.",
     by("phone_contacts") ? `Contacts: ${by("phone_contacts")} from your phone. Text "disconnect contacts" to remove them.` : "Contacts: none yet. Text \"add contacts\" for how.",
     `X: ${ties.filter((c) => ((c.sources as string[]) ?? []).includes("x_scrape") && c.i_follow && c.follows_me).length} mutuals. Text "sync x" to refresh.`,
     `Your network here: ${ties.length} people.`,
     "I only share your number when both people say yes to an intro.",
   ]
-  return lines.join("\n")
+  return lines.filter(Boolean).join("\n")
 }
 
 export async function disconnect(store: Store, user: UserRow, text: string, o: ComposioOptions = {}): Promise<string> {
@@ -107,7 +118,7 @@ export async function disconnect(store: Store, user: UserRow, text: string, o: C
   const s = SOURCES.find((x) => x.key === word) ?? (/gmail|calendar/.test(word) ? SOURCES[0] : null)
   if (!s) return "Text \"disconnect google\" or \"disconnect eventbrite\"."
   cacheSet("sync-off", `${user.id}:${s.key}`, true, 365 * 24 * HOURS)
-  const accounts = store.listAccounts(user.id).filter((a) => s.providers.includes(a.provider))
+  const accounts = store.listAccounts(user.id).filter((a) => s.providers.includes(family(a.provider)))
   await Promise.all(accounts.map((a) => deleteAccount(a.external_id, o).catch(() => undefined)))
   const n = forgetSources(user.id, s.ties)
   return `${s.label} is disconnected. I stopped syncing it and removed what it added${n ? ` (${n} ${n === 1 ? "person" : "people"})` : ""}. Text "connect ${s.key}" to add it back.`

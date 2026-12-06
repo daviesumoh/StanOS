@@ -4,6 +4,7 @@
 import { cacheGet, cacheSet } from "@/lib/cache"
 import type { Store } from "@/lib/db/memory"
 import { imessageHandle, parseTeam } from "@/lib/demo/team"
+import { forgetFeedback } from "@/lib/feedback"
 
 export const RESET = /^\s*\/(reset|fresh|forget me)\s*$/i
 export const TEAM = /^\s*\/team\s*$/i
@@ -19,6 +20,8 @@ export const testingFresh = (phone: string) => Boolean(cacheGet<boolean>("fresh"
 export function resetCommand(store: Store, phone: string, text: string): string | null {
   if (!isTeamPhone(phone)) return null
   if (RESET.test(text)) {
+    const u = store.findUserByPhone(phone)
+    if (u) forgetFeedback(u.id)
     store.forgetPhone(phone)
     cacheSet("fresh", phone, true, 7 * 86_400_000)
     return "Reset. I've forgotten you: your next text starts onboarding as a new person. Text /team to be yourself again."

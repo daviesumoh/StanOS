@@ -12,10 +12,10 @@ import { safeNext } from "@/lib/auth/paths"
 import { emptySocials, type PublicUser, type Socials } from "@/lib/auth/types"
 
 const SOCIALS: { id: keyof Socials; label: string; placeholder: string }[] = [
-  { id: "linkedin", label: "LinkedIn", placeholder: "your-name" },
-  { id: "x", label: "X", placeholder: "yourname" },
-  { id: "instagram", label: "Instagram", placeholder: "yourname" },
-  { id: "tiktok", label: "TikTok", placeholder: "yourname" },
+  { id: "linkedin", label: "LinkedIn profile link", placeholder: "linkedin.com/in/your-name" },
+  { id: "x", label: "X username", placeholder: "@username" },
+  { id: "instagram", label: "Instagram username", placeholder: "@username" },
+  { id: "tiktok", label: "TikTok username", placeholder: "@username" },
 ]
 
 export function OnboardingForm({ user }: { user: PublicUser }) {
@@ -70,7 +70,8 @@ export function OnboardingForm({ user }: { user: PublicUser }) {
   async function finish(skip: boolean) {
     const saved = await save(skip ? { onboarded: true } : { socials, onboarded: true })
     if (!saved) return
-    go(next)
+    // First time through: end on Connections, with a welcome, so calendars and email get asked.
+    go(editing ? next : `/connect?welcome=1`)
   }
 
   if (step === 0) {

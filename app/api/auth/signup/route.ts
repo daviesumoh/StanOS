@@ -10,6 +10,12 @@ export async function POST(request: Request) {
   if (!body.ok) return body.response
   const parsed = signupSchema.safeParse(body.value)
   if (!parsed.success) return NextResponse.json({ error: firstIssue(parsed.error) }, { status: 400 })
+  // Check sessions work before creating anything: a half-made account would block a retry
+  // ("An account with that email already exists").
+  if (!process.env.AUTH_SECRET) {
+    console.error("[signup] AUTH_SECRET is not set")
+    return NextResponse.json({ error: "Sign-up is down right now. Try again soon." }, { status: 503 })
+  }
   try {
     const user = await createAccount(parsed.data)
     await writeSessionCookie(user)

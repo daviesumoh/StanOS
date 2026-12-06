@@ -57,6 +57,9 @@ const rollback = new Error("rollback")
 async function inRollback(body: (tx: postgres.TransactionSql) => Promise<void>) {
   await assert.rejects(
     sql.begin(async (tx) => {
+      // Setup writes can touch rows another test file is saving; taking the save lock first, as a
+      // real save does, keeps the parallel files from deadlocking.
+      await tx`select pg_advisory_xact_lock(hashtext('stanos:save_import'))`
       await body(tx)
       throw rollback
     }),

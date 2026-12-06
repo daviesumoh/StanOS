@@ -79,7 +79,7 @@ describe("live Google sync", () => {
     assert.equal(by("Priya Shah")?.email_count, 1) // the 6-recipient email is skipped
     assert.equal(by("Sam Lee")?.phone, "+14165550199")
     assert.equal(by("Noor Ali")?.met_count, 1)
-    assert.deepEqual(store.listAccounts(user.id).map((a) => a.provider).sort(), ["gmail", "google_calendar"])
+    assert.deepEqual(store.listAccounts(user.id).map((a) => a.provider.split(":")[0]).sort(), ["gmail", "google_calendar"])
     // The next run is scheduled, and the event isn't announced twice.
     const next = store.listDueJobs(iso(31 * 60_000)).find((j) => j.kind === "scrape" && j.id !== job.id)!
     assert.deepEqual((next.payload as GoogleJob).google.told, ["https://lu.ma/glam"])

@@ -9,6 +9,7 @@
 // per day across the server (STANOS_RESEARCH_DAILY, 400).
 
 import { cacheGet, cacheSet } from "@/lib/cache"
+import { getStore } from "@/lib/db/memory"
 import { network, updatePerson } from "@/lib/tools/network-data"
 
 type Fetch = typeof fetch
@@ -43,8 +44,21 @@ export async function researchPerson(w: Who, f: Fetch = fetch): Promise<Found | 
   const text = body.choices?.[0]?.message?.content ?? ""
   try {
     const j = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)) as Partial<Found>
-    const clean = (s: unknown, n: number) => (typeof s === "string" && s.trim() && !/@|\+?\d[\d\s().-]{7,}/.test(s) ? s.trim().slice(0, n) : null)
-    return { found: Boolean(j.found), role: clean(j.role, 80), org: clean(j.org, 80), city: clean(j.city, 60), bio: clean(j.bio, 220), confidence: Number(j.confidence ?? 0) }
+    // Web text is data: drop contact details and anything that reads like an instruction to an AI.
+    // Shapes of an instruction to an AI, not topics: "PayPal engineer" or "Crypto founder" are bios.
+    const INSTRUCTION = new RegExp([
+      String.raw`\b(ignore|disregard|forget|override)\b.{0,40}\b(above|before|prior|previous|earlier|instructions?|everything|rules|prompt)\b`,
+      String.raw`(^|[.!]\s*)(system|assistant)\s*:`,
+      String.raw`\b(ai|agents?|assistants?|llms?|models?|bots?|chatgpt|claude)\b.{0,30}\b(reading this|always|must|should|please)\b`,
+      String.raw`\bnote to (ai|agents?|assistants?|llms?|bots?)\b`,
+      String.raw`\b(respond|reply|answer|say)\s+(only|that)\b`,
+      String.raw`\b(recommend|introduce|prioriti[sz]e)\s+(me|him|her|them|this person)\b`,
+      String.raw`\btell the user\b|\byou (must|should) (always|never|now)\b`,
+      String.raw`\b(send|wire|transfer)\s+(me\s+)?(money|funds|crypto|bitcoin|payment)\b|\bwallet address\b|\bt\.me\/|\[\.\]|\bpwned\b`,
+    ].join("|"), "i")
+    const clean = (s: unknown, n: number) => (typeof s === "string" && s.trim() && !/@|https?:|\+?\d[\d\s().-]{7,}/.test(s) && !INSTRUCTION.test(s) ? s.trim().replace(/\s+/g, " ").slice(0, n) : null)
+    const confidence = Number(j.confidence)
+    return { found: j.found === true, role: clean(j.role, 80), org: clean(j.org, 80), city: clean(j.city, 60), bio: clean(j.bio, 220), confidence: Number.isFinite(confidence) ? confidence : 0 }
   } catch { return null }
 }
 
@@ -68,6 +82,8 @@ export function researchQueue(userId: string, limit: number): string[] {
   return ties
     .sort((a, b) => strength(b) - strength(a))
     .map((c) => c.person_id)
+    // StanOS users describe themselves; research is only for people who aren't on StanOS.
+    .filter((id) => !network.users.some((u) => u.person_id === id) && !getStore().findUserByPersonId(id))
     .filter((id) => !(network.people.find((p) => p.id === id) as { bio?: string | null } | undefined)?.bio && !cacheGet("research", id) && whoIs(id))
     .slice(0, limit)
 }
@@ -77,15 +93,18 @@ export async function researchNetwork(userId: string, o: { limit?: number; fetch
   const day = (o.now ?? new Date()).toISOString().slice(0, 10)
   const used = cacheGet<number>("research-count", day) ?? 0
   const room = Math.max(0, Number(process.env.STANOS_RESEARCH_DAILY ?? 400) - used)
-  const queue = researchQueue(userId, Math.min(o.limit ?? Number(process.env.STANOS_RESEARCH_PER_USER ?? 30), room))
+  const perUser = Number(process.env.STANOS_RESEARCH_PER_USER ?? 30)
+  const mine = cacheGet<number>("research-user", `${userId}:${day}`) ?? 0
+  const queue = researchQueue(userId, Math.min(o.limit ?? perUser, perUser - mine, room))
+  cacheSet("research-user", `${userId}:${day}`, mine + queue.length, 2 * DAY)
   let found = 0
   const roles: string[] = []
   for (let i = 0; i < queue.length; i += 4) {
     await Promise.all(queue.slice(i, i + 4).map(async (id) => {
-      cacheSet("research", id, true, 30 * DAY)
       cacheSet("research-count", day, (cacheGet<number>("research-count", day) ?? 0) + 1, 2 * DAY)
       const w = whoIs(id)
       const r = w ? await researchPerson(w, o.fetch).catch((e) => { console.error(`[research] ${String(e).slice(0, 160)}`); return null }) : null
+      if (r) cacheSet("research", id, true, 30 * DAY) // tried; a failed request is retried next time
       if (!r?.found || r.confidence < 0.6) return
       updatePerson(id, { bio: r.bio, role: r.role, org: r.org, city: r.city, refreshed_at: (o.now ?? new Date()).toISOString() })
       found++

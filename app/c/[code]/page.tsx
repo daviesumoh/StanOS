@@ -2,7 +2,6 @@
 // text typed in, and the same as a button for whoever opens the link on their phone.
 import QRCode from "qrcode"
 import { cardOwner, findCard, joinUrl, smsLink } from "@/lib/cards/cards"
-import { appleWalletOn, googleWalletOn } from "@/lib/cards/wallet"
 
 export const dynamic = "force-dynamic"
 
@@ -26,8 +25,8 @@ export default async function CardPage({ params }: { params: Promise<{ code: str
         <p style={muted}>Scan with your camera. {card.introTo ? `${firstName} wants to introduce you to someone.` : `It'll set up a chat with ${firstName}.`}</p>
         <a href={joinUrl(card)} style={button}>Open</a>
         <a href={link} style={{ ...button, background: "#e4e4e7", color: "#111" }}>Or text StanOS</a>
-        {appleWalletOn() ? <a href={`/c/${card.code}/apple`} style={wallet}>Add to Apple Wallet</a> : null}
-        {googleWalletOn() ? <a href={`/c/${card.code}/google`} style={wallet}>Save to Google Wallet</a> : null}
+        <a href={`/c/${card.code}/apple`} style={wallet}>Add to Apple Wallet</a>
+        <a href={`/c/${card.code}/google`} style={wallet}>Save to Google Wallet</a>
         <p style={tiny}>Card {card.code}</p>
       </div>
     </main>
