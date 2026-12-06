@@ -1,7 +1,8 @@
 // Text embeddings for people search, merge candidates and name matching.
 //
 // localEmbedder runs a small sentence model on this machine with transformers.js: free, no key,
-// ~23 MB of weights downloaded once to ~/.cache/stanos-models. It is imported lazily, so the
+// ~23 MB of weights downloaded once to modelCacheDir() (STANOS_MODEL_CACHE, else
+// $STANOS_DATA_DIR/models, else ~/.cache/stanos-models). It is imported lazily, so the
 // Next app never loads onnxruntime unless something calls embed(). hashEmbedder is a
 // deterministic bag-of-words fallback for tests and offline runs: it only knows exact words.
 
@@ -20,7 +21,14 @@ export const DEFAULT_MODEL = "Xenova/all-MiniLM-L6-v2"
 
 type Extractor = (texts: string[], opts: { pooling: "mean"; normalize: boolean }) => Promise<{ data: Float32Array; dims: number[] }>
 
-export function localEmbedder(model = DEFAULT_MODEL, cacheDir = join(homedir(), ".cache", "stanos-models")): Embedder {
+/** Where model weights are kept: on a mounted volume (Railway's /data) they survive deploys. */
+export function modelCacheDir(env: Record<string, string | undefined> = process.env): string {
+  if (env.STANOS_MODEL_CACHE) return env.STANOS_MODEL_CACHE
+  if (env.STANOS_DATA_DIR) return join(env.STANOS_DATA_DIR, "models")
+  return join(homedir(), ".cache", "stanos-models")
+}
+
+export function localEmbedder(model = DEFAULT_MODEL, cacheDir = modelCacheDir()): Embedder {
   let extractor: Promise<Extractor> | null = null
   const load = () => {
     extractor ??= (async () => {
@@ -109,6 +117,12 @@ export function cached(inner: Embedder): Embedder {
       return texts.map((t) => memo.get(t)!)
     },
   }
+}
+
+const shared = globalThis as unknown as { __stanosEmbedder?: Embedder }
+/** The process-wide cached local model: tools and the boot warm-up share its vectors. */
+export function sharedEmbedder(): Embedder {
+  return (shared.__stanosEmbedder ??= cached(localEmbedder()))
 }
 
 /** sha256 of the embedded text: a stored vector is stale when its person's text_hash changes. */
