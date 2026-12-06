@@ -181,6 +181,46 @@ button.pressable:active {
   animation: popover-in 160ms var(--ease-out);
 }
 
+/* Dropdowns ease out of their trigger and back, including the close. */
+.dropdown-pop {
+  transform-origin: var(--transform-origin, top left);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(-6px) scale(0.98);
+  transition:
+    opacity 200ms var(--ease-out),
+    transform 200ms var(--ease-out),
+    visibility 0s linear 200ms;
+}
+.dropdown-pop[data-side="top"]:not([data-open="true"]) {
+  transform: translateY(6px) scale(0.98);
+  transform-origin: bottom left;
+}
+.dropdown-pop[data-open="true"] {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translateY(0) scale(1);
+  transition:
+    opacity 200ms var(--ease-out),
+    transform 200ms var(--ease-out),
+    visibility 0s;
+}
+.dropdown-section {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 220ms var(--ease-out),
+    opacity 180ms var(--ease-out);
+}
+.dropdown-section[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.dropdown-section-inner { min-height: 0; overflow: hidden; }
+
 @keyframes pane-in {
   from {
     opacity: 0;
@@ -219,6 +259,8 @@ button.pressable:active {
 
   .pane-in,
   .popover-in,
+  .dropdown-pop,
+  .dropdown-section,
   .graph-node,
   .graph-edge-group {
     animation: none;
@@ -306,12 +348,44 @@ button.pressable:active {
 .workspace-sidebar[data-mobile="true"] { background: var(--sidebar); border-color: var(--color-line); }
 .workspace [data-slot="sidebar-container"], .workspace-sidebar[data-mobile="true"] { height: 100dvh; }
 .workspace-frame { box-shadow: var(--shadow-panel); }
-.nav-item { height: 30px; gap: 10px; padding: 0 8px; border-radius: 7px; font-size: 13px; color: var(--color-ink-soft); transition: background-color 120ms var(--ease-out), color 120ms var(--ease-out); }
-.nav-item svg { color: var(--color-mute); stroke-width: 1.75; }
+/* One inset for the logo, the icon column, the section label, and the account row.
+   The icon rail is 48px, so 8px of padding centers the 32px collapsed controls. */
+.workspace-sidebar {
+  --sidebar-inset: 8px;
+  --sidebar-pad: 4px;
+  --sidebar-glyph: 28px;
+  --sidebar-gap: 4px;
+}
+.workspace-sidebar [data-slot="sidebar-header"],
+.workspace-sidebar [data-slot="sidebar-footer"],
+.workspace-sidebar [data-slot="sidebar-group"] {
+  padding-left: var(--sidebar-inset);
+  padding-right: var(--sidebar-inset);
+}
+.workspace-sidebar [data-slot="sidebar-header"] { padding-top: 12px; padding-bottom: 0; }
+.workspace-sidebar [data-slot="sidebar-footer"] { padding-top: 8px; padding-bottom: 8px; }
+.workspace-sidebar [data-slot="sidebar-group"] { padding-top: 0; padding-bottom: 0; }
+.workspace-sidebar .sidebar-brand { padding-left: 3px; }
+.workspace-sidebar [data-slot="sidebar-menu-button"],
+.workspace-sidebar .sidebar-account {
+  padding-left: var(--sidebar-pad);
+  padding-right: var(--sidebar-pad);
+}
+.workspace-sidebar .sidebar-account { height: 48px; gap: var(--sidebar-gap); border-radius: 8px; padding-block: 6px; }
+.nav-item { height: 32px; gap: var(--sidebar-gap); border-radius: 8px; font-size: 13px; color: var(--color-ink-soft); transition: background-color 120ms var(--ease-out), color 120ms var(--ease-out); }
+.nav-item svg { width: 16px; height: 16px; margin-inline: calc((var(--sidebar-glyph) - 16px) / 2); color: var(--color-mute); stroke-width: 1.75; }
 .nav-item[data-active] { background: white; color: var(--color-ink); font-weight: 500; box-shadow: var(--shadow-raised); }
 .nav-item[data-active] svg { color: var(--color-brand); }
-.workspace-sidebar [data-slot="sidebar-menu-badge"] { top: 6px; right: 6px; height: 18px; min-width: 18px; border-radius: 5px; padding: 0 5px; background: var(--color-brand-soft); color: var(--color-brand-ink); font-size: 11px; font-weight: 600; }
-.nav-label { padding: 0 8px 4px; font-size: 11px; font-weight: 500; color: var(--color-faint); }
+.workspace-sidebar [data-slot="sidebar-menu-badge"] { top: 7px; right: 6px; height: 18px; min-width: 18px; border-radius: 5px; padding: 0 5px; background: var(--color-brand-soft); color: var(--color-brand-ink); font-size: 11px; font-weight: 600; }
+.nav-label { padding: 0 8px 6px calc(var(--sidebar-pad) + var(--sidebar-glyph) + var(--sidebar-gap)); font-size: 11px; font-weight: 500; color: var(--color-faint); }
+.group[data-collapsible="icon"] .workspace-sidebar .sidebar-brand { align-items: center; justify-content: center; padding-left: 0; }
+.group[data-collapsible="icon"] .workspace-sidebar [data-slot="sidebar-menu-button"] {
+  width: 2rem;
+  height: 2rem;
+  margin-inline: auto;
+  padding: 0;
+  justify-content: center;
+}
 
 /* Connect sub-pages */
 .connect-flow .field-label { display: block; margin-bottom: 6px; font-size: 12px; font-weight: 500; color: var(--color-ink-soft); }

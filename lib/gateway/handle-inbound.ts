@@ -6,6 +6,7 @@ import { CARD_COMMAND, cardCommand, GROUP_COMMAND, groupCommand, routeCard, rout
 import { CONNECT_GOOGLE, startGoogleConnect } from "@/lib/sync/flow"
 import { CONNECT_EVENTBRITE, startEventbriteConnect } from "@/lib/sync/eventbrite"
 import { resetCommand, testingFresh } from "@/lib/onboarding/reset"
+import { feedbackText } from "@/lib/feedback"
 import { CONNECT_STAN, MY_STAN, SEND_LINK, connectStan, myStan, sendStanLink } from "@/lib/stan/links"
 import { RESEARCH_COMMAND, queueResearch } from "@/lib/enrich/research"
 import { CONTACTS_ASK, CONTACTS_HOW, importContactFiles } from "@/lib/onboarding/contacts"
@@ -144,6 +145,9 @@ async function decideReply(input: {
     const status = input.store.findIntro(intro.id)?.status
     if (status === "proposed" || status === "reviewing") return { text: "Open your StanOS thread to start a new request.", introId: intro.id }
   }
+  // Feedback (lib/feedback.ts): the answer to "What should I have said?", or "feedback: …".
+  const fb = feedbackText(input.store, input.user, input.text, input.now)
+  if (fb) return { text: fb, introId: null }
   // Team testing: "/reset" and "/team" (lib/onboarding/reset.ts).
   const reset = resetCommand(input.store, input.user.phone, input.text)
   if (reset) return { text: reset, introId: null }
@@ -315,6 +319,13 @@ async function decideReply(input: {
   // "connect google": Gmail, Calendar and Contacts sync through Composio (lib/sync).
   if (CONNECT_GOOGLE.test(input.text)) return { text: await startGoogleConnect(input.store, input.user, input.now), introId: null }
 
+  // A bare YES or NO with nothing waiting on it (every ask, card and offer was checked above).
+  // If StanOS's last message asked a question, it's the answer: the agent takes it. Otherwise
+  // it's stray, and a new request would make no sense.
+  if (/^\s*(y|yes|yeah|yep|yup|sure|ok|okay|n|no|nope|nah)\s*[.!]*\s*$/i.test(input.text)) {
+    const last = input.store.snapshot().messages.filter((m) => m.chat_id === input.chatId && m.direction === "out").sort((a, b) => a.created_at.localeCompare(b.created_at)).at(-1)
+    if (!last?.body?.trim().endsWith("?")) return { text: "Nothing's waiting on you right now. Who do you want to meet?", introId: null }
+  }
   if (input.text.trim()) {
     // A new ask closes the open request; a follow-up ("make it 50k+") refines it.
     const parsed = parseRules(input.text)

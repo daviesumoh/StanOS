@@ -149,9 +149,9 @@ export function parseImport(value: unknown): NetworkImport {
 
 /**
  * Saves one user's import in a single transaction. People are matched to existing rows by
- * id, then handle, then phone (a StanOS user's, then any contact's), as the in-memory
- * network merges them. Two existing people are never merged: a person whose keys point at
- * both is attached to the first and counted in people_unmerged. Existing names and bios are
+ * id, then handle, then phone (a StanOS user's, then one of this user's own contacts), as
+ * the in-memory network merges them. Two existing people are never merged: a person whose
+ * keys point at both is attached to the first and counted in people_unmerged. Existing names and bios are
  * kept; the import only fills gaps. Re-saving the same file changes nothing but timestamps.
  * Given a transaction, it saves in a savepoint, but the people lock and the 5 second statement
  * timeout last until that whole transaction ends.
@@ -184,9 +184,10 @@ async function save(tx: postgres.TransactionSql, file: NetworkImport): Promise<I
   const phoneOwners = await tx<{ phone: string; person_id: string; is_user: boolean }[]>`
     select phone, person_id, true as is_user from users where phone = any(${phones}::text[])
     union all
-    -- A phone saved against two different people says nothing about either.
+    -- Only this user's own contacts: another user's card ties a number to handles only they
+    -- know about. A phone saved against two different people says nothing about either.
     select phone, min(person_id::text)::uuid, false from connections
-    where phone = any(${phones}::text[])
+    where user_id = ${existingUser?.id ?? file.user.id} and phone = any(${phones}::text[])
     group by phone having count(distinct person_id) = 1`
   const existingIds = new Set(
     (await tx<{ id: string }[]>`
@@ -211,8 +212,6 @@ async function save(tx: postgres.TransactionSql, file: NetworkImport): Promise<I
             ...(handlesOf.get(p.id) ?? []).flatMap((h) => byHandle.get(key(h.platform, h.handle)) ?? []),
             ...(phonesOf.get(p.id) ?? []).flatMap((c) => userByPhone.get(c.phone!) ?? []),
             ...(phonesOf.get(p.id) ?? []).flatMap((c) => contactByPhone.get(c.phone!) ?? []),
-            // A friend who saved the user's number has already met this person.
-            ...(p.id === file.user.person_id ? [contactByPhone.get(file.user.phone) ?? []].flat() : []),
           ]
     const distinct = [...new Set(candidates)]
     resolved.set(p.id, distinct[0] ?? p.id)
