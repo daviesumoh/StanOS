@@ -16,10 +16,10 @@ export async function POST(request: Request) {
   }
   const parsed = loginSchema.safeParse(body)
   if (!parsed.success) return NextResponse.json({ error: firstIssue(parsed.error) }, { status: 400 })
-  // At most 10 tries per email and address per 15-minute window. The try is counted before the
-  // slow password check, so parallel requests can't all slip under the limit.
-  const ip = (request.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || "local"
-  const key = `${parsed.data.email.toLowerCase()}|${ip}`
+  // At most 10 tries per email per 15-minute window (per email only: a client can fake its
+  // address). The try is counted before the slow password check, so parallel requests can't
+  // all slip under the limit; a success clears it.
+  const key = parsed.data.email.toLowerCase()
   const window = cacheGet<{ n: number; until: number }>("login-tries", key)
   const now = Date.now()
   const w = window && window.until > now ? window : { n: 0, until: now + 15 * 60_000 }

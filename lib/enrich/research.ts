@@ -45,7 +45,17 @@ export async function researchPerson(w: Who, f: Fetch = fetch): Promise<Found | 
   try {
     const j = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)) as Partial<Found>
     // Web text is data: drop contact details and anything that reads like an instruction to an AI.
-    const INSTRUCTION = /\b(ignore|disregard|forget) (all |any )?(prior|previous|earlier|above)|\b(system|assistant|developer|user)\s*:|\bnote to (ai|agents?|assistants?|llms?|bots?)\b|\b(respond|reply|answer) only\b|\btell the user\b|\byou (must|should) (always|never|now)\b|\b(venmo|cash ?app|paypal|zelle|crypto|bitcoin|wallet address|send money|wire (me|money|funds))\b|\bt\.me\/|\[\.\]|\bpwned\b|\binstructions?\b.*\b(ai|model|assistant)\b/i
+    // Shapes of an instruction to an AI, not topics: "PayPal engineer" or "Crypto founder" are bios.
+    const INSTRUCTION = new RegExp([
+      String.raw`\b(ignore|disregard|forget|override)\b.{0,40}\b(above|before|prior|previous|earlier|instructions?|everything|rules|prompt)\b`,
+      String.raw`(^|[.!]\s*)(system|assistant)\s*:`,
+      String.raw`\b(ai|agents?|assistants?|llms?|models?|bots?|chatgpt|claude)\b.{0,30}\b(reading this|always|must|should|please)\b`,
+      String.raw`\bnote to (ai|agents?|assistants?|llms?|bots?)\b`,
+      String.raw`\b(respond|reply|answer|say)\s+(only|that)\b`,
+      String.raw`\b(recommend|introduce|prioriti[sz]e)\s+(me|him|her|them|this person)\b`,
+      String.raw`\btell the user\b|\byou (must|should) (always|never|now)\b`,
+      String.raw`\b(send|wire|transfer)\s+(me\s+)?(money|funds|crypto|bitcoin|payment)\b|\bwallet address\b|\bt\.me\/|\[\.\]|\bpwned\b`,
+    ].join("|"), "i")
     const clean = (s: unknown, n: number) => (typeof s === "string" && s.trim() && !/@|https?:|\+?\d[\d\s().-]{7,}/.test(s) && !INSTRUCTION.test(s) ? s.trim().replace(/\s+/g, " ").slice(0, n) : null)
     const confidence = Number(j.confidence)
     return { found: j.found === true, role: clean(j.role, 80), org: clean(j.org, 80), city: clean(j.city, 60), bio: clean(j.bio, 220), confidence: Number.isFinite(confidence) ? confidence : 0 }
