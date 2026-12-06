@@ -9,6 +9,7 @@ create table post_scrapes (
   platform   text not null check (platform in ('x', 'instagram')),
   scraped_at timestamptz not null default now(),
   posts      int not null check (posts >= 0),
+  source     text not null check (source in ('x_api', 'socialcrawl', 'apify')),
   primary key (person_id, platform)
 );
 
