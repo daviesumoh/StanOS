@@ -64,3 +64,13 @@ describe("Stan links", () => {
     assert.match(await connectStan({ id: "u" } as never, "stan.store/nobodyhere", new Date()), /couldn't find stan\.store\/nobodyhere/)
   })
 })
+
+describe("Stan link products", () => {
+  it("use their own http(s) link only, never the next product's", async () => {
+    const { parseStanStore } = await import("@/lib/stan/store-page")
+    const product = (title: string, url: string) =>
+      `{"slug":"$undefined","type":"link","order":1,"status":2,"data":{"location":"store","product":{"id":1,"type":"link","title":"${title}","price":{},"link":{"url":"${url}"}}}}`
+    const page = `[${product("Blog", "javascript:alert(1)")},${product("Course", "https://course.example.com/buy")},${product("Site", "www.no-scheme.com")}]`
+    assert.deepEqual(parseStanStore(page, "luke").map((p) => [p.title, p.url]), [["Course", "https://course.example.com/buy"]])
+  })
+})
