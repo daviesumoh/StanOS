@@ -26,5 +26,9 @@ describe("texting like a person", () => {
     const b = bubbles(many)
     assert.equal(b.length, 6)
     assert.equal(b[5], "p5\n\np6\n\np7\n\np8")
+    // Past the cap, links still keep their own bubbles.
+    const withLinks = ["a", "b", "c", "d", "e", "Outlook:", "https://x.example/o", "Eventbrite:", "https://x.example/e", "f"].join("\n\n")
+    const w = bubbles(withLinks)
+    assert.ok(w.includes("https://x.example/o") && w.includes("https://x.example/e"), JSON.stringify(w))
   })
 })

@@ -60,16 +60,33 @@ export async function sendLinqMessage(to: string, text: string): Promise<SentMes
   // Each link in its own bubble, so iMessage shows its preview card (it only does for a link
   // that's alone in a message); the text around it goes in order between them.
   let last: SentMessage | null = null
-  for (const [i, part] of bubbles(text).entries()) {
-    if (i) await beat(part)
-    last = await postLinq(to, part)
-  }
+  // One person's texts go out in order, even when two replies are being sent at once.
+  const prev = queues.get(to) ?? Promise.resolve()
+  const run = prev.catch(() => undefined).then(async () => {
+    const parts = bubbles(text)
+    let budget = 2500 // total pause per reply, so the webhook answers Linq well within 10 s
+    for (const [i, part] of parts.entries()) {
+      if (i) budget -= await beat(part, budget)
+      try {
+        last = await postLinq(to, part)
+      } catch (error) {
+        // After the first bubble the reply has reached them: a later failure must not make Linq
+        // retry the whole reply (they'd get it twice). Log it and stop.
+        if (!last) throw error
+        console.error(`[linq] bubble ${i + 1}/${parts.length} to ${to} failed: ${String(error).slice(0, 160)}`)
+        break
+      }
+    }
+  })
+  queues.set(to, run)
+  try { await run } finally { if (queues.get(to) === run) queues.delete(to) }
   return last ?? postLinq(to, text)
 }
 
 const URL_IN_TEXT = /(?:https?:\/\/|mailto:)[^\s]*[^\s.,;:!?)\]"']/g
 
 const MAX_BUBBLES = 6
+const URL_RE_WHOLE = /^(?:https?:\/\/|mailto:)\S+$/
 
 /**
  * How a reply is texted, like a person would: each paragraph (blank-line separated) is its own
@@ -87,12 +104,28 @@ export function bubbles(text: string): string[] {
     out.push(para.slice(at).replace(/^[.,;!?\s]+(?=\S)/, "").trim())
   }
   const parts = out.filter((p) => p && !/^[.,;:!?\s]+$/.test(p))
-  // A long reply shouldn't become a burst of texts: past the cap, the rest stays together.
-  return parts.length > MAX_BUBBLES ? [...parts.slice(0, MAX_BUBBLES - 1), parts.slice(MAX_BUBBLES - 1).join("\n\n")] : parts
+  // A long reply shouldn't become a burst of texts: past the cap, consecutive text parts are
+  // joined, but a link always keeps its own bubble (its preview card).
+  if (parts.length <= MAX_BUBBLES) return parts
+  const isLink = (p: string) => URL_RE_WHOLE.test(p)
+  const merged: string[] = []
+  for (const p of parts) {
+    const prevText = merged.length && !isLink(merged[merged.length - 1])
+    if (merged.length >= MAX_BUBBLES && !isLink(p) && prevText) merged[merged.length - 1] += `\n\n${p}`
+    else merged.push(p)
+  }
+  return merged
 }
 
-/** A beat between bubbles, as if typed; skipped without a Linq key (tests, local). */
-const beat = (text: string) => (process.env.LINQ_API_KEY ? new Promise((r) => setTimeout(r, Math.min(1500, 350 + text.length * 8))) : Promise.resolve())
+const queues = new Map<string, Promise<unknown>>()
+
+/** A short beat before a bubble, as if typed, within what's left of the reply's budget. Returns ms waited. */
+async function beat(text: string, budget: number): Promise<number> {
+  if (!process.env.LINQ_API_KEY) return 0 // tests, local
+  const ms = Math.max(0, Math.min(budget, 900, 250 + text.length * 4))
+  if (ms) await new Promise((r) => setTimeout(r, ms))
+  return ms
+}
 
 async function postLinq(to: string, text: string): Promise<SentMessage> {
   const key = process.env.LINQ_API_KEY
