@@ -10,9 +10,17 @@ export type FeedbackOp = readonly ["feedback", FeedbackEntry]
 
 export async function applyFeedbackOps(tx: postgres.TransactionSql, ops: readonly FeedbackOp[]) {
   await limitStatements(tx)
+  // An entry already saved is skipped, so a retried batch or a second migrate-disk run adds
+  // nothing. The lookup uses feedback_user_idx (user_id, at).
   return applyEach(tx, [...ops], async (sql, [, e]) => sql`
     insert into feedback (user_id, at, rating, reaction, reply, asked, comment)
-    values (${e.user_id}, ${e.at}, ${e.rating}, ${e.reaction}, ${e.reply}, ${e.asked}, ${e.comment})`)
+    select ${e.user_id}, ${e.at}, ${e.rating}, ${e.reaction}, ${e.reply}, ${e.asked}, ${e.comment}
+    where not exists (
+      select 1 from feedback f
+      where f.user_id = ${e.user_id} and f.at = ${e.at}
+        and f.rating is not distinct from ${e.rating} and f.reaction is not distinct from ${e.reaction}
+        and f.reply is not distinct from ${e.reply} and f.asked is not distinct from ${e.asked}
+        and f.comment is not distinct from ${e.comment})`)
 }
 
 /** The newest `limit` entries, oldest first, as feedback.jsonl lists them. */
