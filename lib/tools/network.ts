@@ -13,6 +13,11 @@ import { findPaths } from "@/lib/ranking/find-paths.ts"
 import type { History } from "@/lib/ranking/rank.ts"
 import type { Tie } from "@/lib/ranking/drafts.ts"
 import type { PathIntro, ToolContext } from "@/lib/tools/types"
+import { usesPostgres } from "@/lib/cache"
+import { db } from "@/lib/db/client"
+import { socialcrawlXPairSearch } from "@/lib/ingest/socialcrawl"
+import { interactionsBetween, type InteractionSources } from "@/lib/network/interactions"
+import { readOwnPosts } from "@/lib/x/own-posts"
 
 // A set, since a real export has thousands of follows; rebuilt if the list grows.
 let followSet = new Set<string>()
@@ -136,6 +141,21 @@ export class SeedNetwork implements NetworkReader {
   async name(person: string) {
     return seed.people.find((p) => p.id === person)?.name ?? "Someone"
   }
+
+  /** On Postgres only: the saved interactions and read records are there, keyed by its person ids. */
+  async interactions(friend: string, target: string) {
+    if (!usesPostgres()) return null
+    return interactionsBetween(db(), friend, target, liveInteractionSources(this.store))
+  }
+}
+
+/** The paid reads the live app can make: each only when its key or connection is configured. */
+export function liveInteractionSources(store: LiveStore, env: Record<string, string | undefined> = process.env): InteractionSources {
+  const apiKey = env.SOCIALCRAWL_API_KEY
+  return {
+    searchPair: apiKey ? (target, friend) => socialcrawlXPairSearch(target, friend, { apiKey, timeoutMs: 15_000 }) : undefined,
+    ownPosts: env.COMPOSIO_API_KEY ? (person) => readOwnPosts(store, person) : undefined,
+  }
 }
 
 /** The friend → target signal behind a path, for wording the friend's ask. */
@@ -160,7 +180,8 @@ export async function findPathsTool(store: LiveStore, ctx: ToolContext, targetId
     { user_id: ctx.userId, request_id: "tool", target_ids: targetIds },
     new SeedNetwork(store),
     writer, // Rohan's saveProposed writes the rows; this collects their link codes and signals
-    { now: ctx.now ?? new Date(), perTarget: 3 },
+    // A text is waiting: a slow read is cut off and ranks on follows; it still finishes and is saved.
+    { now: ctx.now ?? new Date(), perTarget: 3, interactionsTimeoutMs: 12_000 },
   )
   // insertProposed gets the rows in result.paths order; they carry the link code and signals.
   const direct = result.paths.map((p, i) => ({
