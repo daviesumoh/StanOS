@@ -246,14 +246,18 @@ describe("saveImport", () => {
 
   test("a new phone whose handle belongs to an existing user is refused, and nothing is written", async () => {
     await inRollback(async (tx) => {
-      const people = await count(tx, "people")
       await assert.rejects(
         saveImport(tx, importFile({ n: 9, phone: "+14165550199", handles: [["instagram", "avery_lin_demo"]] }, [
           { id: id(81), name: "Rae", handles: [["instagram", "rae_new_demo"]] },
         ])),
         /already a StanOS user with another phone/,
       )
-      assert.equal(await count(tx, "people"), people)
+      // Counts only this import's rows: other test files commit people while this one runs.
+      const [left] = await tx<{ users: number; people: number; handles: number }[]>`
+        select (select count(*)::int from users where phone = '+14165550199') as users,
+               (select count(*)::int from people where id in (${id(81)}, ${id(2009)})) as people,
+               (select count(*)::int from handles where handle = 'rae_new_demo') as handles`
+      assert.deepEqual(left, { users: 0, people: 0, handles: 0 })
     })
   })
 
