@@ -177,6 +177,8 @@ export function fillNetwork(net: Network, rows: Rows): void {
     into.length = 0
     for (const row of rows[k] as unknown[]) into.push(row)
   }
+  // The index notices only a change in a list's length.
+  idx = null
 }
 
 /** Loads the network from Postgres, before the server takes requests (instrumentation-node.ts). */
