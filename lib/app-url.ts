@@ -5,10 +5,10 @@
 export function appOrigin(request?: Request): string {
   const env = process.env.STANOS_PUBLIC_URL?.trim()
   if (env) return env.replace(/\/$/, "")
-  const host = request?.headers.get("x-forwarded-host") ?? request?.headers.get("host") ?? ""
-  if (host && !/^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(:\d+)?$/.test(host)) {
-    const proto = request?.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() || "https"
-    return `${proto}://${host}`
+  const host = (request?.headers.get("x-forwarded-host") ?? request?.headers.get("host") ?? "").split(",")[0].trim().toLowerCase()
+  if (/^[a-z0-9.-]+(:\d{1,5})?$/.test(host) && !/^(localhost|127\.0\.0\.1|0\.0\.0\.0)(:\d+)?$/.test(host)) {
+    const p = request?.headers.get("x-forwarded-proto")?.split(",")[0]?.trim().toLowerCase()
+    return `${p === "http" ? "http" : "https"}://${host}`
   }
   return request ? new URL(request.url).origin : "https://stanos-production.up.railway.app"
 }

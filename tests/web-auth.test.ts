@@ -40,3 +40,41 @@ describe("social handles from the web form", () => {
     assert.equal(normalizeHandle("tiktok.com/@dances"), "dances")
   })
 })
+
+describe("review fixes", () => {
+  it("social links by site, any subdomain; the handle segment, not the last", async () => {
+    const { normalizeHandle } = await import("@/lib/auth/validate")
+    const cases: [string, string][] = [
+      ["ca.linkedin.com/in/luke-blom", "luke-blom"], ["https://uk.linkedin.com/in/luke/details/experience", "luke"],
+      ["m.twitter.com/luke", "luke"], ["mobile.twitter.com/luke", "luke"], ["x.com/luke/status/123", "luke"],
+      ["vm.tiktok.com/ZMabc/", ""], ["linkedin.com", ""], ["instagram.com", ""], ["https://www.instagram.com/mike.jones/?igsh=abc", "mike.jones"],
+      ["mike.jones", "mike.jones"], ["@luke_x", "luke_x"],
+    ]
+    for (const [input, want] of cases) assert.equal(normalizeHandle(input), want, input)
+  })
+
+  it("forwarded headers can't point redirects elsewhere or crash them", async () => {
+    const { appOrigin } = await import("@/lib/app-url")
+    delete process.env.STANOS_PUBLIC_URL
+    const r = (h: Record<string, string>) => new Request("https://localhost:8080/x", { headers: h })
+    assert.equal(appOrigin(r({ "x-forwarded-host": "a.com, b.com" })), "https://a.com")
+    assert.equal(appOrigin(r({ "x-forwarded-host": "a.com", "x-forwarded-proto": "javascript" })), "https://a.com")
+    assert.equal(appOrigin(r({ "x-forwarded-host": "evil.com/path?x" })), "https://localhost:8080")
+  })
+})
+
+describe("second review", () => {
+  it("usernames ending like a domain stay usernames; non-account paths give nothing", async () => {
+    const { normalizeHandle } = await import("@/lib/auth/validate")
+    for (const h of ["luke.tv", "name.io", "luke.app", "jo.uk", "@luke.com"]) assert.equal(normalizeHandle(h), h.replace(/^@/, ""), h)
+    assert.equal(normalizeHandle("instagram.com/p/ABC"), "")
+    assert.equal(normalizeHandle("https://x.com/intent/user?screen_name=luke"), "luke")
+    assert.equal(normalizeHandle("x.com/%E0%A4%A"), "%E0%A4%A")
+  })
+  it("a non-ASCII admin key header is refused, not a crash", async () => {
+    process.env.STANOS_ADMIN_KEY = "abcd"
+    const { adminOk } = await import("@/lib/admin")
+    assert.equal(adminOk(new Request("http://x", { headers: { "x-admin-key": "abcd" } })), true)
+    assert.equal(adminOk(new Request("http://x", { headers: { "x-admin-key": "abé" } })), false)
+  })
+})

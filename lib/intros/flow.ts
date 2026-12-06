@@ -57,7 +57,7 @@ export function saveProposed(store: Store, userId: string, requestId: string | n
   if (!requestId) return null
   let top: IntroRow | null = null
   for (const path of paths) {
-    let id = proposalId(userId, requestId, path.friend_id, path.target_id)
+    let id = proposalId(userId, requestId, path.via_id ? `${path.friend_id}>${path.via_id}` : path.friend_id, path.target_id)
     const existing = store.findIntro(id)
     if (existing && !(existing.user_id === userId && existing.status === "proposed")) id = randomUUID()
     const row = store.insertIntro(blankIntro({ id, userId, requestId, path }))
@@ -241,7 +241,12 @@ async function openIntroCore(input: {
   // email ready to send from their own mail app, with the requester cc'd. The target's email goes
   // only to the friend, who already has it; the requester hears back when the target replies.
   const targetEmail = network.handles.find((h) => h.person_id === intro.target_id && h.platform === "email")?.handle
-  if (friend?.phone && targetEmail && requester?.phone) {
+  // Only if the friend actually emails the target (their own Gmail or contacts), so the address
+  // goes to someone who already has it.
+  const friendUser = intro.friend_id ? network.users.find((u) => u.person_id === intro.friend_id) : null
+  const friendTie = friendUser ? network.connections.find((c) => c.user_id === friendUser.id && c.person_id === intro.target_id) as unknown as Record<string, unknown> | undefined : undefined
+  const friendHasEmail = Boolean(friendTie && (Number(friendTie.email_count ?? 0) > 0 || ((friendTie.sources as string[]) ?? []).some((s) => ["gmail", "contacts", "phone_contacts", "outlook"].includes(s))))
+  if (friend?.phone && targetEmail && requester?.phone && friendHasEmail) {
     const t = safeFirstName(target?.name, "there"), r = safeFirstName(requester.name, "my friend"), f = safeFirstName(friend.name, "your friend")
     const about = purposeFor(input.store, intro)
     const reach = requester.email ? "" : `\n\nYou can reach ${r} at ${requester.phone}.`
