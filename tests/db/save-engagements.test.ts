@@ -99,6 +99,19 @@ describe("saveXActivity", () => {
     })
   })
 
+  test("a username now used by another X account is not that account: its badge and engagement don't land on the old person", async () => {
+    await inRollback(async (tx) => {
+      await tx`insert into people (id, name) values (${NEW}, 'Old owner')`
+      await tx`insert into handles (platform, handle, person_id, platform_user_id) values ('x', 'recycled_name', ${NEW}, '999')`
+      const summary = await saveXActivity(tx, { source: "x_api", profiles: [
+        profile("555", "recycled_name", { affiliation: { name: "Glow Studio", key: "x:1" } }),
+      ], engagements: [{ from_user_id: SAM_X, posts: 20, rows: [row("555", "reply", 2, "recycled_name")] }] })
+      const [aff] = await tx<{ n: number }[]>`select count(*)::int as n from affiliations where person_id = ${NEW}`
+      const [eng] = await tx<{ n: number }[]>`select count(*)::int as n from engagements where to_person_id = ${NEW}`
+      assert.deepEqual([aff.n, eng.n, summary.profiles_matched, summary.engagements_unknown_target], [0, 0, 0, 1])
+    })
+  })
+
   test("an affiliate badge replaces the person's earlier one, and a badge that's gone is removed", async () => {
     await inRollback(async (tx) => {
       await saveXActivity(tx, { source: "x_api", profiles: [
