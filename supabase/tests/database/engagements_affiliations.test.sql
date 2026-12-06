@@ -12,8 +12,8 @@ select throws_ok(
   format($$insert into engagements values (%L, %L, 'x', 'reply', 1, now(), now(), 'x_api')$$, :sam, :sam),
   '23514', null, 'nobody engages with themselves');
 select throws_ok(
-  format($$insert into engagements values (%L, %L, 'x', 'like', 1, now(), now(), 'x_api')$$, :sam, :lena),
-  '23514', null, 'likes are not engagement: they are private on X');
+  format($$insert into engagements values (%L, %L, 'x', 'view', 1, now(), now(), 'x_api')$$, :sam, :lena),
+  '23514', null, 'only the listed kinds are engagement');
 select throws_ok(
   format($$insert into engagements values (%L, %L, 'x', 'mention', 0, now(), now(), 'x_api')$$, :sam, :lena),
   '23514', null, 'a row counts at least one post');
