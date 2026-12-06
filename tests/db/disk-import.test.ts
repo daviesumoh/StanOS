@@ -15,9 +15,9 @@ const AVA_USER = id(1), AVA = id(2), GUEST = id(10), PRIYA_ON_DISK = id(11), NEW
 const at = "2026-12-01T00:00:00.000Z"
 
 const rollback = new Error("rollback")
-async function inRollback(body: (tx: postgres.TransactionSql) => Promise<void>) {
+async function inRollback(body: (tx: postgres.TransactionSql) => Promise<void>, options = "read write") {
   await assert.rejects(
-    sql.begin(async (tx) => {
+    sql.begin(options, async (tx) => {
       await tx`select pg_advisory_xact_lock(hashtext('stanos:save_import'))`
       await body(tx)
       throw rollback
@@ -101,7 +101,7 @@ describe("saveDiskMigration", () => {
       assert.equal(await count(), before)
       assert.equal(again.imports[0].user_created, false)
       assert.equal(again.people_created_by_lists, 0)
-    })
+    }, "isolation level repeatable read") // whole-table counts: one snapshot, so other test files' commits don't count
   })
 
   test("a list whose owner is in no import and not in the database is counted and skipped", async () => {
