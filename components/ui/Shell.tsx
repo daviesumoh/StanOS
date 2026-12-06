@@ -185,6 +185,7 @@ function NavLinks({
       <SidebarMenu className="gap-px">
         <NavItem href="/people" label="People" icon={Users} selected={path === "/people" || path.startsWith("/people/") || path === "/graph"} />
         <NavItem href="/connect" label="Connect" icon={Link2} selected={path === "/connect" || path.startsWith("/connect/")} />
+        <NavItem href="/you" label="About you" icon={UserRound} selected={path === "/you"} />
       </SidebarMenu>
     </SidebarGroup>
   </>

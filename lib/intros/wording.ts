@@ -2,6 +2,7 @@
 // with the live intro, request goal and seed names. One place, so the rules the draft eval
 // checks (YES/NO question, no invented relationships, no private signals to others) hold here.
 
+import { sharedAbout, sharedTie } from "@/lib/account/about-me"
 import { viaOf } from "@/lib/intros/via"
 import { fixturePerson } from "@/lib/directory"
 import type { IntroRow, LiveStore } from "@/lib/db/memory"
@@ -85,14 +86,23 @@ export async function friendAskText(store: LiveStore, intro: IntroRow, requester
   })
 }
 
-/** StanOS → target, via the friend or directly. */
+/**
+ * StanOS → target, via the friend or directly. What it says about the requester follows their
+ * sharing level (lib/account/about-me.ts): their own about me from level 2 (a researched bio never
+ * went in this ask, so it still doesn't), how they know the friend at level 3.
+ */
 export async function targetAskText(store: LiveStore, intro: IntroRow, requesterName: string): Promise<string> {
   const n = await names(store, intro)
+  const requester = await store.findUserById(intro.user_id)
+  const blurb = sharedAbout(requester, { ownOnly: true, max: 60 })
+  const tie = intro.friend_id ? sharedTie(requester ? { id: requester.id, name: requesterName } : null, { id: intro.friend_id, name: n.friend }) : null
   return askTarget({
     user: requesterName,
     friend: n.friend,
     target: n.target,
     reason: "",
     purpose: await purposeFor(store, intro),
+    ...(blurb ? { user_blurb: blurb } : {}),
+    ...(tie ? { user_tie: tie } : {}),
   })
 }
