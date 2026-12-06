@@ -165,7 +165,25 @@ export function askDraft(store: Store, intro: IntroRow, requesterName: string): 
   return friendAskText(store, intro, requesterName)
 }
 
-export async function openIntro(input: {
+/**
+ * Connect an intro (a group, a handoff or a forward), then send each side the walk-up brief
+ * (lib/intros/brief.ts): who to look for, an opener, and the event if there is one.
+ */
+export async function openIntro(input: { store: Store; intro: IntroRow; messenger: Messenger }): Promise<string> {
+  const result = await openIntroCore(input)
+  try {
+    const intro = input.store.findIntro(input.intro.id) ?? input.intro
+    const { briefs } = await import("./brief")
+    const b = briefs(input.store, intro)
+    const requester = input.store.findUserById(intro.user_id)
+    const target = person(intro.target_id)
+    if (b.toRequester && requester?.phone && !requester.phone.startsWith("web:")) await input.messenger.send(requester.phone, b.toRequester)
+    if (b.toTarget && target?.phone) await input.messenger.send(target.phone, b.toTarget)
+  } catch { /* the intro is made; a brief that fails to send isn't worth failing it */ }
+  return result
+}
+
+async function openIntroCore(input: {
   store: Store
   intro: IntroRow
   messenger: Messenger
