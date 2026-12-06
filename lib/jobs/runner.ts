@@ -10,6 +10,7 @@ import { fixturePerson } from "@/lib/directory"
 import type { UserRow } from "@/lib/db/memory"
 import { apifyOn, scrapeUserNetwork } from "@/lib/tools/scrape"
 import { isGoogleJob, runGoogleJob } from "@/lib/sync/flow"
+import { agentSuggester, isPostWatchJob, queuePostWatch, runPostWatch, socialcrawlPostReader } from "@/lib/onboarding/post-watch"
 
 let running: Promise<void> | null = null
 
@@ -76,6 +77,13 @@ async function runDueOnce(store: LiveStore, messenger: Messenger, now: Date): Pr
       await runEventbriteJob(store, user, job.payload, now, messenger).catch(() => undefined)
       continue
     }
+    // Reads the user's own new X posts and queues a suggestion for one that asks for someone.
+    if (job.kind === "scrape" && isPostWatchJob(job.payload)) {
+      await store.completeJob(job.id, now.toISOString())
+      const read = socialcrawlPostReader()
+      if (read) await runPostWatch(store, user, job.payload, now, { read, suggest: agentSuggester(store) }).catch((e: unknown) => console.warn(`[post-watch] ${String(e).slice(0, 200)}`))
+      continue
+    }
     if (job.kind === "scrape" && isGoogleJob(job.payload)) {
       await store.completeJob(job.id, now.toISOString())
       await runGoogleJob(store, user, job.payload, now, messenger).catch(() => undefined)
@@ -109,6 +117,8 @@ export function ensureJobLoop(store: LiveStore, messenger: Messenger): void {
 /** Sign-up: with Apify, who the user follows becomes their network before they ask for anyone. */
 async function signUpScrape(user: UserRow, handles: { instagram?: string; x?: string }): Promise<string> {
   const ready = "Text me who you want to meet: a person, a niche, or an event link."
+  // Their own posts may already ask for someone; read them whether or not Apify is on.
+  if (handles.x) await queuePostWatch(getStore(), user.id, handles.x, new Date()).catch((e: unknown) => console.warn(`[post-watch] not queued: ${String(e).slice(0, 200)}`))
   if (!apifyOn()) return `You're set up. ${ready}`
   try {
     const r = await scrapeUserNetwork(user, handles)

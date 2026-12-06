@@ -76,14 +76,21 @@ export async function runAgent(input: {
   chatId: string
   model?: AgentModel
   now?: Date
+  /**
+   * Run on these messages instead of the chat, with no open request: something the user didn't
+   * text StanOS, such as their own X post (lib/onboarding/post-watch.ts).
+   */
+  thread?: ThreadMessage[]
+  /** With a thread: the request its proposals answer, so a YES to one of them works. */
+  requestId?: string
 }): Promise<{ reply: string; introId: string | null }> {
-  const messages = (await input.store.listMessages(input.chatId, 20)).map((message) => ({
+  const messages = input.thread ?? (await input.store.listMessages(input.chatId, 20)).map((message) => ({
     role: message.direction === "in" ? ("user" as const) : ("assistant" as const),
     content: messageForModel(message.body, message.attachments),
   }))
-  const openRequests = await input.store.listOpenRequests(input.userId)
+  const openRequests = input.thread ? [] : await input.store.listOpenRequests(input.userId)
   const openIntros = await input.store.listOpenIntros(input.userId)
-  const requestId = openRequests[0]?.id ?? null
+  const requestId = input.thread ? (input.requestId ?? null) : (openRequests[0]?.id ?? null)
   const system = [
     SYSTEM_PROMPT,
     await aboutUser(input.store, input.userId, input.now ?? new Date()),
