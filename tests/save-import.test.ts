@@ -57,6 +57,11 @@ describe("parseImport", () => {
     assert.deepEqual([parsed.connections[1].topics, parsed.connections[1].label], [[], null])
   })
 
+  it("keeps a tie's email addresses lowercased and once each, and reads none as an empty list", () => {
+    const parsed = parseImport(mutate((raw) => { raw.connections[0].emails = [" Rae@Example.com", "rae@example.com", "rae@work.example"] }))
+    assert.deepEqual([parsed.connections[0].emails, parsed.connections[1].emails], [["rae@example.com", "rae@work.example"], []])
+  })
+
   it("accepts a user with no connections yet", () => {
     const parsed = parseImport(toNetwork([], { id: USER, phone: "+14165550190" }))
     assert.equal(parsed.connections.length, 0)
@@ -97,6 +102,9 @@ describe("parseImport", () => {
     ["more than 6 topics", (raw) => { raw.connections[0].topics = ["a", "b", "c", "d", "e", "f", "g"] }, /connections\[0\]\.topics must hold at most 6/],
     ["a label that isn't text", (raw) => { raw.connections[0].label = 7 }, /connections\[0\]\.label must be text or null/],
     ["a label over 30 characters", (raw) => { raw.connections[0].label = "x".repeat(31) }, /connections\[0\]\.label must be at most 30 characters/],
+    ["emails that aren't a list", (raw) => { raw.connections[0].emails = "a@x.co" }, /connections\[0\]\.emails must be an array/],
+    ["an email that isn't an address", (raw) => { raw.connections[0].emails = ["rae at example"] }, /connections\[0\]\.emails\[0\] must be an email address/],
+    ["more than 10 emails", (raw) => { raw.connections[0].emails = Array.from({ length: 11 }, (_, i) => `n${i}@x.co`) }, /connections\[0\]\.emails must hold at most 10/],
     ["a separate follows list", (raw) => { raw.follows = [{ follower_id: USER, followed_id: USER }] }, /follows must be empty/],
   ]
   for (const [name, change, error] of rejects) {
