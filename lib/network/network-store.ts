@@ -38,6 +38,8 @@ export function isRefusal(e: unknown): boolean {
  */
 export async function applyNetworkOps(tx: postgres.TransactionSql, ops: NetworkOp[]) {
   await limitStatements(tx)
+  // The lock saveImport takes: two writers creating the same person or handle wait their turn.
+  await tx`select pg_advisory_xact_lock(hashtext('stanos:save_import'))`
   let applied = 0
   const refused: Array<{ op: NetworkOp[0]; code: string }> = []
   for (const op of ops) {

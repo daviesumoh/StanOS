@@ -13,8 +13,8 @@ type Entry = { v: unknown; exp: number | null }
 export const HOUR = 3_600_000
 export const DAY = 24 * HOUR
 
-export function persistent(): boolean {
-  return process.env.STANOS_PERSIST !== "0" && process.env.npm_lifecycle_event !== "test" && !process.env.NODE_TEST_CONTEXT
+export function persistent(env: Record<string, string | undefined> = process.env): boolean {
+  return env.STANOS_PERSIST !== "0" && env.npm_lifecycle_event !== "test" && !env.NODE_TEST_CONTEXT
 }
 
 /** Where saved data lives: STANOS_DATA_DIR (a Railway volume, say), else ./data. */
