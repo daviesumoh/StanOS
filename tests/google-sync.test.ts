@@ -72,7 +72,7 @@ describe("live Google sync", () => {
       globalThis.fetch = realFetch
     }
     assert.equal(sent[0], "Google is synced: 1 person you've emailed, 1 contact, 1 person you've met. I'll keep it up to date.")
-    assert.match(sent[1], /^You're going to Glam Night soon\. I can see 1 of 30 people going\. .*Ask Priya to introduce you to @glambyjess\? YES or NO\./)
+    assert.match(sent[1], /^You're going to Glam Night soon\. I can see 1 of 30 people going\. .*Ask Priya to introduce you to @glambyjess\? YES or NO, or PREVIEW to see the message first\./)
 
     const mine = network.connections.filter((c) => c.user_id === user.id) as Array<Record<string, unknown>>
     const by = (name: string) => mine.find((c) => network.people.find((p) => p.id === c.person_id)?.name === name)

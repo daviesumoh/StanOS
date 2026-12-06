@@ -23,7 +23,8 @@ export function fixturePerson(personId: string): KnownPerson | null {
   return {
     personId,
     name: person.name?.split(/\s+/)[0] ?? null, // texts use first names; real exports have full names
-    phone: user?.phone ?? connection?.phone ?? null,
+    // A web sign-up's "web:" handle isn't a number StanOS may text.
+    phone: user?.phone?.startsWith("web:") ? null : (user?.phone ?? connection?.phone ?? null),
     isUser: Boolean(user),
     userId: user?.id ?? null,
     handles: seed.handles

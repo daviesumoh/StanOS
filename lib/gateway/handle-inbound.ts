@@ -23,7 +23,7 @@ import { cacheGet, cacheSet } from "@/lib/cache"
 import { fixtureUserByPhone } from "@/lib/directory"
 import type { LiveStore, Store, UserRow } from "@/lib/db/memory"
 import { runDue } from "@/lib/jobs/runner"
-import { routeRelay, routeReview, routeShortReply } from "@/lib/gateway/route-reply"
+import { routePick, routeRelay, routeReview, routeShortReply } from "@/lib/gateway/route-reply"
 import { openAskFor } from "@/lib/intros/flow"
 import { pendingRelays, relayReminder } from "@/lib/gateway/route-reply"
 import type { InboundMessage } from "@/lib/linq/parse"
@@ -210,6 +210,7 @@ async function decideReply(input: {
   const carded = await routeCard({ store: input.store, user: input.user, text: input.text, messenger: input.messenger, now: input.now })
   if (carded) return carded
 
+  const picked = await routePick(input); if (picked) return { text: picked.reply, introId: picked.introId } // "1"/"2" after "Which one?"
   // Explicit TELL / DON'T TELL first: they're never draft feedback or a yes to something else.
   const relayed = await routeRelay({ store: input.store, user: input.user, text: input.text, messenger: input.messenger })
   if (relayed) return { text: relayed.reply, introId: relayed.introId }

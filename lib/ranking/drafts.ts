@@ -58,9 +58,9 @@ const offerPhrase = (c: DraftContext) => (c.offer ? ` around ${c.offer.title}` :
 export function proposal(raw: DraftContext): string {
   const c = clean(raw);
   const more = c.alternatives ? ` (${c.alternatives} other ${c.alternatives === 1 ? 'path' : 'paths'} if not.)` : '';
-  if (!c.friend) return trim(`${c.reason} Want me to ask ${c.target}${about(c)}? YES or NO.${more}`);
-  if (raw.via) return trim(`${c.reason} Want me to ask ${c.friend} to pass it on? YES or NO.${more}`);
-  return trim(`${c.reason} Ask ${c.friend} to introduce you to ${c.target}? YES or NO.${more}`);
+  if (!c.friend) return trim(`${c.reason} Want me to ask ${c.target}${about(c)}? YES or NO, or PREVIEW to see the message first.${more}`);
+  if (raw.via) return trim(`${c.reason} Want me to ask ${c.friend} to pass it on? YES or NO, or PREVIEW to see the message first.${more}`);
+  return trim(`${c.reason} Ask ${c.friend} to introduce you to ${c.target}? YES or NO, or PREVIEW to see the message first.${more}`);
 }
 
 /** What the data shows about friend and target, said to the friend. */

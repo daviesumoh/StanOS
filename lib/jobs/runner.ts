@@ -26,24 +26,32 @@ async function runDueOnce(store: LiveStore, messenger: Messenger, now: Date): Pr
   await expireDue(store, now, messenger)
   await retryQueuedRelays(store, messenger)
   for (const intro of await store.listIntros()) {
-    const user = await store.findUserById(intro.user_id)
-    if (!user) continue
-    const to = intro.status === "waiting_target" ? "target" : intro.status === "approved" && intro.user_yes_at ? (intro.friend_id ? "friend" : "target") : null
-    if (!to) continue
-    const result = await sendAsk({
-      store,
-      intro,
-      to,
-      draft: intro.draft ?? (to === "friend" ? await askDraft(store, intro, user.name ?? "Someone") : await targetAskText(store, intro, user.name ?? "Someone")),
-      messenger,
-      now,
-    })
-    // The requester hears about their own leg: the friend ask, or a direct ask to the target.
-    if (!result.waiting && (to === "friend" || !intro.friend_id)) await messenger.send(user.phone, result.text)
-    // A delayed ask to the target is the friend's business: tell the friend, not the requester.
-    if (!result.waiting && to === "target" && intro.friend_id) {
-      const friend = fixturePerson(intro.friend_id)
-      if (friend?.phone) await messenger.send(friend.phone, result.text)
+    // One failing intro (a send error, a bad row) mustn't block the rest of the queue or the jobs.
+    try {
+      const user = await store.findUserById(intro.user_id)
+      if (!user) continue
+      // An approved intro whose target already said yes (a first-degree card) is being opened, not asked.
+      if (intro.status === "approved" && intro.target_answer === "yes") continue
+      // A card intro arrives approved with the friend's YES already given (they made the card): ask the target.
+      const to = intro.status === "waiting_target" ? "target" : intro.status === "approved" && intro.user_yes_at ? (intro.friend_id && intro.friend_answer !== "yes" ? "friend" : "target") : null
+      if (!to) continue
+      const result = await sendAsk({
+        store,
+        intro,
+        to,
+        draft: intro.draft ?? (to === "friend" ? await askDraft(store, intro, user.name ?? "Someone") : await targetAskText(store, intro, user.name ?? "Someone")),
+        messenger,
+        now,
+      })
+      // The requester hears about their own leg: the friend ask, or a direct ask to the target.
+      if (!result.waiting && (to === "friend" || !intro.friend_id)) await messenger.send(user.phone, result.text)
+      // A delayed ask to the target is the friend's business: tell the friend, not the requester.
+      if (!result.waiting && to === "target" && intro.friend_id) {
+        const friend = fixturePerson(intro.friend_id)
+        if (friend?.phone) await messenger.send(friend.phone, result.text)
+      }
+    } catch (error) {
+      console.error(`job runner: intro ${intro.id} failed`, error)
     }
   }
   for (;;) {
