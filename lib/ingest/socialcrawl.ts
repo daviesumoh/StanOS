@@ -1,11 +1,13 @@
-// SocialCrawl: who an account follows on Instagram or X, for a new user's network at sign-up and a
-// target's list in find_paths (issue #1 tasks 4 and 5). Chosen over Apify for cost and speed: on
-// the same list it returned every account Apify did (docs/6-data-and-intelligence.md).
+// SocialCrawl: who an account follows and who follows it, on Instagram and X, for a new user's
+// network at sign-up and a target's list in find_paths (issue #1 tasks 4 and 5). Chosen over
+// Apify on price and because it has follower lists (docs/6-data-and-intelligence.md).
 //
-// One GET per list: `max_items` walks pages inside the call and `max_credits` caps what it may
-// spend. The walk reports why it stopped; only `has_more: false` means the whole list was read.
-// Prices: X 1 credit per ~67 accounts, Instagram 5 per ~50-75. Identical calls within 15 minutes
-// are served from SocialCrawl's cache for free, so a retried call doesn't pay twice.
+// Lists are read whole: each call walks up to 5,000 accounts (`max_items`), and the next call
+// continues from its cursor until SocialCrawl says there is nothing more. A list is complete only
+// when it reached the end and, if the profile's count is known, holds at least that many accounts:
+// on a real account SocialCrawl once ended 3 short of 73 followers while reporting no more pages.
+// Prices: X 1 credit a page (~67 accounts), Instagram 5 a page (~50 followers, up to ~380
+// following). Identical calls within 15 minutes are served from SocialCrawl's cache for free.
 
 import type { FollowingList } from "./public-graph.ts"
 import { handle as norm } from "./util.ts"
@@ -20,8 +22,10 @@ type Fetch = (url: string, init?: { headers?: Record<string, string>; signal?: A
 export interface SocialCrawlOptions {
   apiKey?: string // SOCIALCRAWL_API_KEY
   fetch?: Fetch
-  /** Most credits one list may spend. Default 20 for X, 100 for Instagram. */
+  /** Most credits one list may spend. None by default: lists are read whole. */
   maxCredits?: number
+  /** The profile's following or follower count, if known. A list with fewer accounts is incomplete. */
+  expected?: number
   /** Per attempt. Default 120 s: a long walk reads many pages. */
   timeoutMs?: number
   sleep?: (ms: number) => Promise<void>
@@ -34,17 +38,32 @@ export class SocialCrawlError extends Error {
 }
 
 const BASE = "https://www.socialcrawl.dev/v1"
-const PATHS = { instagram: "instagram/following", x: "twitter/user/following" } as const
-const DEFAULT_CREDITS = { instagram: 100, x: 20 } as const
+const PATHS = {
+  following: { instagram: "instagram/following", x: "twitter/user/following" },
+  followers: { instagram: "instagram/followers", x: "twitter/user/followers" },
+} as const
+type Platform = keyof typeof PATHS.following
+const PER_CALL = 5000 // SocialCrawl's most accounts per call
 // The error types SocialCrawl says are safe to retry; anything else (no credits, bad handle, bad key) won't change.
 const RETRYABLE = new Set(["RATE_LIMITED", "CONCURRENCY_LIMIT", "UPSTREAM_ERROR", "SERVICE_UNAVAILABLE", "INTERNAL_ERROR"])
 const ATTEMPTS = 3
 
 type Envelope = {
   success?: boolean
+  credits_used?: number
   error?: { type?: string; message?: string }
   data?: { items?: unknown }
-  pagination?: { has_more?: boolean }
+  pagination?: { has_more?: boolean; next_cursor?: string | null }
+}
+
+type Account = FollowingList["following"][number]
+
+/** Who follows a person on one platform; the counterpart of FollowingList. */
+export interface FollowersList {
+  platform: Platform
+  followed: string
+  followers: Account[]
+  complete: boolean
 }
 
 const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null)
@@ -82,27 +101,48 @@ async function call(path: string, query: Record<string, string>, o: SocialCrawlO
   }
 }
 
-/**
- * Who `target` follows, up to about `limit` accounts. `complete` is true only when SocialCrawl
- * says there is nothing more; a walk stopped by the limit, the credit cap or its time budget is
- * incomplete, so an account missing from it may still be followed.
- */
-export async function followingOf(platform: keyof typeof PATHS, target: string, limit = 1000, o: SocialCrawlOptions = {}): Promise<FollowingList> {
+/** Every account in one list, call after call, until the end, a credit budget, or a call that adds nothing. */
+async function walk(direction: keyof typeof PATHS, platform: Platform, target: string, o: SocialCrawlOptions) {
   const handle = norm(target)
   if (!handle) throw new SocialCrawlError("INVALID_PARAMS", 400, "socialcrawl: handle must be non-empty")
-  const env = await call(PATHS[platform], {
-    handle,
-    max_items: String(limit),
-    max_credits: String(o.maxCredits ?? DEFAULT_CREDITS[platform]),
-  }, o)
-  const items = env.data?.items
-  if (!Array.isArray(items)) throw new SocialCrawlError("UNEXPECTED", 200, `socialcrawl ${PATHS[platform]}: unexpected response`)
-  const seen = new Map<string, FollowingList["following"][number]>()
-  for (const row of items) {
-    const a = (row as { author?: Record<string, unknown> } | null)?.author
-    const h = str(a?.username)
-    if (!a || !h || seen.has(norm(h))) continue
-    seen.set(norm(h), { handle: norm(h), platform_user_id: a.id == null ? "" : String(a.id), name: str(a.display_name) })
+  const path = PATHS[direction][platform]
+  const seen = new Map<string, Account>()
+  let cursor: string | null = null
+  let spent = 0
+  for (;;) {
+    const query: Record<string, string> = { handle, max_items: String(PER_CALL) }
+    if (cursor) query.cursor = cursor
+    if (o.maxCredits != null) query.max_credits = String(o.maxCredits - spent)
+    const env = await call(path, query, o)
+    const items = env.data?.items
+    if (!Array.isArray(items)) throw new SocialCrawlError("UNEXPECTED", 200, `socialcrawl ${path}: unexpected response`)
+    const before = seen.size
+    for (const row of items) {
+      const a = (row as { author?: Record<string, unknown> } | null)?.author
+      const h = str(a?.username)
+      if (!a || !h || seen.has(norm(h))) continue
+      seen.set(norm(h), { handle: norm(h), platform_user_id: a.id == null ? "" : String(a.id), name: str(a.display_name) })
+    }
+    spent += env.credits_used ?? 0
+    const ended = env.pagination?.has_more === false
+    cursor = env.pagination?.next_cursor ?? null
+    const stuck = seen.size === before && items.length > 0
+    const broke = o.maxCredits != null && spent >= o.maxCredits
+    if (ended || !cursor || stuck || broke) {
+      const short = o.expected != null && seen.size < o.expected
+      return { handle, accounts: [...seen.values()], complete: ended && !short }
+    }
   }
-  return { platform, follower: handle, following: [...seen.values()], complete: env.pagination?.has_more === false }
+}
+
+/** Who `target` follows: the whole list unless `maxCredits` stops it, in which case it is incomplete. */
+export async function followingOf(platform: Platform, target: string, o: SocialCrawlOptions = {}): Promise<FollowingList> {
+  const w = await walk("following", platform, target, o)
+  return { platform, follower: w.handle, following: w.accounts, complete: w.complete }
+}
+
+/** Who follows `target`: the whole list unless `maxCredits` stops it, in which case it is incomplete. */
+export async function followersOf(platform: Platform, target: string, o: SocialCrawlOptions = {}): Promise<FollowersList> {
+  const w = await walk("followers", platform, target, o)
+  return { platform, followed: w.handle, followers: w.accounts, complete: w.complete }
 }
