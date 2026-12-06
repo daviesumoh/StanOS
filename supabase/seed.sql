@@ -72,7 +72,15 @@ insert into users (id, person_id, phone, name, city) values
 
 insert into accounts (user_id, provider, external_id) values
   ('20000000-0000-4000-8000-000000000001', 'x',    'seed-composio-connection-1'),
-  ('20000000-0000-4000-8000-000000000001', 'stan', 'seed-stan-account-1');
+  ('20000000-0000-4000-8000-000000000001', 'stan', 'seed-stan-account-1'),
+  ('20000000-0000-4000-8000-000000000001', 'gmail:seed-gmail-1', 'seed-gmail-1');
+
+insert into cache_entries (namespace, key, value, expires_at) values
+  ('optin', '+14165550101', 'true', null),
+  ('feedback-notes', '20000000-0000-4000-8000-000000000001', '["shorter replies please"]', now() + interval '90 days');
+
+insert into feedback (user_id, rating, reaction, reply, asked, comment) values
+  ('20000000-0000-4000-8000-000000000001', 'bad', 'dislike', 'Want me to ask Priya to introduce you to Jess?', 'who knows jess', 'shorter replies please');
 
 insert into connections (user_id, person_id, i_follow, follows_me, dm_count, last_dm_at, phone, sources) values
   -- Avery: one of each tie strength.
