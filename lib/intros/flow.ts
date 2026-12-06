@@ -451,7 +451,9 @@ export async function expireDue(store: LiveStore, now: Date, messenger: Messenge
     else if (targetLeg && !intro.friend_id) {
       // A direct ask with no other path: the requester shouldn't be left waiting forever.
       const who = person(intro.target_id)?.name ?? "them"
-      await tellUser(store, intro.user_id, `No answer from ${who}, so I've closed that one.`, null, messenger).catch(() => undefined)
+      // Asks the user sent themselves (manual note, X DM) may have been answered outside StanOS: say nothing.
+      const text = neverSent ? `I couldn't reach ${who}, so I've closed that one.` : intro.channel === "imessage" ? `No answer from ${who}, so I've closed that one.` : null
+      if (text) await tellUser(store, intro.user_id, text, null, messenger).catch(() => undefined)
     }
   }
   return count
