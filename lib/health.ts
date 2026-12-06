@@ -2,7 +2,7 @@
 // only, never keys, handles or numbers. Served at /api/health and printed by `npm run doctor`.
 
 import { accessSync, constants, existsSync, mkdirSync } from "node:fs"
-import { dataDir, persistent } from "@/lib/cache"
+import { cacheStoreStatus, dataDir, persistent } from "@/lib/cache"
 import { parseTeam } from "@/lib/demo/team.ts"
 import { network, networkStoreStatus } from "@/lib/tools/network-data"
 import { xAccount, xConfigured, xConnected } from "@/lib/x/client"
@@ -33,6 +33,7 @@ export function health() {
     demo_team: { members: (["luke", "rohan", "davies"] as const).filter((k) => team[k]).length },
     send_allowlist: set("STANOS_SEND_ONLY_TO") || set("STANOS_DEMO_TEAM"),
     data: { persistent: persistent(), dir_set: set("STANOS_DATA_DIR"), writable },
+    cache: cacheStoreStatus(),
     x: { configured: xConfigured(), connected: xConnected(), account: xAccount()?.username ?? null, linq_from: process.env.LINQ_FROM ?? null, poll: xPollStats, chat: { keys: xChatReady(), bearer: set("X_BEARER_TOKEN"), ...xChatStats } },
     network: { people: network.people.length, users: network.users.length, connections: network.connections.length, follows: network.follows.length, ...networkStoreStatus() },
   }
