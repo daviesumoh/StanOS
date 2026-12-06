@@ -69,7 +69,8 @@ export async function runTool<K extends ToolName>(
   }
   if (name === "my_network" && (input as MyNetworkInput).about?.trim() && (deps.embedder || process.env.STANOS_SEARCH === "hybrid")) {
     try {
-      return (await myNetworkByMeaning(ctx, input as MyNetworkInput, embedderFor(deps))) as unknown as ToolOutput[K]
+      const slow = new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timed out")), MEANING_TIMEOUT_MS).unref?.())
+      return (await Promise.race([myNetworkByMeaning(ctx, input as MyNetworkInput, embedderFor(deps)), slow])) as unknown as ToolOutput[K]
     } catch (error) {
       console.warn(`[search] semantic my_network unavailable, using keywords: ${String(error).slice(0, 200)}`)
     }
@@ -134,11 +135,14 @@ async function recordOutcome(store: LiveStore, ctx: ToolContext, input: RecordOu
 export async function myNetworkByMeaning(ctx: ToolContext, input: MyNetworkInput, embedder: Embedder): Promise<{ people: Person[]; total: number }> {
   const about = input.about!.trim()
   const limit = Math.min(Math.max(Number.isFinite(Number(input.limit)) ? Number(input.limit) : 40, 1), 200)
-  const exact = myNetwork(ctx, input).people
+  const exactAll = myNetwork(ctx, input, Number.MAX_SAFE_INTEGER)
+  const exact = exactAll.people.slice(0, limit), exactTotal = exactAll.total
   const all = myNetwork(ctx, { ...input, about: undefined }, Number.MAX_SAFE_INTEGER).people
   // Each topic on its own, best match wins: "seed round" alone is close to "startups"; joined with
   // "pitch deck feedback. founder friend" it blurs (0.23 → 0.39 with MiniLM on the test ties).
-  const pieces = (p: Person) => [...(p.tie?.topics ?? []), p.tie?.label, p.bio, p.role, p.org].filter((x): x is string => Boolean(x?.trim()))
+  // Topics only: one-word labels and orgs ("family", "work", "Google") sit near everything
+  // ("music" vs "family" 0.39), so they stay in the exact pass.
+  const pieces = (p: Person) => (p.tie?.topics ?? []).filter((x) => x?.trim())
   const pool = all.filter((p) => pieces(p).length)
   const flat = pool.flatMap((p) => pieces(p).map((text) => ({ id: p.id, text })))
   const [qv, ...vs] = await embedder.embed([about, ...flat.map((x) => x.text)])
@@ -146,12 +150,16 @@ export async function myNetworkByMeaning(ctx: ToolContext, input: MyNetworkInput
   flat.forEach((x, i) => best.set(x.id, Math.max(best.get(x.id) ?? -1, cosine(qv, vs[i]))))
   const byId = new Map(pool.map((p) => [p.id, p]))
   const seen = new Set(exact.map((p) => p.id))
-  const meaning = [...best].filter(([id, score]) => score >= MEANING_MIN && !seen.has(id)).sort((a, b) => b[1] - a[1]).map(([id]) => byId.get(id)!)
+  const meaning = [...best].filter(([id, score]) => score >= MEANING_MIN && !seen.has(id)).sort((a, b) => b[1] - a[1]).slice(0, MEANING_MAX).map(([id]) => byId.get(id)!)
   const people = [...exact, ...meaning].slice(0, limit)
-  return { people, total: people.length }
+  return { people, total: exactTotal + meaning.length }
 }
 /** Cosine a tie's best topic needs to count as about the query (MiniLM: right answers 0.37–0.71 on the test ties). */
 export const MEANING_MIN = 0.35
+/** At most this many meaning matches after the exact ones. */
+export const MEANING_MAX = 10
+/** The first query embeds every topic of a big network; past this, answer with keywords instead. */
+export const MEANING_TIMEOUT_MS = 3000
 
 /** Niche search over people the user doesn't already know. */
 async function searchPeople(ctx: ToolContext, input: ToolInput["search_people"], embedder: Embedder): Promise<ToolOutput["search_people"]> {

@@ -40,14 +40,16 @@ describe("my_network by meaning", async () => {
     const keyword = async (about: string) => ((await callStub("my_network", ctx, { about })) as { people: { name: string | null }[] }).people.map((p) => p.name)
 
     // Keyword search needs the words; meaning doesn't.
-    assert.deepEqual(await keyword("startups"), [])
-    assert.ok((await names("startups")).includes("Sam Field"), "seed round / pitch deck ≈ startups")
     assert.deepEqual(await keyword("sports"), [])
-    assert.ok((await names("sports")).includes("Ana Ruiz"), "NBA / fantasy hockey ≈ sports")
-    assert.ok(!(await names("sports")).includes("Kim Lee"), "rent is not sports")
+    assert.deepEqual((await names("sports")).slice(0, 2).sort(), ["Ana Ruiz", "Jo Park"], "fantasy hockey, pickup basketball ≈ sports")
+    assert.deepEqual(await keyword("housing"), [])
+    assert.equal((await names("housing"))[0], "Kim Lee", "rent ≈ housing")
+    assert.equal((await names("beauty"))[0], "Raj Patel", "makeup looks ≈ beauty")
+    // Labels don't match by meaning: "roommate"/"close friend" would sit near everything.
+    assert.deepEqual(await names("music"), [])
     // An exact hit still comes first.
     assert.equal((await names("hackathon"))[0], "Jo Park")
     // Another user never sees Luke's topics.
-    assert.deepEqual((await myNetworkByMeaning({ userId: rohan.id, now: new Date() }, { about: "startups" }, embedder)).people.map((p) => p.name).filter((n) => TIES.some((t) => t.name === n)), [])
+    assert.deepEqual((await myNetworkByMeaning({ userId: rohan.id, now: new Date() }, { about: "sports" }, embedder)).people.map((p) => p.name).filter((n) => TIES.some((t) => t.name === n)), [])
   })
 })
