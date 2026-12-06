@@ -137,6 +137,11 @@ function personFor(c: Contact): string {
   return id
 }
 
+/** Saves contacts as the user's ties (matched by email or phone, never by name alone). */
+export function saveContacts(userId: string, self: Set<string>, rows: Contact[], source: string): number {
+  return write(userId, self, rows, source)
+}
+
 function write(userId: string, self: Set<string>, rows: Contact[], source: string): number {
   let n = 0
   for (const c of rows) {

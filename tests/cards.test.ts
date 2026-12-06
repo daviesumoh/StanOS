@@ -67,7 +67,7 @@ describe("StanOS cards", () => {
     const bob = network.users.find((u) => u.phone === BOB)!
     const luke = network.users.find((u) => u.phone === LUKE)!
     assert.ok(network.connections.some((c) => c.user_id === luke.id && c.person_id === bob.person_id && (c as { met_count?: number }).met_count === 1))
-    assert.match(await say(BOB, "@bobby @bobby_x"), /On it/) // then normal sign-up continues
+    assert.match(await say(BOB, "ig @bobby x @bobby_x"), /On it/) // then normal sign-up continues
   })
 
   it("unknown codes and your own card are handled", async () => {
@@ -82,5 +82,30 @@ describe("StanOS cards", () => {
     assert.match(await say(ALICE, "Hi StanOS! Luke's card: ZZZZZZ", "x1"), /don't recognise that card/)
     const code = (await say(LUKE, "my card", "x2")).match(/\/c\/([A-Z0-9]{6})/)![1]
     assert.match(await say(LUKE, `Hi StanOS! Luke's card: ${code}`, "x3"), /your own card/)
+  })
+})
+
+describe("card sign-up guards", () => {
+  it("doesn't take a greeting as a name, and never onboards the owner onto their own card", async () => {
+    const { createMemoryStore } = await import("@/lib/db/memory")
+    const { handleInbound } = await import("@/lib/gateway/handle-inbound")
+    const { cacheSet } = await import("@/lib/cache")
+    const { network } = await import("@/lib/tools/network-data")
+    const store = createMemoryStore()
+    const send = async () => ({ messageId: "m", chatId: "c" })
+    let n = 900
+    const say = async (from: string, text: string) => {
+      const id = `g${++n}`
+      const r = await handleInbound({ store, deliveryId: id, send, group: send as never, now: new Date(), message: { eventId: id, messageId: id, chatId: `chat-${from}`, isGroup: false, from, text, sentAt: new Date().toISOString() } })
+      return r.status === "replied" ? r.reply : ""
+    }
+    const code = (await say(LUKE, "my card")).match(/\/c\/([A-Z0-9]{6})/)![1]
+    await say("+14165550093", `Hi StanOS! Luke's card: ${code}`)
+    assert.equal(await say("+14165550093", "hi!"), "Hey! What's your first name?")
+    assert.match(await say("+14165550093", "Dana"), /Nice to meet you, Dana\./)
+    // Left-over state for the owner (from before they were recognised) is ignored.
+    const luke = network.users.find((u) => u.phone === LUKE)!
+    cacheSet("card-onboard", luke.id, { code, step: "name" }, 3_600_000)
+    assert.doesNotMatch(await say(LUKE, "hi"), /Nice to meet you/)
   })
 })

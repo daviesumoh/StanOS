@@ -22,7 +22,7 @@ async function reviewing() {
   const h = harness()
   await h.text(ALEX, "alex@example.com")
   await h.text(ALEX, "correct-horse")
-  await h.text(ALEX, "@alexplans @alexplans_x")
+  await h.text(ALEX, "ig @alexplans x @alexplans_x")
   await h.text(ALEX, "Collab with a Toronto makeup creator, 20K to 100K")
   await h.text(ALEX, "preview")
   return h

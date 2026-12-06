@@ -15,7 +15,8 @@
     "ingest": "tsx scripts/ingest.ts",
     "demo:team": "tsx scripts/demo-team.ts",
     "doctor": "tsx scripts/doctor.ts",
-    "composio:check": "tsx scripts/composio-check.ts"
+    "composio:check": "tsx scripts/composio-check.ts",
+    "save-network": "tsx scripts/save-network.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
@@ -27,6 +28,8 @@
     "@radix-ui/react-slot": "^1.5.1",
     "@radix-ui/react-tooltip": "^1.4.2",
     "@tailwindcss/postcss": "^4.3.5",
+    "@xdevplatform/chat-xdk": "^0.7.13",
+    "@xdevplatform/chat-xdk-server": "^0.7.13",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "fflate": "^0.8.3",

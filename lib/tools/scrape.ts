@@ -9,7 +9,7 @@
 // runs per server process. A target is scraped at most once per process.
 
 import { DAY, remember } from "@/lib/cache"
-import { followingOf, type ApifyOptions } from "@/lib/ingest/apify.ts"
+import { followingOf, xFollowersOf, type ApifyOptions } from "@/lib/ingest/apify.ts"
 import { personId } from "@/lib/ingest/merge.ts"
 import { handle as norm } from "@/lib/ingest/util.ts"
 import { addConnection, addFollow, addPerson, network, personByHandle, type NetHandle, type NetPerson } from "@/lib/tools/network-data"
@@ -27,6 +27,15 @@ async function following(platform: Platform, handle: string, limit: number, o: A
     if (runs >= maxRuns()) throw new Error(`Apify run cap (${maxRuns()}) reached`)
     runs++
     return followingOf(platform, handle, limit, o)
+  })
+}
+
+/** Who follows an X account: cached 7 days, under the same run cap. */
+async function xFollowers(handle: string, limit: number, o: ApifyOptions) {
+  return remember("apify:followers", `x:${handle}:${limit}`, 7 * DAY, async () => {
+    if (runs >= maxRuns()) throw new Error(`Apify run cap (${maxRuns()}) reached`)
+    runs++
+    return xFollowersOf(handle, limit, o)
   })
 }
 
@@ -49,7 +58,20 @@ export async function scrapeUserFollowing(
   handles: Partial<Record<Platform, string>>,
   o: ApifyOptions & { limit?: number } = {},
 ): Promise<number> {
+  return (await scrapeUserNetwork(user, handles, o)).following
+}
+
+/**
+ * Sign-up: who the user follows (Instagram, X) and who follows them on X. Following → i_follow;
+ * a follower → follows_me; both → a mutual, the strongest public tie. Returns the counts.
+ */
+export async function scrapeUserNetwork(
+  user: { id: string; person_id: string },
+  handles: Partial<Record<Platform, string>>,
+  o: ApifyOptions & { limit?: number } = {},
+): Promise<{ following: number; followers: number; mutuals: number }> {
   let n = 0
+  const iFollow = new Set<string>()
   for (const platform of ["instagram", "x"] as const) {
     const h = handles[platform]
     if (!h) continue
@@ -59,10 +81,25 @@ export async function scrapeUserFollowing(
       if (pid === user.person_id) continue
       addConnection({ user_id: user.id, person_id: pid, i_follow: true, source: platform === "instagram" ? "ig_scrape" : "x_scrape" }) // the schema's connections.sources values
       addFollow(user.person_id, pid, platform)
+      if (platform === "x") iFollow.add(pid)
       n++
     }
   }
-  return n
+  let followers = 0, mutuals = 0
+  if (handles.x) {
+    try {
+      const list = await xFollowers(norm(handles.x), o.limit ?? 1000, o)
+      for (const acct of list.following) {
+        const pid = personFor("x", acct.handle, acct.name)
+        if (pid === user.person_id) continue
+        addConnection({ user_id: user.id, person_id: pid, follows_me: true, source: "x_scrape" })
+        addFollow(pid, user.person_id, "x")
+        followers++
+        if (iFollow.has(pid)) mutuals++
+      }
+    } catch { /* following alone still counts */ }
+  }
+  return { following: n, followers, mutuals }
 }
 
 const targetScrapes = new Map<string, Promise<{ following: { handle: string }[] }>>() // person id → their list

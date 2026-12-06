@@ -14,6 +14,8 @@ export type InboundMessage = {
   sentAt: string
   /** Image parts from the webhook. Linq puts a download URL on each `media` part. */
   images?: InboundImage[]
+  /** Other media: contact cards (.vcf) and files. */
+  files?: InboundImage[]
 }
 
 type Handle = { handle?: string; is_me?: boolean }
@@ -35,7 +37,7 @@ type Payload = {
   }
 }
 
-type Part = { type?: string; value?: string; url?: string; id?: string; mime_type?: string }
+type Part = { type?: string; value?: string; url?: string; id?: string; mime_type?: string; filename?: string; name?: string }
 
 function textFromParts(parts: Part[] | undefined): string {
   if (!parts) return ""
@@ -57,6 +59,13 @@ function imagesFromParts(parts: Part[] | undefined): InboundImage[] {
   return images
 }
 
+/** Non-image `media` parts (contact cards, files). */
+function filesFromParts(parts: Part[] | undefined): InboundImage[] {
+  return (parts ?? [])
+    .filter((p) => p.type === "media" && p.url && !(p.mime_type ?? "").startsWith("image/"))
+    .map((p) => ({ url: p.url!, id: p.id ?? null, mimeType: p.mime_type ?? (/\.vcf(\?|$)/i.test(p.filename ?? p.name ?? p.url ?? "") ? "text/vcard" : null) }))
+}
+
 /** Reads a Linq message.received body. Supports the 2026-02-03 and 2025-01-01 shapes. */
 export function parseInbound(body: unknown): { kind: "message"; message: InboundMessage } | { kind: "ignore"; eventType: string } {
   const payload = body as Payload
@@ -75,6 +84,7 @@ export function parseInbound(body: unknown): { kind: "message"; message: Inbound
 
   const text = textFromParts(data.parts) || textFromParts(data.message?.parts) || data.message?.text || ""
   const images = [...imagesFromParts(data.parts), ...imagesFromParts(data.message?.parts)]
+  const files = [...filesFromParts(data.parts), ...filesFromParts(data.message?.parts)].filter((f, i, all) => all.findIndex((g) => g.url === f.url) === i)
   const seen = new Set<string>()
   return {
     kind: "message",
@@ -90,6 +100,7 @@ export function parseInbound(body: unknown): { kind: "message"; message: Inbound
         seen.add(image.url)
         return true
       }),
+      files,
       sentAt: data.sent_at ?? new Date().toISOString(),
     },
   }

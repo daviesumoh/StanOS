@@ -98,6 +98,9 @@ export async function runAgent(input: {
             intro_id: top?.id ?? null,
           },
         })
+        // Answered: close it, so the user's next text (a thanks, another question) doesn't re-run
+        // the same lookup. A screenshot later still reaches load_event through the chat history.
+        if (requestId) input.store.updateRequest(requestId, { status: "done" })
       }
       return output
     },

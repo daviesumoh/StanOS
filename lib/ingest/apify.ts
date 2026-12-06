@@ -94,6 +94,15 @@ export async function followingOf(platform: keyof typeof ACTORS.following, targe
   return { platform, follower: norm(target), following: [...seen.values()], complete: rows.length < asked }
 }
 
+/** Who follows an X account (same actor as following, in followers mode; ~$0.14 / 1,000). */
+export async function xFollowersOf(target: string, limit = 1000, o: ApifyOptions = {}): Promise<FollowingList> {
+  const a = ACTORS.following.x
+  const rows = await runActor(a.id, { user_names: [norm(target)], getFollowing: false, getFollowers: true, maxFollowers: Math.max(30, limit) }, o)
+  const seen = new Map<string, FollowingList["following"][number]>()
+  for (const r of rows) { const x = a.row(r); if (x && x.handle !== norm(target) && !seen.has(x.handle)) seen.set(x.handle, x) }
+  return { platform: "x", follower: norm(target), following: [...seen.values()], complete: rows.length < Math.max(30, limit) }
+}
+
 /** Public Instagram profiles: bio and follower counts for search_people's filters. */
 export async function instagramProfiles(handles: string[], o: ApifyOptions = {}): Promise<Profile[]> {
   const rows = await runActor(ACTORS.profile.instagram.id, ACTORS.profile.instagram.input(handles.map(norm)), o)

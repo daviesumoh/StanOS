@@ -35,8 +35,7 @@ function harness() {
 
 async function finishSignup(h: ReturnType<typeof harness>, from: string, id: string) {
   await text(h, from, "alex@example.com", `${id}-email`)
-  await text(h, from, "correct-horse", `${id}-password`)
-  return text(h, from, "@alexplans @alexplans_x", `${id}-handles`)
+  return text(h, from, "ig @alexplans x @alexplans_x", `${id}-handles`)
 }
 
 async function text(h: ReturnType<typeof harness>, from: string, body: string, id: string) {
@@ -80,10 +79,10 @@ describe("intro lifecycle", () => {
     const h = harness()
     const first = await text(h, "+14165550100", "hi", "m1")
     assert.match(replyOf(first), /What's your email/)
-    assert.match(replyOf(await text(h, "+14165550100", "alex@example.com", "m1c")), /password/)
-    assert.match(replyOf(await text(h, "+14165550100", "correct-horse", "m1d")), /LinkedIn, X, Instagram/)
-    const handles = await text(h, "+14165550100", "@alexplans @alexplans_x", "m2")
-    assert.equal(replyOf(handles), "On it.")
+    assert.match(replyOf(await text(h, "+14165550100", "alex@example.com", "m1c")), /Which accounts do you have\?/)
+    assert.match(replyOf(await text(h, "+14165550100", "correct-horse", "m1d")), /Which accounts do you have\?/)
+    const handles = await text(h, "+14165550100", "ig @alexplans x @alexplans_x", "m2")
+    assert.match(replyOf(handles), /^Got it: Instagram @alexplans, X @alexplans_x\. On it\./)
     assert.ok(h.sent.some((line) => line.includes("You're set up")))
     const user = h.store.findUserByPhone("+14165550100")
     h.store.setHandles(user!.person_id, [
@@ -249,3 +248,17 @@ function form(fields: Record<string, string>) {
   for (const [key, value] of Object.entries(fields)) data.set(key, value)
   return data
 }
+
+describe("one handle, no app", () => {
+  it("asks which app, then takes the answer; one account is enough to read the network", async () => {
+    const h = harness()
+    const from = "+14165550177"
+    await text(h, from, "hi", "b1"); await text(h, from, "Kai Lee", "b2"); await text(h, from, "kai@example.com", "b3")
+    assert.equal(replyOf(await text(h, from, "@kaicodes", "b4")), "Which app is @kaicodes on? Reply ig, x, tiktok or linkedin.")
+    assert.match(replyOf(await text(h, from, "x", "b5")), /^Got it: X @kaicodes\. On it\./)
+    const user = h.store.findUserByPhone(from)!
+    assert.deepEqual(h.store.listHandles(user.person_id).map((x) => [x.platform, x.handle]), [["x", "kaicodes"]])
+    assert.match(replyOf(await text(h, from, "my ig is @kai.photos", "b6")), /^Got it: Instagram @kai\.photos\. On it\./)
+    assert.deepEqual(h.store.listHandles(user.person_id).map((x) => x.platform).sort(), ["instagram", "x"])
+  })
+})
