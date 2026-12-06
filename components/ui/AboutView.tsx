@@ -7,7 +7,7 @@ import { ABOUT_MAX, SHARE_LEVELS, type ShareLevel } from "@/lib/account/share-le
 const LEVELS = [1, 2, 3] as const
 
 /** What StanOS tells people about you, and how much it shares (lib/account/about-me.ts). */
-export function AboutView({ about: savedAbout, level: savedLevel, name }: { about: string; level: ShareLevel; name: string }) {
+export function AboutView({ about: savedAbout, hint = "", level: savedLevel, name }: { about: string; hint?: string; level: ShareLevel; name: string }) {
   const [about, setAbout] = useState(savedAbout)
   const [level, setLevel] = useState<ShareLevel>(savedLevel)
   const [saved, setSaved] = useState({ about: savedAbout, level: savedLevel })
@@ -19,7 +19,7 @@ export function AboutView({ about: savedAbout, level: savedLevel, name }: { abou
     setBusy(true)
     setStatus(null)
     try {
-      const response = await fetch("/api/account/about", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ about: about.trim(), level }) })
+      const response = await fetch("/api/account/about", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...(about.trim() !== saved.about ? { about: about.trim() } : {}), level }) })
       const body = (await response.json().catch(() => ({}))) as { error?: string; about?: string; level?: ShareLevel }
       if (!response.ok) throw new Error(body.error ?? "That didn't save. Try again.")
       const next = { about: body.about ?? "", level: body.level ?? level }
@@ -56,7 +56,7 @@ export function AboutView({ about: savedAbout, level: savedLevel, name }: { abou
               value={about}
               maxLength={ABOUT_MAX}
               rows={3}
-              placeholder="I make cooking videos in Toronto and I'm looking for brand partners."
+              placeholder={hint || "I make cooking videos in Toronto and I'm looking for brand partners."}
               onChange={(event) => setAbout(event.target.value)}
               className="w-full resize-none rounded-lg bg-white px-3 py-2 text-[14px] leading-normal text-ink outline-none shadow-[0_0_0_1px_var(--color-line-strong)] focus-visible:shadow-[0_0_0_1px_var(--color-brand),0_0_0_4px_rgb(91_75_255/0.14)]"
             />

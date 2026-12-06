@@ -30,7 +30,7 @@ async function setup() {
   const rohan = fixtureUserByPhone(ROHAN)!.personId
   const davies = fixtureUserByPhone(DAVIES)!.personId
   const intro = blankIntro({ id: "00000000-0000-4000-a000-0000000000a1", userId: luke.id, requestId: "none", path: { friend_id: rohan, target_id: davies, score: 1, reason: "you DMed Davies" } as never })
-  intro.request_id = null
+  intro.request_id = null as never
   return { store, say, luke, rohan, davies, intro }
 }
 
@@ -38,7 +38,8 @@ describe("about me", () => {
   it("texts: set, show, clear, and share less / more step the level", async () => {
     const { cacheGet } = await import("@/lib/cache")
     const { say, luke } = await setup()
-    assert.match(await say(LUKE, "about me"), /^I tell people: "Builds StanOS\. Hockey and basketball analytics\."\. Sharing: name \+ about me\./)
+    // A researched bio isn't "theirs": asks only use the user's own words.
+    assert.match(await say(LUKE, "about me"), /^You haven't written an about you yet \(asks only use your own words\)\. .*Sharing: name \+ about me\./)
     assert.equal(await say(LUKE, "about me: I build <b>StanOS</b>, warm intros over iMessage."), "Saved. I'll tell people: \"I build bStanOS/b, warm intros over iMessage.\".")
     assert.equal(cacheGet("about-me", luke.person_id), "I build bStanOS/b, warm intros over iMessage.")
     assert.match(await say(LUKE, "About me?"), /I tell people: "I build bStanOS\/b/)
@@ -49,7 +50,7 @@ describe("about me", () => {
     assert.equal(await say(LUKE, "share less"), "You're already on just your name.")
     assert.match(await say(LUKE, "about me: hockey analytics"), /You're on just your name, so I won't share it until you text "share more"/)
     assert.match(await say(LUKE, "about me: clear"), /^Cleared/)
-    assert.match(await say(LUKE, "about me"), /^I don't have an about you yet/)
+    assert.match(await say(LUKE, "about me"), /^You haven't written an about you yet/)
     assert.match(await say(LUKE, "what do you know about me"), /About you: not set\. Sharing in intros: just my name\./)
     // Not a command: a request that happens to start with "about".
     const { ABOUT_COMMAND } = await import("@/lib/account/about-me")
@@ -102,5 +103,14 @@ describe("web save", () => {
     assert.ok("error" in parseAboutUpdate({ about: "x".repeat(281) }))
     assert.ok("error" in parseAboutUpdate([]))
     assert.ok("error" in parseAboutUpdate({}))
+  })
+})
+
+describe("about me is scrubbed", () => {
+  it("drops links, domains, emails and phone numbers", async () => {
+    const { cleanAbout } = await import("@/lib/account/about-me")
+    assert.equal(cleanAbout("I make videos. Visit evil.example/login now"), "I make videos. Visit now")
+    assert.equal(cleanAbout("DM me at https://x.co/a or me@mail.com or +1 (416) 555-0123"), "DM me at or or")
+    assert.equal(cleanAbout("Hockey analytics in Toronto"), "Hockey analytics in Toronto")
   })
 })

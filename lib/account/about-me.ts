@@ -24,14 +24,30 @@ import { ABOUT_MAX, DEFAULT_SHARE, SHARE_LEVELS, isShareLevel, type ShareLevel }
 
 export { ABOUT_MAX, DEFAULT_SHARE, SHARE_LEVELS, isShareLevel, type ShareLevel }
 
-/** One line, no markup or control characters, at most ABOUT_MAX characters. */
+/**
+ * One line, no markup or control characters, at most ABOUT_MAX characters, and no links, domains,
+ * emails or phone numbers: it reaches strangers from StanOS's number before they've said yes.
+ */
 export function cleanAbout(text: string | null | undefined): string {
-  return safePhrase(text, ABOUT_MAX)
+  const scrubbed = String(text ?? "")
+    .replace(/\bhttps?:\/\/\S+/gi, " ")
+    .replace(/\b[\w.+-]+@[\w-]+(\.[\w-]+)+\b/g, " ")
+    .replace(/\b(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/\S*)?/gi, " ")
+    .replace(/\+?\d[\d\s().-]{6,}\d/g, " ")
+    .replace(/\s{2,}/g, " ")
+  return safePhrase(scrubbed, ABOUT_MAX)
 }
 
-/** The user's own about me: a string ("" = cleared on purpose), or undefined if never set. */
+/** The user's own about me: a string ("" = cleared on purpose), or undefined if never set. Cleaned on read too. */
 export function ownAbout(personId: string): string | undefined {
-  return cacheGet<string>("about-me", personId)
+  const v = cacheGet<string>("about-me", personId)
+  return v === undefined ? undefined : cleanAbout(v)
+}
+
+/** The bio research found (not the user's words), for the page's placeholder. */
+export function researchedBio(personId: string): string | null {
+  const bio = (personById(personId) as { bio?: string | null } | null)?.bio
+  return bio ? cleanAbout(bio) || null : null
 }
 
 /** What StanOS would say about them: their own words, else the bio research found. */
@@ -108,8 +124,8 @@ export function aboutCommand(user: { id: string; person_id: string }, text: stri
   const given = m?.[1]?.trim()
   const level = shareLevel(user.id)
   if (given === undefined || given === "") {
-    const about = aboutMe(user.person_id)
-    if (!about) return `I don't have an about you yet. Text "about me:" and a line, like "about me: I make cooking videos in Toronto". ${levelLine(level)}`
+    const about = ownAbout(user.person_id)
+    if (!about) return `You haven't written an about you yet${researchedBio(user.person_id) ? " (asks only use your own words)" : ""}. Text "about me:" and a line, like "about me: I make cooking videos in Toronto". ${levelLine(level)}`
     return `I tell people: "${about}". ${levelLine(level)} Text "about me: …" to change it, or "share less" / "share more".`
   }
   if (/^(clear|none|delete|remove|nothing)[.!]?$/i.test(given)) {

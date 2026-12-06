@@ -1,4 +1,4 @@
-import { aboutMe, parseAboutUpdate, setAboutMe, setShareLevel, shareLevel } from "@/lib/account/about-me"
+import { ownAbout, parseAboutUpdate, setAboutMe, setShareLevel, shareLevel } from "@/lib/account/about-me"
 import { linkMessagingAccount } from "@/lib/account/activity"
 import { currentUser } from "@/lib/auth/cookie"
 
@@ -20,5 +20,5 @@ export async function POST(request: Request) {
   if (!messaging) return Response.json({ error: "Add a phone number first." }, { status: 400 })
   if (update.about !== undefined) setAboutMe(messaging.person_id, update.about)
   if (update.level !== undefined) setShareLevel(messaging.id, update.level)
-  return Response.json({ ok: true, about: aboutMe(messaging.person_id) ?? "", level: shareLevel(messaging.id) })
+  return Response.json({ ok: true, about: ownAbout(messaging.person_id) ?? "", level: shareLevel(messaging.id) })
 }
