@@ -61,17 +61,22 @@ export function normalizeHandle(input: string) {
   const withoutAt = trimmed.replace(/^@+/, "")
   // A link: anything with :// or a host followed by a path. A dot alone isn't one:
   // "mike.jones" is an Instagram username.
-  const looksLikeLink = withoutAt.includes("://") || /^([a-z0-9-]+\.)+[a-z]{2,}(\/|$)/i.test(withoutAt) && /\.(com|ca|co|net|org|io|me|tv|uk|app)(\/|$)/i.test(withoutAt.split("?")[0])
+  // "luke.tv" and "name.io" are usernames: only a host followed by "/" is a link.
+  const looksLikeLink = withoutAt.includes("://") || /^([a-z0-9-]+\.)+[a-z]{2,}\//i.test(withoutAt)
+  // A social site's own address with no profile ("instagram.com") names nobody.
+  if (/^(https?:\/\/)?(www\.|[a-z]{2}\.|m\.|mobile\.)?(linkedin|instagram|x|twitter|tiktok|threads)\.(com|net)\/?$/i.test(withoutAt)) return ""
   if (!looksLikeLink) return withoutAt.replace(/\s+/g, "").slice(0, 80)
   try {
     const url = new URL(withoutAt.includes("://") ? withoutAt : `https://${withoutAt}`)
     const host = url.hostname.toLowerCase()
-    const parts = url.pathname.split("/").filter(Boolean).map((p) => decodeURIComponent(p))
+    const parts = url.pathname.split("/").filter(Boolean).map((p) => { try { return decodeURIComponent(p) } catch { return p } })
     const clean = (s: string | undefined) => (s ?? "").replace(/^@+/, "").slice(0, 80)
     // The handle is a known segment on each site, wherever the link goes after it.
     if (/(^|\.)linkedin\.com$/.test(host)) return clean(parts[0] === "in" || parts[0] === "pub" ? parts[1] : "")
     if (/(^|\.)(x|twitter|instagram|threads\.net|tiktok)\.com$/.test(host) || /(^|\.)threads\.net$/.test(host)) {
-      const first = parts[0] ?? ""
+      // Paths that aren't accounts: posts, reels, share links; X's intent links name it in a param.
+      if (/^(intent|share)$/i.test(parts[0] ?? "")) return clean(url.searchParams.get("screen_name") ?? "")
+      const first = /^(p|reel|reels|tv|explore|stories|i|home|search|hashtag|video|t)$/i.test(parts[0] ?? "") ? "" : parts[0] ?? ""
       // vm.tiktok.com/<code> short links don't name the account.
       return /^vm\.|^vt\./.test(host) ? "" : clean(first)
     }

@@ -16,12 +16,17 @@ export async function POST(request: Request) {
   }
   const parsed = loginSchema.safeParse(body)
   if (!parsed.success) return NextResponse.json({ error: firstIssue(parsed.error) }, { status: 400 })
-  // At most 10 tries per email per 15 minutes.
-  const key = parsed.data.email.toLowerCase()
-  const tries = cacheGet<number>("login-tries", key) ?? 0
-  if (tries >= 10) return NextResponse.json({ error: "Too many tries. Wait 15 minutes and try again." }, { status: 429 })
+  // At most 10 tries per email and address per 15-minute window. The try is counted before the
+  // slow password check, so parallel requests can't all slip under the limit.
+  const ip = (request.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || "local"
+  const key = `${parsed.data.email.toLowerCase()}|${ip}`
+  const window = cacheGet<{ n: number; until: number }>("login-tries", key)
+  const now = Date.now()
+  const w = window && window.until > now ? window : { n: 0, until: now + 15 * 60_000 }
+  if (w.n >= 10) return NextResponse.json({ error: "Too many tries. Wait 15 minutes and try again." }, { status: 429 })
+  cacheSet("login-tries", key, { n: w.n + 1, until: w.until }, w.until - now)
   const user = await authenticate(parsed.data.email, parsed.data.password)
-  if (!user) cacheSet("login-tries", key, tries + 1, 15 * 60_000)
+  if (user) cacheSet("login-tries", key, null, 1)
   if (!user) {
     // Sign-up already says when an email is taken, so naming the problem here gives nothing away.
     const problem = await loginProblem(parsed.data.email)

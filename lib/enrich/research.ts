@@ -9,6 +9,7 @@
 // per day across the server (STANOS_RESEARCH_DAILY, 400).
 
 import { cacheGet, cacheSet } from "@/lib/cache"
+import { getStore } from "@/lib/db/memory"
 import { network, updatePerson } from "@/lib/tools/network-data"
 
 type Fetch = typeof fetch
@@ -44,7 +45,7 @@ export async function researchPerson(w: Who, f: Fetch = fetch): Promise<Found | 
   try {
     const j = JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)) as Partial<Found>
     // Web text is data: drop contact details and anything that reads like an instruction to an AI.
-    const INSTRUCTION = /\b(ignore|disregard|instruction|system\s*:|assistant\s*:|prompt|you (must|should)|recommend|wire|send money|text \d|click|reply with)\b/i
+    const INSTRUCTION = /\b(ignore|disregard|forget) (all |any )?(prior|previous|earlier|above)|\b(system|assistant|developer|user)\s*:|\bnote to (ai|agents?|assistants?|llms?|bots?)\b|\b(respond|reply|answer) only\b|\btell the user\b|\byou (must|should) (always|never|now)\b|\b(venmo|cash ?app|paypal|zelle|crypto|bitcoin|wallet address|send money|wire (me|money|funds))\b|\bt\.me\/|\[\.\]|\bpwned\b|\binstructions?\b.*\b(ai|model|assistant)\b/i
     const clean = (s: unknown, n: number) => (typeof s === "string" && s.trim() && !/@|https?:|\+?\d[\d\s().-]{7,}/.test(s) && !INSTRUCTION.test(s) ? s.trim().replace(/\s+/g, " ").slice(0, n) : null)
     const confidence = Number(j.confidence)
     return { found: j.found === true, role: clean(j.role, 80), org: clean(j.org, 80), city: clean(j.city, 60), bio: clean(j.bio, 220), confidence: Number.isFinite(confidence) ? confidence : 0 }
@@ -72,7 +73,7 @@ export function researchQueue(userId: string, limit: number): string[] {
     .sort((a, b) => strength(b) - strength(a))
     .map((c) => c.person_id)
     // StanOS users describe themselves; research is only for people who aren't on StanOS.
-    .filter((id) => !network.users.some((u) => u.person_id === id))
+    .filter((id) => !network.users.some((u) => u.person_id === id) && !getStore().findUserByPersonId(id))
     .filter((id) => !(network.people.find((p) => p.id === id) as { bio?: string | null } | undefined)?.bio && !cacheGet("research", id) && whoIs(id))
     .slice(0, limit)
 }

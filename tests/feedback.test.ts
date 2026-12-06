@@ -87,3 +87,22 @@ describe("feedback review fixes", () => {
     assert.equal(readFeedback().at(-1)?.user_id, "u2")
   })
 })
+
+describe("feedback guard, second review", () => {
+  it("after a 👎 on an open proposal, answers and commands go to their handlers", async () => {
+    const { createMemoryStore } = await import("@/lib/db/memory")
+    const { onReaction, feedbackText } = await import("@/lib/feedback")
+    const { blankIntro } = await import("@/lib/intros/flow")
+    const store = createMemoryStore()
+    const { user } = store.createUser({ phone: "+14165559913" })
+    const chat = store.createChat({ linqChatId: "dm-9913", kind: "dm", userId: user.id })
+    store.insertMessage({ chatId: chat.id, senderId: null, direction: "out", body: "Ask Ben to introduce you to Maya? YES or NO.", linqMessageId: "o-9913" })
+    const req = store.insertRequest({ userId: user.id, text: "meet Maya" })
+    store.insertIntro(blankIntro({ id: "i-9913", userId: user.id, requestId: req.id, path: { intro_id: "", friend_id: "p-ben", target_id: "p-maya", score: 1, reason: "r" } }))
+    onReaction(store, { user, chatLinqId: "dm-9913", messageLinqId: "o-9913", type: "dislike", now: new Date() })
+    for (const t of ["yes please", "sure thing", "of course", "no thanks", "pass", "👍", "Yes, ask Ben", "web login", "connect google", "my card", "research my network"]) {
+      assert.equal(feedbackText(store, user, t, new Date()), null, t)
+    }
+    assert.match(feedbackText(store, user, "feedback: shorter please", new Date()) ?? "", /Got it/)
+  })
+})

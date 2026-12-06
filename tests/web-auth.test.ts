@@ -62,3 +62,19 @@ describe("review fixes", () => {
     assert.equal(appOrigin(r({ "x-forwarded-host": "evil.com/path?x" })), "https://localhost:8080")
   })
 })
+
+describe("second review", () => {
+  it("usernames ending like a domain stay usernames; non-account paths give nothing", async () => {
+    const { normalizeHandle } = await import("@/lib/auth/validate")
+    for (const h of ["luke.tv", "name.io", "luke.app", "jo.uk", "@luke.com"]) assert.equal(normalizeHandle(h), h.replace(/^@/, ""), h)
+    assert.equal(normalizeHandle("instagram.com/p/ABC"), "")
+    assert.equal(normalizeHandle("https://x.com/intent/user?screen_name=luke"), "luke")
+    assert.equal(normalizeHandle("x.com/%E0%A4%A"), "%E0%A4%A")
+  })
+  it("a non-ASCII admin key header is refused, not a crash", async () => {
+    process.env.STANOS_ADMIN_KEY = "abcd"
+    const { adminOk } = await import("@/lib/admin")
+    assert.equal(adminOk(new Request("http://x", { headers: { "x-admin-key": "abcd" } })), true)
+    assert.equal(adminOk(new Request("http://x", { headers: { "x-admin-key": "abé" } })), false)
+  })
+})

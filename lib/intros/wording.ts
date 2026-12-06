@@ -51,7 +51,7 @@ export function purposeFor(store: Store, intro: IntroRow): string {
   // An activity ("a brand shoot", "their podcast"), not a role ("a photographer"), a person or
   // anything private: those stay out of what friends and strangers read.
   const ACTIVITY = /\b(shoot|collab\w*|project|podcast|video|campaign|partnership|brand deal|launch|workshop|panel|event|startup|show|tour|album|book|course|class|interview|feature|sponsorship|hackathon|meetup|newsletter)s?\b/i
-  const PRIVATE = /\b(divorce|custody|health|medical|therap\w*|diagnos\w*|lawsuit|legal|debt|loan|pregnan\w*|sick|illness|rehab|visa|immigration)\b/i
+  const PRIVATE = /\b(divorce|custody|health|medical|therap\w*|diagnos\w*|lawsuit|legal|debt|loan|bankrupt\w*|pregnan\w*|sick|illness|disease|cancer|disorder|recovery|addiction|rehab|mental|grief|funeral|visa|immigration)\b/i
   return ACTIVITY.test(phrase) && !PRIVATE.test(phrase) && !/\b(friend|someone|somebody|that|this|it|them)\b/i.test(phrase) ? phrase : ""
 }
 
@@ -64,7 +64,7 @@ export function proposalText(store: Store, intro: IntroRow): string {
     friend: n.friend,
     target: n.targetHandle,
     reason: intro.reason ?? "",
-    purpose: purposeFor(store, intro),
+    purpose: purposeFor(store, intro).replace(/^their /, "your "), // said to the requester
     alternatives,
     via: via ? (store.snapshot().people.find((p) => p.id === via) ?? fixturePerson(via))?.name?.split(/\s+/)[0] : undefined,
   })

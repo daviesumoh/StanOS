@@ -10,6 +10,7 @@ import path from "node:path"
 import { cacheGet, cacheSet, dataDir } from "@/lib/cache"
 import type { MessageRow, Store, UserRow } from "@/lib/db/memory"
 import { openAskFor } from "@/lib/intros/flow"
+import { shortReply } from "@/lib/approval"
 
 export type Rating = "good" | "bad" | "unclear" | "funny"
 export type FeedbackEntry = { at: string; user_id: string; rating: Rating | null; reaction: string | null; reply: string | null; asked: string | null; comment: string | null }
@@ -71,11 +72,15 @@ export function onReaction(store: Store, input: { user: UserRow; chatLinqId: str
 export function feedbackText(store: Store, user: UserRow, text: string, now: Date): string | null {
   // Never take a password, an answer to an ask, or a command as feedback: those go on to their
   // own handlers, and a pending "why" quietly expires.
-  if (cacheGet("pw-ask", user.id) || /^\s*(\/\w+|y|yes|yeah|yep|n|no|nope|ok|okay|sure|tell|don'?t tell|send|cancel|skip|\d{1,2})\s*[.!]*\s*$/i.test(text)) return null
-  if (openAskFor(store, user.person_id)) return null
+  if (cacheGet("pw-ask", user.id)) return null
+  // Only the explicit "feedback: …" form while anything is open (a proposal, an ask to them).
+  const busy = Boolean(openAskFor(store, user.person_id) || store.listOpenIntros(user.id).length)
+  const looksLikeAnAnswer = shortReply(text) !== null || /^\s*(\/\w+|tell|don'?t tell|send|cancel|skip|preview|\d{1,2}|[\p{Emoji}\s]+)\s*[.!]*\s*$/iu.test(text)
+  const looksLikeACommand = /^\s*(web login|web|connect|disconnect|my card|card|my stan|send |intro |research|sync|add contacts|what do you know|feedback\b)/i.test(text)
+  const explicitOnly = busy || looksLikeAnAnswer || looksLikeACommand
   const explicit = text.match(/^\s*(?:feedback|note to stanos|stanos feedback)\s*[:\-]\s*([^]+)$/i)?.[1]
   const pending = cacheGet<FeedbackEntry>("feedback-why", user.id)
-  if (!explicit && !pending) return null
+  if (!explicit && (!pending || explicitOnly)) return null
   if (pending) cacheSet("feedback-why", user.id, null, 1)
   const base = pending ?? (() => {
     const chat = store.findDmByUser(user.id)
