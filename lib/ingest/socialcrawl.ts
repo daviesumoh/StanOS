@@ -2,6 +2,7 @@
 // - who an account follows, as full profiles. One credit buys a page of about 67 accounts, each
 //   with its X id, bio, follower count and affiliate label: the cheapest way to fill those.
 // - an account's recent posts (its Posts tab, so no replies). One credit buys a page of 10 to 20.
+// - one person's posts that name another, for ranking a route through them. One credit a search.
 // SOCIALCRAWL_API_KEY, sent only in a header.
 //
 // Calls are not retried: each one costs credits whether or not we use the reply.
@@ -132,4 +133,14 @@ export async function socialcrawlXPosts(handle: string, o: SocialCrawlRequest): 
   const owner = ownerHandle(handle)
   const { body, items } = await call("twitter/user/tweets", { handle: owner, max_pages: "1" }, o)
   return { ...postsFromSocialCrawl(owner, items), credits: typeof body.credits_used === "number" ? body.credits_used : 0 }
+}
+
+/**
+ * One page of the target's latest posts that name the friend (`from:target @friend`): their
+ * replies to, quotes of and mentions of the friend. 1 credit. Handles are checked first, so
+ * nothing else can reach the search query.
+ */
+export async function socialcrawlXPairSearch(target: string, friend: string, o: SocialCrawlRequest): Promise<unknown[]> {
+  const query = `from:${ownerHandle(target)} @${ownerHandle(friend)}`
+  return (await call("twitter/search/tweets", { query, sort: "latest", max_pages: "1" }, o)).items
 }
