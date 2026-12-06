@@ -18,7 +18,9 @@ const CFG = {
 } as const
 
 export const isProvider = (p: string): p is OAuthProvider => p in CFG
-export const providerOn = (p: OAuthProvider) => Boolean(process.env[CFG[p].id]?.trim() && process.env[CFG[p].secret]?.trim())
+// X's keys are already set for @stanos__, so sign-in with X also needs X_SIGNIN=on: turn it on
+// once the X portal lists <origin>/api/auth/oauth/x/callback, or X refuses every sign-in.
+export const providerOn = (p: OAuthProvider) => Boolean(process.env[CFG[p].id]?.trim() && process.env[CFG[p].secret]?.trim() && (p !== "x" || process.env.X_SIGNIN?.trim() === "on"))
 export const enabledProviders = () => (Object.keys(CFG) as OAuthProvider[]).filter(providerOn).map((p) => ({ id: p, label: CFG[p].label }))
 const callbackUrl = (p: OAuthProvider, origin: string) => `${origin}/api/auth/oauth/${p}/callback`
 const b64url = (b: Buffer) => b.toString("base64url")

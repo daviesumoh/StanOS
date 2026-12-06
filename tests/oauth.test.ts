@@ -7,7 +7,7 @@ import { describe, it } from "node:test"
 
 const dir = mkdtempSync(path.join(tmpdir(), "stanos-oauth-"))
 process.env.STANOS_DATA_DIR = dir
-Object.assign(process.env, { GOOGLE_OAUTH_CLIENT_ID: "gid", GOOGLE_OAUTH_CLIENT_SECRET: "gs", GITHUB_CLIENT_ID: "hid", GITHUB_CLIENT_SECRET: "hs", X_CLIENT_ID: "xid", X_CLIENT_SECRET: "xs" })
+Object.assign(process.env, { GOOGLE_OAUTH_CLIENT_ID: "gid", GOOGLE_OAUTH_CLIENT_SECRET: "gs", GITHUB_CLIENT_ID: "hid", GITHUB_CLIENT_SECRET: "hs", X_CLIENT_ID: "xid", X_CLIENT_SECRET: "xs", X_SIGNIN: "on" })
 
 describe("social sign-in", () => {
   it("links by provider id, then by verified email; X makes its own account", async () => {
@@ -60,5 +60,15 @@ describe("social sign-in, review fixes", () => {
     const g = await oauthAccount({ provider: "google", subject: "g-2", email: "real@gmail.com", name: "R", handle: null }, dir)
     const gh = await oauthAccount({ provider: "github", subject: "77", email: "real@gmail.com", name: "R", handle: null }, dir)
     assert.equal(gh.user.id, g.user.id)
+  })
+})
+
+describe("X sign-in switch", () => {
+  it("hidden until X_SIGNIN=on, since the keys exist for @stanos__ before the callback is registered", async () => {
+    const { enabledProviders } = await import("@/lib/auth/oauth")
+    process.env.X_SIGNIN = ""
+    assert.deepEqual(enabledProviders().map((p) => p.id), ["google", "github"])
+    process.env.X_SIGNIN = "on"
+    assert.deepEqual(enabledProviders().map((p) => p.id), ["google", "github", "x"])
   })
 })
