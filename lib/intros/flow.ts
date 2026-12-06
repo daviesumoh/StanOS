@@ -214,7 +214,7 @@ export async function openIntro(input: { store: LiveStore; intro: IntroRow; mess
   }
   const result = await openIntroCore(input)
   // An email intro hasn't connected anyone yet: the brief waits for a real chat.
-  if (/is emailing|is reaching out to|Send .* that note/.test(result)) return result
+  if (/is emailing|is reaching out to|Send .* that note|^I couldn't text /.test(result)) return result
   try {
     const intro = await input.store.findIntro(input.intro.id) ?? input.intro
     const { briefs } = await import("./brief")
@@ -287,19 +287,28 @@ async function openIntroCore(input: {
     return `${f} is emailing ${t} to introduce you${requester.email ? `, cc'ing you at ${requester.email}` : ""}. You'll hear from ${t} directly if they're keen.`
   }
   // The target isn't on StanOS and the friend knows them some other way (met, follows, texts):
-  // the friend gets a ready-to-send note with the purpose and how to reach the requester.
+  // the friend gets a ready-to-send note. Only the friend, who said YES to helping, gets the
+  // requester's number (as the email intro does), to pass on if the target is keen.
   const t = safeFirstName(target?.name, "them"), r = safeFirstName(requester?.name, "my friend")
   const about = await purposeFor(input.store, intro)
-  if (friend?.phone && requester?.phone) {
+  if (friend && requester?.phone) {
     const f = safeFirstName(friend.name, "your friend")
-    // No contact details in the note: the friend starts the chat, so nobody's number is shared.
-    const note = `Hey ${t}! My friend ${r} ${about ? `is looking for help with ${about}` : "would love to meet you"}, and I thought of you. Mind if I put you two in touch?`
-    await input.messenger.send(friend.phone, `${t} isn't on StanOS yet, so here's an intro you can send. Copy and paste:\n\n${note}\n\nIf ${t} is keen, start a group chat with ${r}.`)
+    if (!friend.phone) {
+      // Can't text the friend: say so plainly instead of claiming an intro is on its way.
+      await input.store.updateIntro(intro.id, { status: "connected", channel: "manual" })
+      return `I couldn't text ${f}. Ask ${f} directly to introduce you to ${t}.`
+    }
+    // Two hops: the friend-of-a-friend doesn't know the requester, so say whose friend they are.
+    const voucherId = voucherOf(intro.id)
+    const voucher = voucherId ? safeFirstName(network.people.find((p) => p.id === voucherId)?.name ?? null, "") : ""
+    const who = voucher ? `${voucher}'s friend ${r}` : `My friend ${r}`
+    const note = `Hey ${t}! ${who} would love to chat with you${about ? ` about ${about}` : ""}, and I thought of you. Mind if I put you two in touch?`
+    await input.messenger.send(friend.phone, `${t} isn't on StanOS yet, so here's an intro you can send. Copy and paste:\n\n${note}\n\nIf ${t} is keen, start a group chat with ${r}: ${requester.phone}`)
     await input.store.updateIntro(intro.id, { status: "connected", channel: "manual" })
     // The caller texts this to the requester.
-    return `${f} is reaching out to ${t} for you. You'll hear from ${t} directly if they're keen.`
+    return `${f} is reaching out to ${t} for you, and has your number to start a group chat if ${t} is keen.`
   }
-  // No friend in between (a direct path to someone not on StanOS): the requester sends it.
+  // No friend in between (a direct path: the requester knows them): the requester sends it.
   if (requester?.phone) await input.messenger.send(requester.phone, `${t} isn't on StanOS yet. Here's a note to send them yourself:\n\n${blurb}`)
   await input.store.updateIntro(intro.id, { status: "connected", channel: "manual" })
   return `Send ${t} that note when you're ready.`
