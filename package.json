@@ -17,7 +17,9 @@
     "doctor": "tsx scripts/doctor.ts",
     "composio:check": "tsx scripts/composio-check.ts",
     "save-network": "tsx scripts/save-network.ts",
-    "migrate-disk": "tsx scripts/migrate-disk.ts"
+    "migrate-disk": "tsx scripts/migrate-disk.ts",
+    "x-engagements": "tsx scripts/x-engagements.ts",
+    "x-profiles": "tsx scripts/x-profiles.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

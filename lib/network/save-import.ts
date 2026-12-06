@@ -208,7 +208,7 @@ const later = (a: string | null, b: string | null) => (a && b ? (Date.parse(a) >
 // One lock for every writer that can create people: two saves naming the same new handle would
 // otherwise each create a person for it. Waiting for it counts toward the statement timeout, so
 // a save queued behind a long one fails with 57014 and the caller can retry.
-const lockPeople = (tx: postgres.TransactionSql) => tx`select pg_advisory_xact_lock(hashtext('stanos:save_import'))`
+export const lockPeople = (tx: postgres.TransactionSql) => tx`select pg_advisory_xact_lock(hashtext('stanos:save_import'))`
 
 async function save(tx: postgres.TransactionSql, file: NetworkImport): Promise<ImportSummary> {
   await limitStatements(tx)
