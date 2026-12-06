@@ -303,7 +303,9 @@ export async function acceptCard(input: { store: LiveStore; user: UserRow; card:
     if (!underDailyCap("card-chat", card.code, 20, now)) return { text: `${first(owner.person_id)}'s card has had a lot of scans today. Text ${first(owner.person_id)} directly, or try tomorrow.`, introId: id }
     const intro = await store.insertIntro({
       ...blankIntro({ id, userId: user.id, requestId: request.id, path: { intro_id: "", friend_id: null, target_id: owner.person_id, score: 1, reason: "You met in person." } }),
-      status: "asking_target", user_yes_at: stamp, target_asked_at: stamp, target_answer: "yes",
+      // "approved", not "asking_target": the owner already agreed, so this mustn't count as an open
+      // ask (the owner may be mid-ask on something else, and the open-ask index would throw).
+      status: "approved", user_yes_at: stamp, target_asked_at: stamp, target_answer: "yes",
     })
     const opened = await openIntro({ store, intro, messenger })
     return { text: web ? `Here's ${first(owner.person_id)}'s number. Say hi!` : opened, introId: id }

@@ -76,7 +76,7 @@ describe("Apify in the app", () => {
     const sent: string[] = []
     const send = async (_to: string, text: string) => { sent.push(text); return { messageId: `m${sent.length}`, chatId: "c" } }
     await runDue(store, { send, group: send as never }, new Date(Date.now() + 60_000))
-    assert.match(sent.join("\n"), /Rina follows Priya[^]*Ask Priya to introduce you to @rinabeauty\? YES or NO\./)
+    assert.match(sent.join("\n"), /Rina follows Priya[^]*Ask Priya to introduce you to @rinabeauty\? YES or NO, or PREVIEW to see the message first\./)
     assert.ok(store.listIntros().some((i) => i.target_id === RINA && i.friend_id === PRIYA && i.status === "proposed"))
   })
 

@@ -6,6 +6,8 @@ import { isCancel, isSend, reviseDraft, type Reviser } from "@/lib/intros/revise
 import { isNewAsk } from "@/lib/agent/goal"
 import { shortReply } from "@/lib/approval"
 import { parseRules } from "@/lib/ranking/parse-request.ts"
+import { safeFirstName } from "@/lib/ranking/safe-text.ts"
+import { cacheGet, cacheSet } from "@/lib/cache"
 import { askDraft, offerNext, openAskFor, openIntro, relayToFriend, sendAsk, tellRequester, tellUser, type Messenger } from "@/lib/intros/flow"
 
 async function targetDraft(store: LiveStore, intro: IntroRow, requesterName: string): Promise<string> {
@@ -21,9 +23,22 @@ export async function routeShortReply(input: {
   now: Date
   introId?: string
   previewOnly?: boolean
+  /** Set by routePick: the person already chose the ask ("1"), so don't ask which one again. */
+  picked?: boolean
 }): Promise<{ reply: string; introId: string | null } | null> {
   const { store, user, answer, messenger, now } = input
   const ask = input.introId || input.previewOnly ? null : await openAskFor(store, user.person_id)
+  // Someone asked this person for an intro, and since then they made their own request and got a
+  // proposal: a bare YES/NO could mean either, so ask which instead of guessing.
+  if (ask && !input.picked) {
+    const fresh = await freshProposal(store, user, ask)
+    if (fresh) {
+      cacheSet("reply-pick", user.id, { ask: ask.id, proposal: fresh.id, answer }, PICK_TTL)
+      const requester = safeFirstName((await store.findUserById(ask.user_id))?.name, "your friend")
+      const target = safeFirstName(fixturePerson(fresh.target_id)?.name, "them")
+      return { reply: `Which one? Reply 1 for ${requester}'s intro, or 2 for your ask to ${target}.`, introId: null }
+    }
+  }
   if (ask && ask.friend_id === user.person_id && ask.status === "asking_friend") {
     if (answer === "no") {
       await store.updateIntro(ask.id, { friend_answer: "no", status: "declined" })
@@ -110,6 +125,40 @@ export async function routeShortReply(input: {
   return { reply: result.text, introId: proposal.id }
 }
 
+const PICK_TTL = 30 * 60_000
+type Pick = { ask: string; proposal: string; answer: "yes" | "no" }
+
+/** The user's own proposal, if it was texted after this ask reached them and is still open. */
+async function freshProposal(store: LiveStore, user: UserRow, ask: IntroRow): Promise<IntroRow | null> {
+  const chat = await store.findDmByUser(user.id)
+  if (!chat) return null
+  const last = [...(await store.listMessages(chat.id, 20))].reverse().find((m) => m.direction === "out" && m.intro_id)
+  if (!last?.intro_id) return null
+  const proposal = await store.findIntro(last.intro_id)
+  if (!proposal || proposal.status !== "proposed" || proposal.user_id !== user.id || proposal.id === ask.id) return null
+  const askedAt = ask.status === "asking_friend" ? ask.friend_asked_at : ask.target_asked_at
+  if (askedAt && Date.parse(last.created_at) < Date.parse(askedAt)) return null
+  return proposal
+}
+
+/**
+ * "1" or "2" after "Which one?": 1 answers the other person's ask, 2 answers the user's own
+ * proposal, with the YES/NO they sent before. Null when no choice is pending or the text isn't 1/2.
+ */
+export async function routePick(input: { store: LiveStore; user: UserRow; text: string; messenger: Messenger; now: Date }): Promise<{ reply: string; introId: string | null } | null> {
+  const m = input.text.trim().match(/^([12])[.!)]?$/)
+  if (!m) return null
+  const pick = cacheGet<Pick>("reply-pick", input.user.id)
+  if (!pick) return null
+  cacheSet("reply-pick", input.user.id, null, 1)
+  if (m[1] === "1") {
+    const ask = await openAskFor(input.store, input.user.person_id)
+    if (!ask || ask.id !== pick.ask) return { reply: "That ask isn't open anymore.", introId: null }
+    return await routeShortReply({ ...input, answer: pick.answer, picked: true }) ?? { reply: "That ask isn't open anymore.", introId: null }
+  }
+  return await routeShortReply({ ...input, answer: pick.answer, introId: pick.proposal }) ?? { reply: "That one isn't open anymore. Text me who you'd like to meet.", introId: null }
+}
+
 async function recipientName(store: LiveStore, intro: IntroRow): Promise<string> {
   const id = intro.friend_id ?? intro.target_id
   return (await store.snapshot()).people.find((person) => person.id === id)?.name ?? fixturePerson(id)?.name ?? "them"
@@ -142,7 +191,7 @@ export async function routeReview(input: {
   // This person may also have been asked for an intro. A bare yes/no answers that ask;
   // only an explicit SEND sends their own draft.
   const askedOf = await openAskFor(store, user.person_id)
-  if (!input.introId && askedOf && !/^\s*send\b/i.test(text) && shortReply(text)) return null
+  if (!input.introId && askedOf && !EXACT_SEND.test(text) && shortReply(text)) return null
 
   // A new request ends the review; the gateway handles it as a new ask.
   if (isNewAsk(parseRules(text)) && !looksLikeFeedback(text)) {
@@ -150,7 +199,7 @@ export async function routeReview(input: {
     return null
   }
 
-  if (isSend(text) || /^\s*send\b/i.test(text)) {
+  if (isSend(text) || EXACT_SEND.test(text)) {
     await store.updateIntro(intro.id, { status: "approved", user_yes_at: now.toISOString() })
     const result = await sendAsk({
       store,
@@ -187,6 +236,9 @@ export async function routeReview(input: {
   await store.updateIntro(intro.id, { draft: revised })
   return { reply: await reviewPrompt(store, intro, revised), introId: intro.id }
 }
+
+/** SEND on its own (any case, optional punctuation): not "send her my number" or "sending…". */
+const EXACT_SEND = /^\s*send\s*[.!?]*\s*$/i
 
 /** Intros waiting on this friend's choice about telling the requester. */
 export async function pendingRelays(store: LiveStore, friendPersonId: string): Promise<IntroRow[]> {

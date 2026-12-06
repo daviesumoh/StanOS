@@ -75,8 +75,8 @@ export type SessionView = {
   name: string | null
   offer: string
   answered: "yes" | "no" | null
-  /** asking: waiting on the named person; connected: their number is below; declined; null before YES */
-  status: "asking" | "connected" | "declined" | null
+  /** asking: waiting (or a private decline); connected: their number is below; closed: the owner said it won't happen; null before YES */
+  status: "asking" | "connected" | "closed" | null
   contact: { name: string; phone: string } | null
 }
 
@@ -89,7 +89,10 @@ export async function view(store: LiveStore, token: string): Promise<SessionView
   let status: SessionView["status"] = null
   let contact: SessionView["contact"] = null
   if (intro) {
-    status = intro.status === "connected" ? "connected" : intro.status === "declined" || intro.target_answer === "no" ? "declined" : "asking"
+    // The named person was told their answer stays private: a decline (or silence) only shows once
+    // the card's owner chose to tell (relay "told"); until then the page still says "asking".
+    const closed = intro.status === "declined" || intro.status === "expired" || intro.target_answer === "no"
+    status = intro.status === "connected" ? "connected" : closed && intro.relay === "told" ? "closed" : "asking"
     if (status === "connected") {
       const target = network.users.find((u) => u.person_id === intro.target_id)
       const name = network.people.find((p) => p.id === intro.target_id)?.name ?? target?.name ?? "them"

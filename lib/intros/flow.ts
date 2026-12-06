@@ -18,6 +18,9 @@ export type Messenger = {
   group(phones: string[], text: string): Promise<SentMessage>
 }
 
+/** lib/linq/send.ts returns a "blocked-…" chat id when it refused to send (recipient not allowed). */
+export const isBlockedChat = (chatId: string | null | undefined) => Boolean(chatId?.startsWith("blocked-"))
+
 const THREE_DAYS_MS = 3 * 24 * 60 * 60 * 1000
 
 export function blankIntro(input: {
@@ -256,10 +259,29 @@ async function openIntroCore(input: {
   const blurb = `${requester?.name ?? "A friend"}, meet ${target?.name ?? "them"}. ${friend?.name ? `${friend.name} made the intro.` : "StanOS made the intro."}`
   if (everyone && requester?.phone && target?.phone) {
     const phones = [requester.phone, friend?.phone, target.phone].filter((phone): phone is string => Boolean(phone))
-    const sent = await input.messenger.group([...new Set(phones)], blurb)
-    const chat = await input.store.createChat({ linqChatId: sent.chatId, kind: "group", userId: intro.user_id })
-    await input.store.updateIntro(intro.id, { status: "connected", chat_id: chat.id, channel: "imessage" })
-    return `You're in a group with ${names}.`
+    let sent: SentMessage | null = null
+    try {
+      sent = await input.messenger.group([...new Set(phones)], blurb)
+      // Linq returns a "blocked-" id when a recipient isn't allowed: no group was made.
+      if (isBlockedChat(sent.chatId)) sent = null
+    } catch { sent = null }
+    if (sent) {
+      const chat = await input.store.createChat({ linqChatId: sent.chatId, kind: "group", userId: intro.user_id })
+      await input.store.updateIntro(intro.id, { status: "connected", chat_id: chat.id, channel: "imessage" })
+      return `You're in a group with ${names}.`
+    }
+    // No group: everyone said yes, so each gets the others' numbers to text directly.
+    const people = [
+      { name: requester.name, phone: requester.phone },
+      ...(friend?.phone ? [{ name: friend.name, phone: friend.phone }] : []),
+      { name: target.name, phone: target.phone },
+    ].filter((p, i, all) => all.findIndex((q) => q.phone === p.phone) === i)
+    for (const me of people) {
+      const others = people.filter((p) => p.phone !== me.phone).map((p) => `${safeFirstName(p.name, "them")}: ${p.phone}`).join(", ")
+      await input.messenger.send(me.phone, `Everyone said yes! I couldn't start a group chat, so text each other directly. ${others}`).catch(() => undefined)
+    }
+    await input.store.updateIntro(intro.id, { status: "connected", channel: "manual" })
+    return "Everyone said yes! I couldn't start a group chat, so I've texted each of you the others' numbers."
   }
   // The target isn't on StanOS but the friend has their email (Gmail): the friend gets an intro
   // email ready to send from their own mail app, with the requester cc'd. The target's email goes
@@ -426,6 +448,13 @@ export async function expireDue(store: LiveStore, now: Date, messenger: Messenge
     }
     const next = await offerNext(store, intro.request_id, intro.user_id)
     if (next) await tellUser(store, intro.user_id, next.text, next.introId, messenger)
+    else if (targetLeg && !intro.friend_id) {
+      // A direct ask with no other path: the requester shouldn't be left waiting forever.
+      const who = person(intro.target_id)?.name ?? "them"
+      // Asks the user sent themselves (manual note, X DM) may have been answered outside StanOS: say nothing.
+      const text = neverSent ? `I couldn't reach ${who}, so I've closed that one.` : intro.channel === "imessage" ? `No answer from ${who}, so I've closed that one.` : null
+      if (text) await tellUser(store, intro.user_id, text, null, messenger).catch(() => undefined)
+    }
   }
   return count
 }

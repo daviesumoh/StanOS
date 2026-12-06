@@ -23,7 +23,7 @@ import { cacheGet, cacheSet } from "@/lib/cache"
 import { fixtureUserByPhone } from "@/lib/directory"
 import type { LiveStore, Store, UserRow } from "@/lib/db/memory"
 import { runDue } from "@/lib/jobs/runner"
-import { routeRelay, routeReview, routeShortReply } from "@/lib/gateway/route-reply"
+import { routePick, routeRelay, routeReview, routeShortReply } from "@/lib/gateway/route-reply"
 import { openAskFor } from "@/lib/intros/flow"
 import { pendingRelays, relayReminder } from "@/lib/gateway/route-reply"
 import type { InboundMessage } from "@/lib/linq/parse"
@@ -100,11 +100,12 @@ export async function handleInbound(input: {
     })
     // First text ever: StanOS's contact card follows the reply, so its texts show its name and logo.
     if (!existing && !message.from.startsWith("x:") && send === sendLinqMessage) void sendContactCard(message.from).catch(() => undefined)
-    try {
-      await runDue(store, messenger, now)
-    } catch {
-      // The reply is already delivered. A job failure must not make Linq redeliver this text.
-    }
+    // The reply is already delivered: on the Linq webhook, due jobs (asks, scrapes) run after it
+    // without holding the webhook open (Linq gives up at 10 s). runDue shares one in-flight run,
+    // so overlapping texts never run jobs twice. A job failure must not make Linq redeliver this
+    // text. Injected senders (tests, web, X) still wait, so their job texts land in order.
+    const jobs = runDue(store, messenger, now).catch((error) => console.error("[jobs] runDue after reply failed:", error))
+    if (send !== sendLinqMessage) await jobs
     return { status: "replied", userId: created.id, createdUser: !existing, reply: reply.text }
   } catch (error) {
     if (!acknowledged && input.keepOnError) {
@@ -120,6 +121,19 @@ export async function handleInbound(input: {
       return { status: "replied", userId: created.id, createdUser: !existing, reply: fallback }
     }
     if (!acknowledged) {
+      // A Linq text: say so instead of going silent, and keep the delivery claimed so a retry
+      // never runs the same text twice. Only if even this send fails does Linq get to retry.
+      console.error("[inbound] reply failed:", error)
+      const fallback = "Sorry, I hit a snag. Try that again in a moment?"
+      const sent = await send(message.from, fallback).catch(() => null)
+      if (sent) {
+        try {
+          await store.insertMessage({ chatId: chat.id, senderId: null, direction: "out", body: fallback, linqMessageId: sent.messageId, introId: null })
+        } catch {
+          // The fallback is delivered; a failed log line must not make Linq resend the text.
+        }
+        return { status: "replied", userId: created.id, createdUser: !existing, reply: fallback }
+      }
       await store.deleteMessageByLinqId(message.messageId)
       await store.releaseEvent(input.deliveryId)
     }
@@ -171,8 +185,8 @@ async function decideReply(input: {
   if (MY_STAN.test(input.text)) return { text: myStan(input.user), introId: null }
   if (CONNECT_STAN.test(input.text)) return { text: await connectStan(input.user, input.text, input.now, input.store), introId: null }
   if (SEND_LINK.test(input.text)) return { text: await sendStanLink({ store: input.store, user: input.user, text: input.text, messenger: input.messenger, now: input.now }), introId: null }
-  if (HANDLE_EDIT.test(input.text) && !await continueSignupPending(input)) {
-    const edits = parseSocials(input.text)
+  if (handleEditText(input.text, input.user.id) && !await continueSignupPending(input)) {
+    const edits = parseSocials(handleEditText(input.text, input.user.id)!)
     if (edits.length) {
       const kept = (await input.store.listHandles(input.user.person_id)).filter((h) => !edits.some((e) => e.platform === h.platform))
       await input.store.setHandles(input.user.person_id, [...kept.map((h) => ({ platform: h.platform, handle: h.handle })), ...edits])
@@ -196,6 +210,7 @@ async function decideReply(input: {
   const carded = await routeCard({ store: input.store, user: input.user, text: input.text, messenger: input.messenger, now: input.now })
   if (carded) return carded
 
+  const picked = await routePick(input); if (picked) return { text: picked.reply, introId: picked.introId } // "1"/"2" after "Which one?"
   // Explicit TELL / DON'T TELL first: they're never draft feedback or a yes to something else.
   const relayed = await routeRelay({ store: input.store, user: input.user, text: input.text, messenger: input.messenger })
   if (relayed) return { text: relayed.reply, introId: relayed.introId }
@@ -367,7 +382,22 @@ async function decideReply(input: {
   return { text: nudge ? `${turned.reply}\n\n${nudge}` : turned.reply, introId: turned.introId }
 }
 
-/** "x @name", "my ig is @foo", or a profile link: an edit to one app's handle. */
+/**
+ * An edit to the sender's own handle: "my ig is @foo", "my x: @bar", "change my instagram to
+ * instagram.com/foo". It must say it's theirs: a bare "x @davies" or a pasted profile link is
+ * usually someone they want to reach, and "my ig is down" isn't a handle. Returns the text to
+ * parse ("instagram @foo"), or null to let the agent have it.
+ */
+function handleEditText(text: string, userId: string): string | null {
+  const m = text.match(OWN_HANDLE_EDIT)
+  if (m) return m[3] ?? `${m[1]} @${m[2] ?? m[4]}`
+  // Answering "Which app is @name on?" with "ig @name" is theirs too.
+  if (cacheGet<string>("ask-app", userId) && HANDLE_EDIT.test(text)) return text
+  return null
+}
+const OWN_HANDLE_EDIT = /^(?!.*\b(?:to|is)\s+(?:private|public)\b)\s*(?:(?:change|update|set|fix)\s+)?my\s+(instagram|insta|ig|x|twitter|tiktok|tt|linkedin|li)(?:\s+(?:handle|username|account|profile))?(?:\s*(?:is(?:\s+now)?|:|=|to)?\s*@([\w.-]+)|\s*(?:is(?:\s+now)?|:|=|to)?\s*((?:https?:\/\/)?(?:www\.)?(?:instagram|x|twitter|tiktok|linkedin)\.com\/\S+)|(?:\s*[:=]\s*|\s+to\s+)([\w.-]+))\s*[.!]?\s*$/i
+
+/** "x @name" or a profile link, with nothing saying whose: only as the answer to a which-app question. */
 const HANDLE_EDIT = /^\s*(?:my\s+)?(?:instagram|insta|ig|x|twitter|tiktok|tt|linkedin|li)\b\s*(?:is|:|=)?\s*@?[\w.-]+\s*$|^\s*(?:https?:\/\/)?(?:www\.)?(?:instagram|x|twitter|tiktok|linkedin)\.com\/\S+\s*$/i
 
 /** Still mid-sign-up: the sign-up step owns handle texts then. */
