@@ -1,10 +1,11 @@
 -- What sign-up stores: the web form's email, intents, note and onboarded flag on users;
--- whether a handle came from a sign-in (verified) or was typed; Instagram and LinkedIn sign-ins.
+-- whether a handle came from a sign-in (verified) or was typed; Instagram and LinkedIn sign-ins,
+-- and sign-ins that expired.
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path to public, extensions;
 
-select plan(16);
+select plan(18);
 
 insert into people (id, name) values
   ('eeeeeeee-0000-4000-8000-000000000101', 'Maya'),
@@ -62,6 +63,12 @@ select lives_ok(
 select throws_ok(
   $$insert into accounts (user_id, provider, external_id) values ('ffffffff-0000-4000-8000-000000000101', 'myspace', 'ca_x')$$,
   '23514', null, 'unknown providers are still rejected');
+select lives_ok(
+  $$update accounts set status = 'expired' where provider = 'linkedin'$$,
+  'a sign-in the provider stopped honouring is marked expired');
+select throws_ok(
+  $$update accounts set status = 'paused' where provider = 'linkedin'$$,
+  '23514', null, 'account status is active, expired or revoked');
 
 select * from finish();
 rollback;
