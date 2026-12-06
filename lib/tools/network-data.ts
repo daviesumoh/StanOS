@@ -14,9 +14,10 @@
 
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import path from "node:path"
-import { dataDir, onShutdown, persistent } from "@/lib/cache"
+import { dataDir, onShutdown, persistent, usesPostgres } from "@/lib/cache"
 import { db } from "@/lib/db/client"
-import { applyNetworkOps, loadNetwork, WriteQueue, type NetworkOp } from "@/lib/network/network-store"
+import { WriteQueue } from "@/lib/db/write-behind"
+import { applyNetworkOps, loadNetwork, type NetworkOp } from "@/lib/network/network-store"
 import seed from "@/fixtures/network.json"
 import { parseTeam, teamNetwork } from "@/lib/demo/team.ts"
 
@@ -139,18 +140,9 @@ export function mergeNetworks(parts: Partial[], now = new Date()): Network {
   } as Network
 }
 
-/**
- * Postgres holds the network once DATABASE_URL is set. Tests, STANOS_PERSIST=0 and
- * STANOS_STORE=memory (migrate-disk, which reads the files with a database set) keep the files.
- * The same switch as the store's (#66).
- */
-export function networkUsesPostgres(env: Record<string, string | undefined> = process.env): boolean {
-  return Boolean(env.DATABASE_URL) && persistent(env) && env.STANOS_STORE !== "memory"
-}
-
 function load(): Network {
   // Filled from Postgres at startup (loadNetworkFromDatabase); the team is in the database.
-  if (networkUsesPostgres()) return { demo_user_id: "", people: [], handles: [], follows: [], users: [], connections: [] } as unknown as Network
+  if (usesPostgres()) return { demo_user_id: "", people: [], handles: [], follows: [], users: [], connections: [] } as unknown as Network
   const files = (process.env.STANOS_NETWORK ?? "").split(",").map((s) => s.trim()).filter(Boolean)
   // A missing or broken file is skipped with a warning: it must never stop the server starting.
   const parts: Partial[] = files.flatMap((f) => {
@@ -188,7 +180,7 @@ export async function loadNetworkFromDatabase(): Promise<void> {
 }
 
 // ---- Saved writes. Scrapes, Google sync and event guests change the network at runtime. Each
-// change is saved to Postgres a moment later (networkUsesPostgres), or else logged to
+// change is saved to Postgres a moment later (usesPostgres), or else logged to
 // data/network-overlay.json and replayed at startup, so a restart keeps them. In memory only
 // under tests or STANOS_PERSIST=0.
 
@@ -228,7 +220,7 @@ function databaseWrites(): WriteQueue<NetworkOp> {
 
 /** For /api/health: where the network is saved, and changes not saved yet. */
 export function networkStoreStatus() {
-  return { store: networkUsesPostgres() ? "postgres" : "files", pending_writes: writes?.pending ?? 0, write_error: writes?.lastError ?? null }
+  return { store: usesPostgres() ? "postgres" : "files", pending_writes: writes?.pending ?? 0, write_error: writes?.lastError ?? null }
 }
 
 function record(op: Op): void {
@@ -236,7 +228,7 @@ function record(op: Op): void {
   const key = JSON.stringify(op[0] === "connection" ? ["connection", { ...op[1], updated_at: undefined }] : op)
   if (seenOps.has(key)) return
   seenOps.add(key)
-  if (networkUsesPostgres()) {
+  if (usesPostgres()) {
     databaseWrites().push(toDatabaseOp(op))
     return
   }
@@ -256,7 +248,7 @@ function saveOverlay(): void {
 }
 
 function replay(): void {
-  if (!persistent() || networkUsesPostgres() || !existsSync(overlayFile())) return
+  if (!persistent() || usesPostgres() || !existsSync(overlayFile())) return
   let saved: Op[] = []
   try { saved = JSON.parse(readFileSync(overlayFile(), "utf8")) as Op[] } catch { return }
   replaying = true

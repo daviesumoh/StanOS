@@ -2,21 +2,22 @@
 // a queued change carries, and how a load replaces the network. No database here.
 import assert from "node:assert/strict"
 import { describe, test } from "node:test"
-import { fillNetwork, network, networkUsesPostgres, personById, toDatabaseOp, type Network } from "@/lib/tools/network-data"
+import { usesPostgres } from "@/lib/cache"
+import { fillNetwork, network, personById, toDatabaseOp, type Network } from "@/lib/tools/network-data"
 
-describe("networkUsesPostgres", () => {
+describe("usesPostgres", () => {
   const live = { DATABASE_URL: "postgres://db", npm_lifecycle_event: "start" }
 
   test("the server uses Postgres once DATABASE_URL is set", () => {
-    assert.equal(networkUsesPostgres(live), true)
+    assert.equal(usesPostgres(live), true)
   })
 
   test("without DATABASE_URL, under tests, with persistence off, or with STANOS_STORE=memory it keeps the files", () => {
-    assert.equal(networkUsesPostgres({ npm_lifecycle_event: "start" }), false)
-    assert.equal(networkUsesPostgres({ ...live, npm_lifecycle_event: "test" }), false)
-    assert.equal(networkUsesPostgres({ ...live, NODE_TEST_CONTEXT: "child" }), false)
-    assert.equal(networkUsesPostgres({ ...live, STANOS_PERSIST: "0" }), false)
-    assert.equal(networkUsesPostgres({ ...live, STANOS_STORE: "memory" }), false, "migrate-disk reads the files with a database set")
+    assert.equal(usesPostgres({ npm_lifecycle_event: "start" }), false)
+    assert.equal(usesPostgres({ ...live, npm_lifecycle_event: "test" }), false)
+    assert.equal(usesPostgres({ ...live, NODE_TEST_CONTEXT: "child" }), false)
+    assert.equal(usesPostgres({ ...live, STANOS_PERSIST: "0" }), false)
+    assert.equal(usesPostgres({ ...live, STANOS_STORE: "memory" }), false, "migrate-disk reads the files with a database set")
   })
 })
 

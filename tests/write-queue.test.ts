@@ -1,8 +1,8 @@
-// The queue that saves the live network's changes to Postgres (lib/network/network-store.ts):
+// The queue that saves in-memory changes to Postgres (lib/db/write-behind.ts):
 // batched like the file it replaces, in order, retried after a failure. No database here.
 import assert from "node:assert/strict"
 import { afterEach, beforeEach, describe, mock, test } from "node:test"
-import { WriteQueue } from "@/lib/network/network-store"
+import { WriteQueue } from "@/lib/db/write-behind"
 
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve))
 

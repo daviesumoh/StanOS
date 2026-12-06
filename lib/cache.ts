@@ -17,6 +17,15 @@ export function persistent(env: Record<string, string | undefined> = process.env
   return env.STANOS_PERSIST !== "0" && env.npm_lifecycle_event !== "test" && !env.NODE_TEST_CONTEXT
 }
 
+/**
+ * Postgres holds the network, the cache and feedback once DATABASE_URL is set. Tests,
+ * STANOS_PERSIST=0 and STANOS_STORE=memory (migrate-disk, which reads the files with a database
+ * set) keep the files. The same switch as the store's (#66).
+ */
+export function usesPostgres(env: Record<string, string | undefined> = process.env): boolean {
+  return Boolean(env.DATABASE_URL) && persistent(env) && env.STANOS_STORE !== "memory"
+}
+
 /** Where saved data lives: STANOS_DATA_DIR (a Railway volume, say), else ./data. */
 export const dataDir = () => process.env.STANOS_DATA_DIR || path.join(process.cwd(), "data")
 const file = () => path.join(dataDir(), "cache.json")

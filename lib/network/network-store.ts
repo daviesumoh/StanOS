@@ -6,6 +6,7 @@
 
 import type postgres from "postgres"
 import { limitStatements } from "@/lib/db/client"
+import { applyEach } from "@/lib/db/write-behind"
 import type { Platform } from "@/lib/ingest/types.ts"
 import { handle as cleanHandle } from "@/lib/ingest/util.ts"
 import { cleanTie } from "@/lib/network/disk-import"
@@ -25,12 +26,6 @@ export type NetworkOp =
   | ["forget", string, string[]]
   | ["update", string, PersonPatch]
 
-/** A value the database refuses (SQLSTATE classes 22 and 23): retrying can't help. */
-export function isRefusal(e: unknown): boolean {
-  const code = (e as { code?: unknown })?.code
-  return typeof code === "string" && (code.startsWith("22") || code.startsWith("23"))
-}
-
 /**
  * Saves the changes in order, each in its own savepoint. A change the database refuses is
  * dropped and reported by kind and error code (never its values); any other error is thrown so
@@ -40,18 +35,7 @@ export async function applyNetworkOps(tx: postgres.TransactionSql, ops: NetworkO
   await limitStatements(tx)
   // The lock saveImport takes: two writers creating the same person or handle wait their turn.
   await tx`select pg_advisory_xact_lock(hashtext('stanos:save_import'))`
-  let applied = 0
-  const refused: Array<{ op: NetworkOp[0]; code: string }> = []
-  for (const op of ops) {
-    try {
-      await tx.savepoint((sp) => applyOne(sp, op))
-      applied++
-    } catch (e) {
-      if (!isRefusal(e)) throw e
-      refused.push({ op: op[0], code: (e as { code: string }).code })
-    }
-  }
-  return { applied, refused }
+  return applyEach(tx, ops, applyOne)
 }
 
 type Sql = postgres.TransactionSql
@@ -202,61 +186,4 @@ export async function loadNetwork(sql: postgres.Sql | postgres.TransactionSql): 
       ...t, last_dm_at: iso(t.last_dm_at), last_met_at: iso(t.last_met_at), last_email_at: iso(t.last_email_at), updated_at: iso(t.updated_at),
     })),
   } as unknown as Pick<Network, "people" | "handles" | "follows" | "users" | "connections">
-}
-
-/**
- * Changes waiting to be saved, in order. They are saved together `delayMs` after the first, or
- * at once by flush (at shutdown). After a failure the batch stays first in line and is retried
- * after twice the last wait, up to `maxDelayMs`.
- */
-export class WriteQueue<T> {
-  private waiting: T[] = []
-  private timer: ReturnType<typeof setTimeout> | null = null
-  private running: Promise<void> | null = null
-  private failures = 0
-  lastError: string | null = null
-
-  constructor(
-    private readonly save: (batch: T[]) => Promise<void>,
-    private readonly options: { delayMs?: number; maxDelayMs?: number; onError?: (e: unknown, failures: number) => void } = {},
-  ) {}
-
-  get pending(): number {
-    return this.waiting.length
-  }
-
-  push(change: T): void {
-    this.waiting.push(change)
-    this.schedule(this.options.delayMs ?? 1000)
-  }
-
-  async flush(): Promise<void> {
-    while (this.running) await this.running
-    if (!this.waiting.length) return
-    if (this.timer) { clearTimeout(this.timer); this.timer = null }
-    const batch = this.waiting.slice()
-    this.running = (async () => {
-      try {
-        await this.save(batch)
-        this.waiting.splice(0, batch.length)
-        this.failures = 0
-        this.lastError = null
-      } catch (e) {
-        this.failures++
-        this.lastError = e instanceof Error ? e.message : String(e)
-        this.options.onError?.(e, this.failures)
-        const base = this.options.delayMs ?? 1000
-        this.schedule(Math.min(base * 2 ** this.failures, this.options.maxDelayMs ?? 60_000))
-      } finally {
-        this.running = null
-      }
-    })()
-    await this.running
-  }
-
-  private schedule(ms: number): void {
-    if (this.timer) return
-    this.timer = setTimeout(() => { this.timer = null; void this.flush() }, ms)
-    this.timer.unref?.()
-  }
 }
