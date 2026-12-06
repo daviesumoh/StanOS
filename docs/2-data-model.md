@@ -133,7 +133,7 @@ Primary key `(user_id, provider)`.
 | email_count | int | Emails both ways; only people the user has written to |
 | last_email_at | timestamptz, null | |
 | connected_on | timestamptz, null | When the platform says they connected (LinkedIn, Facebook, Snapchat) |
-| sources | text[] | `ig_scrape`, `x_scrape`, `ig_export`, `linkedin`, `contacts`, `manual`, `fb_export`, `calendar`, `gmail`, `x_export`, `tiktok_export`, `snapchat_export`, `telegram_export`, `whatsapp_export`, `discord_export`, `bluesky`, `github`, `mastodon`, `event`, `screenshot`, `browser` |
+| sources | text[] | `ig_scrape`, `x_scrape`, `ig_export`, `linkedin`, `contacts`, `manual`, `fb_export`, `calendar`, `gmail`, `x_export`, `tiktok_export`, `snapchat_export`, `telegram_export`, `whatsapp_export`, `discord_export`, `bluesky`, `github`, `mastodon`, `event`, `screenshot`, `browser`, `phone_contacts` (contacts shared by text; "disconnect contacts" removes these), `imessage` (people the user messages) |
 | updated_at | timestamptz | |
 
 Primary key `(user_id, person_id)`. Index on `person_id`, and on `phone` where set, so a saved import can match a person by phone.
@@ -312,7 +312,7 @@ A `declined` or `expired` intro prompts StanOS to offer the next `proposed` intr
 | friend_id | A person the user knows |
 | i_follow, follows_me, dm_count, last_dm_at | The user's tie to them, from `connections` |
 | met_count, last_met_at, email_count, last_email_at | Meetings and emails with them, from `connections` |
-| in_contacts | True when `contacts` is one of the connection's `sources` |
+| in_contacts | True when `contacts` or `phone_contacts` is one of the connection's `sources` |
 | target_follows_friend | True if a follow row exists; false only if the target's following list was scraped completely; otherwise null (unknown) |
 | friend_follows_target | Same, using the friend's following list |
 
