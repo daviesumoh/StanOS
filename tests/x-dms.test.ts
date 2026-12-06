@@ -68,7 +68,7 @@ describe("StanOS on X", () => {
       assert.equal(await pollOnce(store, f), 1)
       const reply = calls.find((c) => c.method === "POST" && c.url.endsWith("/dm_conversations/with/555/messages"))
       assert.ok(reply, JSON.stringify(calls.map((c) => c.url)))
-      assert.match((reply!.body as { text: string }).text, /Instagram and X handles/)
+      assert.match((reply!.body as { text: string }).text, /got your X[\s\S]*Instagram too/)
       const user = store.findUserByPhone("x:555")!
       assert.equal(user.name, "Priya")
       assert.ok(store.listHandles(user.person_id).some((h) => h.platform === "x" && h.handle === "priyashah"))

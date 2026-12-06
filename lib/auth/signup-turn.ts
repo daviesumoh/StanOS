@@ -2,7 +2,7 @@ export const SOCIAL_ASK =
   "Which accounts do you have? Send just the ones you use, each with its app, like:\nig @name\nx @name\ntiktok @name\nlinkedin.com/in/name\nOr text SKIP."
 
 const site = () => (process.env.STANOS_PUBLIC_URL || "https://stanos-production.up.railway.app").replace(/\/$/, "")
-const WEB_OFFER_TEXT = () => `Hey! I'm StanOS. We can set you up right here, or on the web if that's easier, where you can also see your network mapped out: ${site()}/signup\n\nWhat's your name?`
+const WEB_OFFER_TEXT = () => `Hey! I'm StanOS. We can set you up right here, or on your laptop if that's easier, where you can also see your network mapped out: ${site()}/signup\n\nWhat's your name?`
 const GREETING = /^(hi|hey|hello|yo|sup|hiya|start|help)[.!?\s]*$/i
 const SKIP = /^(skip|none|later|not now|no thanks|no)[.!?\s]*$/i
 
@@ -16,6 +16,8 @@ export type SignupState = {
   socialsSkipped?: boolean
   /** They chose not to give an email (SKIP): sign-up goes on to socials. */
   emailSkipped?: boolean
+  /** A request they sent before giving their name, kept until sign-up is done. */
+  pendingRequest?: string | null
 }
 
 export type SignupAdvance =
@@ -36,6 +38,8 @@ export type SignupAdvance =
       passThrough?: boolean
       /** A handle sent without its app: the reply asks which app; the next text answers. */
       askApp?: string
+      /** Their first text was a real request: keep it and answer it once sign-up is done. */
+      pendingRequest?: string
     }
 
 /** Text already has the phone, so the agent collects the remaining details here. */
@@ -45,8 +49,14 @@ export function continueSignup(state: SignupState, text: string): SignupAdvance 
   const message = text.trim()
   if (!state.name) {
     // The first hello also offers the web sign-up, once: some people find it easier, and it shows their network.
-    if (!isName(message)) return { done: false, reply: GREETING.test(message) || !message ? WEB_OFFER_TEXT() : "What's your name?" }
-    return { done: false, reply: `Nice to meet you, ${cleanName(message)}! What's your email? It's just for logging in on the web, where you can see your network. Or reply SKIP.`, name: cleanName(message) }
+    const name = nameIn(message)
+    if (!name) {
+      // A stranger's first text can be the request itself: keep it rather than drop it.
+      if (!state.pendingRequest && isRealMessage(message)) return { done: false, reply: "I can help with that. Quick setup first: what's your name?", pendingRequest: message }
+      return { done: false, reply: (GREETING.test(message) || !message) && !state.pendingRequest ? WEB_OFFER_TEXT() : "What's your name?" }
+    }
+    const saved = state.pendingRequest ? " Got it, I'll get on your ask once you're set up." : ""
+    return { done: false, reply: `Nice to meet you, ${name}!${saved} What's your email? It's just for logging in on the web, where you can see your network. Or reply SKIP.`, name }
   }
   if (!state.email && !state.emailSkipped) {
     // An email anywhere in the message ("my email is sam@gmail.com"), not only on its own.
@@ -57,8 +67,10 @@ export function continueSignup(state: SignupState, text: string): SignupAdvance 
     }
     if (SKIP.test(message)) return { done: false, reply: `No problem. ${SOCIAL_ASK}`, emailSkipped: true }
     // Handles sent instead of an email: keep them and move on (the email is optional).
-    const early = parseSocials(message)
+    const early = withBareHandles(message)
     if (early.length) return { done: false, reply: savedHandles(early), handles: early, emailSkipped: true }
+    const lone = bareHandles(message)
+    if (lone.length) return { done: false, reply: whichApp(lone[0]), askApp: lone[0], emailSkipped: true }
     if (isRealMessage(message)) return { done: false, reply: "", passThrough: true, emailSkipped: true, socialsSkipped: true }
     if (GREETING.test(message)) return { done: false, reply: "What's your email? It's just for logging in on the web, where you can see your network. Or reply SKIP." }
     // Not an email: answer a question, steer anything else (a photo, a joke), never just repeat.
@@ -74,8 +86,8 @@ export function continueSignup(state: SignupState, text: string): SignupAdvance 
   if (!parseSocials(message).length && !bareHandles(message).length && isRealMessage(message)) {
     return { done: false, reply: "", passThrough: true, socialsSkipped: true }
   }
-  const handles = parseSocials(message)
-  const bare = bareHandles(message)
+  const handles = withBareHandles(message)
+  const bare = handles.length ? bareHandles(message).filter((h) => !handles.some((x) => x.handle === h)) : bareHandles(message)
   if (!handles.length && bare.length) return { done: false, reply: whichApp(bare[0]), askApp: bare[0] }
   if (!handles.length) return { done: false, reply: SOCIAL_ASK }
   const skipped = bare.length ? ` I left out ${bare.map((h) => `@${h}`).join(", ")}: send it with its app, like "ig @${bare[0]}".` : ""
@@ -106,6 +118,31 @@ function isRealMessage(value: string): boolean {
   const t = value.trim()
   if (/\b(email|why|what for|how come)\b/i.test(t)) return false
   return t.split(/\s+/).length >= 4
+}
+
+/**
+ * "Two bare handles" is how the card asks ("Text me your Instagram and X handles, like @name and
+ * @name"): read them in that order. Labeled handles win; one bare handle still asks which app.
+ */
+function withBareHandles(text: string): SignupHandle[] {
+  const labeled = parseSocials(text)
+  if (labeled.length) return labeled
+  const bare = bareHandles(text)
+  if (bare.length !== 2 || text.replace(/@[a-z0-9._-]+/gi, "").replace(/\b(and|&|my|handles?|are|is|ig|x)\b|[\s,.;:!+&/-]/gi, "")) return []
+  return [{ platform: "instagram", handle: bare[0] }, { platform: "x", handle: bare[1] }]
+}
+
+const GREETING_WORD = /^(hi|hey|hello|yo|sup|hiya|howdy|heya|hola|good (morning|afternoon|evening)|start|help)\b/i
+
+/** The name in "Sam", "I'm Sam", "it's Dana", "Sam here". Null for a greeting ("hi stan") or not a name. */
+export function nameIn(value: string): string | null {
+  const bare = value.trim()
+    .replace(/[!.?,]+$/, "")
+    .replace(/^(i'?m|i am|my name is|my name'?s|name'?s|it'?s|this is)\s+/i, "")
+    .replace(/\s+here$/i, "")
+    .trim()
+  if (!bare || GREETING_WORD.test(bare) || /^stan(os)?$/i.test(bare)) return null
+  return isName(bare) ? cleanName(bare) : null
 }
 
 function isName(value: string) {

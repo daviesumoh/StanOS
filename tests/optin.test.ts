@@ -1,6 +1,12 @@
 // Opting in after sign-up, seeing what StanOS knows, disconnecting, and the web login.
 import assert from "node:assert/strict"
+import { mkdtempSync } from "node:fs"
+import { tmpdir } from "node:os"
+import path from "node:path"
 import { describe, it } from "node:test"
+
+// Web accounts go to a fresh folder, so a second run doesn't find the first run's.
+process.env.STANOS_DATA_DIR = mkdtempSync(path.join(tmpdir(), "stanos-optin-"))
 
 process.env.COMPOSIO_API_KEY = "test-key"
 delete process.env.STANOS_NETWORK

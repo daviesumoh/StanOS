@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server"
 import { writeSessionCookie } from "@/lib/auth/cookie"
+import { crossSiteProblem } from "@/lib/auth/csrf"
 import { authenticate, loginProblem } from "@/lib/auth/store"
 import { stanosNumber } from "@/lib/cards/cards"
 import { cacheGet, cacheSet } from "@/lib/cache"
@@ -8,6 +9,8 @@ import { firstIssue, loginSchema } from "@/lib/auth/validate"
 export const dynamic = "force-dynamic"
 
 export async function POST(request: Request) {
+  const crossSite = crossSiteProblem(request)
+  if (crossSite) return crossSite
   let body: unknown
   try {
     body = await request.json()

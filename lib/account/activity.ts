@@ -1,12 +1,12 @@
 import { cache } from "react"
 import { redirect } from "next/navigation"
-import { accountCredential } from "@/lib/auth/store"
+import { accountCredential, accountTextUser } from "@/lib/auth/store"
 import { currentUser } from "@/lib/auth/cookie"
 import type { PublicUser } from "@/lib/auth/types"
 import { formatPhone, normalizePhone } from "@/lib/auth/validate"
 import { fillTestProfile, isTestAccountEmail, seedTestNetwork } from "@/lib/account/test-network"
 import { fixturePerson } from "@/lib/directory"
-import { getStore, type IntroRow, type PersonRow, type RequestRow } from "@/lib/db/memory"
+import { getStore, type IntroRow, type PersonRow, type RequestRow, type UserRow } from "@/lib/db/memory"
 import { relevantAudience, requesterDraft, requesterIntroStatus } from "@/lib/account/intro-view"
 import type { Goal } from "@/lib/ranking/parse-request.ts"
 import { profileLink } from "@/lib/account/profile-link"
@@ -60,7 +60,12 @@ export type AccountActivity = {
   threads: AccountThread[]
   people: AccountPerson[]
   counts: { all: number; needsYou: number }
+  /** Set when this web account's number has a text thread it can't prove it owns. */
+  connect?: string
 }
+
+/** Shown, and returned by the web send routes, when a web account can't use the number's text thread. */
+export const CONNECT_BY_TEXT = 'Text StanOS from this number to connect it: send "web login" and use this account\'s email.'
 
 const readSignedIn = cache(async () => {
   const signedIn = await currentUser()
@@ -69,7 +74,7 @@ const readSignedIn = cache(async () => {
   const seeded = process.env.NODE_ENV !== "production" && isTestAccountEmail(signedIn.email)
   const user = seeded ? await fillTestProfile(signedIn) : signedIn
   if (seeded) {
-    const row = await linkMessagingAccount(user)
+    const row = await linkMessagingAccount(user, { create: true })
     if (row) await seedTestNetwork(getStore(), row)
   }
   return { user, activity: await accountActivity(user), phone: formatPhone(user.profile.phone) || user.profile.phone }
@@ -82,10 +87,10 @@ export async function loadSignedInActivity(next: string) {
 }
 
 export async function accountActivity(user: PublicUser): Promise<AccountActivity> {
-  const phone = normalizePhone(user.profile.phone) || user.profile.phone
   const store = getStore()
-  const messaging = await store.findUserByPhone(phone)
-  if (!messaging) return { threads: [], people: [], counts: { all: 0, needsYou: 0 } }
+  const found = await messagingUserFor(user)
+  const messaging = found.row
+  if (!messaging) return { threads: [], people: [], counts: { all: 0, needsYou: 0 }, ...(found.refused ? { connect: CONNECT_BY_TEXT } : {}) }
 
   const rows = await store.accountRows(messaging.id)
   const chats = rows.chats
@@ -163,13 +168,41 @@ export async function accountActivity(user: PublicUser): Promise<AccountActivity
   return { threads, people, counts: { all: threads.length, needsYou } }
 }
 
-/** Make the iMessage user the same account, so a text is not asked for the name and password again. */
-export async function linkMessagingAccount(user: PublicUser) {
+/**
+ * The iMessage user this web account may act as. Web sign-up never proves the phone number, so a
+ * number that already has a text thread (an email, a password, any message or intro) is only
+ * shared with the web account provably the same person: the same email, or a web account that
+ * thread made or claimed by texting "web login". `refused` means the number has someone else's
+ * thread (or one not yet proven to be theirs): show CONNECT_BY_TEXT, never the thread.
+ */
+export async function messagingUserFor(user: PublicUser): Promise<{ row: UserRow | null; refused: boolean }> {
+  const phone = normalizePhone(user.profile.phone) || user.profile.phone
+  if (!phone) return { row: null, refused: false }
+  const store = getStore()
+  const existing = await store.findUserByPhone(phone)
+  if (!existing) return { row: null, refused: false }
+  if (existing.email && existing.email.toLowerCase() === user.email.toLowerCase()) return { row: existing, refused: false }
+  if ((await accountTextUser(user.id)) === existing.id) return { row: existing, refused: false }
+  if (existing.email || existing.password_hash) return { row: null, refused: true }
+  const rows = await store.accountRows(existing.id)
+  if (rows.messages.length || rows.intros.length) return { row: null, refused: true }
+  return { row: existing, refused: false }
+}
+
+/**
+ * Make the iMessage user the same account, so a text is not asked for the name and password again.
+ * Only for a number this account may use (messagingUserFor). It never makes an iMessage user for a
+ * number nobody has texted from (that row would count as opted in to texts) unless `create` is set:
+ * the developer-only test account.
+ */
+export async function linkMessagingAccount(user: PublicUser, options: { create?: boolean } = {}) {
   const phone = normalizePhone(user.profile.phone) || user.profile.phone
   if (!phone) return null
   const store = getStore()
-  const existing = await store.findUserByPhone(phone)
-  const row = existing ?? (await store.createUser({ phone })).user
+  const found = await messagingUserFor(user)
+  if (found.refused) return null
+  const row = found.row ?? (options.create ? (await store.createUser({ phone })).user : null)
+  if (!row) return null
   const credential = await accountCredential(user.id)
   await store.updateUser(row.id, {
     name: user.profile.name || undefined,

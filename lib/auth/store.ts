@@ -13,6 +13,9 @@ type StoredAccount = PublicUser & {
   /** Set when a provider (Google, GitHub) verified this account's email. Password sign-ups
    * never prove their email, so they are never linked to a provider sign-in by email. */
   emailVerified?: boolean
+  /** The iMessage user that made or claimed this account by texting "web login" from its own
+   * number: the one text thread this web account is proven to own (lib/account/activity.ts). */
+  textUserId?: string
 }
 
 export class EmailTakenError extends Error {
@@ -71,7 +74,7 @@ export function toPublic(account: StoredAccount): PublicUser {
   return { id: account.id, email: account.email, profile: account.profile }
 }
 
-export async function createAccount(input: SignupInput, dir = defaultDataDir()) {
+export async function createAccount(input: SignupInput & { textUserId?: string }, dir = defaultDataDir()) {
   const email = input.email.toLowerCase()
   const phone = input.phone === undefined ? "" : normalizePhone(input.phone)
   if (phone === null) throw new PhoneInvalidError()
@@ -85,6 +88,7 @@ export async function createAccount(input: SignupInput, dir = defaultDataDir()) 
       password,
       profile: { ...emptyProfile(input.name.trim()), phone },
       createdAt: new Date().toISOString(),
+      ...(input.textUserId ? { textUserId: input.textUserId } : {}),
     }
     accounts.push(account)
     await writeAccounts(dir, accounts)
@@ -179,6 +183,31 @@ export async function findAccount(id: string, dir = defaultDataDir()) {
   const accounts = await readAccounts(dir)
   const account = accounts.find((item) => item.id === id)
   return account ? toPublic(account) : null
+}
+
+/** The iMessage user proven to own this web account (it texted "web login"), if any. */
+export async function accountTextUser(id: string, dir = defaultDataDir()) {
+  const accounts = await readAccounts(dir)
+  return accounts.find((item) => item.id === id)?.textUserId ?? null
+}
+
+/** The web account with this email, with its phone, for "web login" over text. */
+export async function findAccountByEmail(email: string, dir = defaultDataDir()) {
+  const accounts = await readAccounts(dir)
+  const account = accounts.find((item) => item.email === email.toLowerCase())
+  return account ? { id: account.id, phone: account.profile.phone } : null
+}
+
+/** Mark a web account as owned by the iMessage user that texted "web login" for it. */
+export async function claimForTextUser(accountId: string, textUserId: string, dir = defaultDataDir()) {
+  return locked(async () => {
+    const accounts = await readAccounts(dir)
+    const account = accounts.find((item) => item.id === accountId)
+    if (!account) return false
+    account.textUserId = textUserId
+    await writeAccounts(dir, accounts)
+    return true
+  })
 }
 
 /** Password hash for the signed-in account, so a text thread can use the same login. */
