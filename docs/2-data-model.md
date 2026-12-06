@@ -138,10 +138,14 @@ Primary key `(user_id, provider)`.
 | email_count | int | Emails both ways; only people the user has written to |
 | last_email_at | timestamptz, null | |
 | connected_on | timestamptz, null | When the platform says they connected (LinkedIn, Facebook, Snapchat) |
+| topics | text[] | Up to 6 tags for what the user talks about with them, from a read of the user's texts; tags only, never message text |
+| label | text, null | How the user knows them, e.g. "college roommate"; at most 30 characters |
 | sources | text[] | `ig_scrape`, `x_scrape`, `ig_export`, `linkedin`, `contacts`, `manual`, `fb_export`, `calendar`, `gmail`, `x_export`, `tiktok_export`, `snapchat_export`, `telegram_export`, `whatsapp_export`, `discord_export`, `bluesky`, `github`, `mastodon`, `event`, `screenshot`, `browser`, `phone_contacts` (contacts shared by text; "disconnect contacts" removes these), `imessage` (people the user messages) |
 | updated_at | timestamptz | |
 
 Primary key `(user_id, person_id)`. Index on `person_id`, and on `phone` where set, so a saved import can match a person by phone. A number matches a StanOS user's own phone or one of the importing user's own contacts, never another user's contact card, which may tie the number to handles only that user knows.
+
+`topics` and `label` are private to the user. `paths_to` doesn't return them, so a friend's tie never shows another user what the two of them talk about. A newer read of the texts replaces both; an import without them keeps the saved ones.
 
 **`requests`**: what the user asked for.
 
