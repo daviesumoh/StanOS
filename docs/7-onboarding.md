@@ -30,6 +30,14 @@ offer lasts 12 hours and is answered once.
 When StanOS finds no way in ("nobody in your network is connected to them yet"), it adds once:
 "Want me to look harder? Text "connect google" and I'll check who you've emailed and met."
 
+## Reading your own posts
+
+When a user gives their X handle at sign-up, StanOS reads their last 3 posts, then once a day any newer ones, up to 5 (`lib/onboarding/post-watch.ts`). Only the user's own words are read: SocialCrawl's Posts tab has no replies, and reposts are dropped. That costs 1 SocialCrawl credit per user per day, and nothing is read without `SOCIALCRAWL_API_KEY`.
+
+The agent reads each post as the user's own words, not as a text to StanOS. A post that asks for someone, such as "who here works at Linq… need that internship", becomes a request. The agent then searches and finds paths as usual. If it finds a path, StanOS texts the proposal ("Saw your post about Linq…") at a good time: 10:00 to 20:00 Toronto time, and not within 30 minutes of the user's last message. The user answers YES or NO as usual. If a post asks for nobody, or has no path, nothing is sent and its request is closed.
+
+A run sends at most one suggestion. A failed read is retried the next day from the same post, so no post is skipped. Users who signed up earlier are started with `npm run watch-posts -- --write`, but only once the live app has this code. An older job loop would read the watch job as a sign-up and text the user a sign-up message.
+
 ## Sources today
 
 | Source | How | What's read | What it gives ranking |
