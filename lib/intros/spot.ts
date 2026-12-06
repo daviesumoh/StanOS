@@ -12,7 +12,8 @@ import { isBlockedChat, type Messenger } from "@/lib/intros/flow"
 import { safeFirstName, safePhrase } from "@/lib/ranking/safe-text.ts"
 import { addConnection, network, personByHandle } from "@/lib/tools/network-data"
 
-export const SPOT_COMMAND = /^\s*intro(?:duce)?\s+(@?[\w.\-]+)\s+(?:and|&|\+|to|with)\s+(@?[\w.\-]+)\s*[.!]?\s*$/i
+// "intro me to Davies" is the sender asking for themselves: not an on-the-spot intro, so the agent takes it.
+export const SPOT_COMMAND = /^\s*intro(?:duce)?\s+(?!(?:me|myself)\b)(@?[\w.\-]+)\s+(?:and|&|\+|to|with)\s+(@?[\w.\-]+)\s*[.!]?\s*$/i
 type Spot = { id: string; friend: string; a: string; b: string; yes: string[] }
 const DAY = 86_400_000
 

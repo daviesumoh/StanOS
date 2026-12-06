@@ -241,7 +241,7 @@ Index on `(source, kind, subject, fetched_at desc)`, so a fresh public observati
 | kind | text | `reply`, `comment`, `mention`, `quote`, `repost` |
 | count | int | Rows counted, never a post's totals |
 | first_at, last_at | timestamptz | Dates of the posts |
-| source | text | `socialcrawl`, `composio:x`, `composio:instagram` |
+| source | text | `x_api` (built: `npm run x-engagements`), `socialcrawl`, `composio:x`, `composio:instagram` |
 | fetched_at | timestamptz | Reused for 30 days |
 
 Primary key `(from_person_id, to_person_id, platform, kind)`. Index on `to_person_id`. Only public engagement goes here: everything in it can be seen on the platform by anyone.
@@ -267,7 +267,7 @@ Primary key `(user_id, person_id, channel)`. Today's count columns on `connectio
 | --- | --- | --- |
 | id | uuid pk | |
 | person_id | uuid fk → people | |
-| kind | text | `company`, `school`, `community` |
+| kind | text | `company`, `school`, `community`, `organization` (an X affiliate badge, which doesn't say which kind it is) |
 | name | text | |
 | key | text | Normalised name or platform id (LinkedIn company id), so two people at one company match |
 | role | text, null | |
