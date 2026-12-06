@@ -3,5 +3,9 @@
 import { getStore } from "@/lib/db/memory"
 import { xConnected } from "@/lib/x/client"
 import { startXPolling } from "@/lib/x/poll"
+import { startXChatStream } from "@/lib/x/stream"
 
-if (xConnected()) startXPolling(getStore())
+if (xConnected()) {
+  startXPolling(getStore())
+  startXChatStream(getStore()) // only once X Chat keys are set up
+}
