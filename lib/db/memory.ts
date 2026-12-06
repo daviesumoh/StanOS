@@ -252,6 +252,15 @@ export type Store = {
   listDueJobs(now: string): JobRow[]
   completeJob(id: string, at: string): void
   insertToolCall(input: { userId: string; requestId: string | null; tool: string; input: unknown }): ToolCallRow
+  /** This user's chats, messages, intros, and the people those intros name. Not the whole network. */
+  accountRows(userId: string): {
+    chats: ChatRow[]
+    messages: MessageRow[]
+    requests: RequestRow[]
+    intros: IntroRow[]
+    people: PersonRow[]
+    handles: HandleRow[]
+  }
   snapshot(): {
     people: PersonRow[]
     users: UserRow[]
@@ -628,6 +637,24 @@ export function createMemoryStore(saved?: {
       toolCalls.push(row)
       return row
     },
+    accountRows(userId) {
+      const mine = chats.filter((chat) => chat.user_id === userId)
+      const chatIds = new Set(mine.map((chat) => chat.id))
+      const userIntros = intros.filter((intro) => intro.user_id === userId)
+      const personIds = new Set<string>()
+      for (const intro of userIntros) {
+        personIds.add(intro.target_id)
+        if (intro.friend_id) personIds.add(intro.friend_id)
+      }
+      return {
+        chats: mine,
+        messages: messages.filter((message) => chatIds.has(message.chat_id)),
+        requests: requests.filter((request) => request.user_id === userId),
+        intros: userIntros,
+        people: people.filter((person) => personIds.has(person.id)),
+        handles: handles.filter((handle) => personIds.has(handle.person_id)),
+      }
+    },
     snapshot() {
       return { people, users, chats, messages, requests, intros, accounts, jobs, toolCalls, handles, claimed: [...events] }
     },
@@ -674,7 +701,7 @@ export function getStore(): LiveStore {
   // between Postgres and files.
   if (usesPostgres()) return postgresStore()
   // A dev server keeps this object across hot reloads. Rebuild it when a new method is missing.
-  if (globalStore.__stanosStore && typeof globalStore.__stanosStore.updateUser === "function" && typeof globalStore.__stanosStore.upsertPerson === "function" && typeof globalStore.__stanosStore.clearStanThread === "function") {
+  if (globalStore.__stanosStore && typeof globalStore.__stanosStore.updateUser === "function" && typeof globalStore.__stanosStore.upsertPerson === "function" && typeof globalStore.__stanosStore.clearStanThread === "function" && typeof globalStore.__stanosStore.accountRows === "function") {
     return globalStore.__stanosStore
   }
   globalStore.__stanosStore = undefined

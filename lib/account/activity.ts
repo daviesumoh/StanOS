@@ -83,13 +83,13 @@ export async function loadSignedInActivity(next: string) {
 
 export async function accountActivity(user: PublicUser): Promise<AccountActivity> {
   const phone = normalizePhone(user.profile.phone) || user.profile.phone
-  const snap = await getStore().snapshot()
-  const messaging = snap.users.find((row) => row.phone === phone)
+  const store = getStore()
+  const messaging = await store.findUserByPhone(phone)
   if (!messaging) return { threads: [], people: [], counts: { all: 0, needsYou: 0 } }
 
-  const chats = snap.chats.filter((chat) => chat.user_id === messaging.id)
-  const chatIds = new Set(chats.map((chat) => chat.id))
-  const messages = snap.messages.filter((message) => chatIds.has(message.chat_id))
+  const rows = await store.accountRows(messaging.id)
+  const chats = rows.chats
+  const messages = rows.messages
   const threads: AccountThread[] = []
 
   if (messages.length) {
@@ -122,9 +122,9 @@ export async function accountActivity(user: PublicUser): Promise<AccountActivity
     })
   }
 
-  for (const intro of snap.intros.filter((intro) => intro.user_id === messaging.id && intro.status !== "skipped")) {
-    const target = lookupPerson(intro.target_id, snap.people, snap.handles)
-    const friend = intro.friend_id ? lookupPerson(intro.friend_id, snap.people, snap.handles) : undefined
+  for (const intro of rows.intros.filter((intro) => intro.status !== "skipped")) {
+    const target = lookupPerson(intro.target_id, rows.people, rows.handles)
+    const friend = intro.friend_id ? lookupPerson(intro.friend_id, rows.people, rows.handles) : undefined
     const introMessages = messages.filter((message) => message.intro_id === intro.id)
     const body = introMessages.length
       ? [...introMessages].sort((a, b) => a.created_at.localeCompare(b.created_at))
@@ -148,7 +148,7 @@ export async function accountActivity(user: PublicUser): Promise<AccountActivity
       recipient: friend?.name || target?.name || "the recipient",
       personId: intro.target_id,
       friendId: intro.friend_id,
-      audience: relevantAudience(snap.requests.find((request) => request.id === intro.request_id)?.goal as Partial<Goal> | null, snap.handles.filter((handle) => handle.person_id === intro.target_id)),
+      audience: relevantAudience(rows.requests.find((request) => request.id === intro.request_id)?.goal as Partial<Goal> | null, rows.handles.filter((handle) => handle.person_id === intro.target_id)),
       messages: body.map((message) => ({
         id: message.id,
         from: message.direction === "in" ? "you" : "stan",
@@ -158,7 +158,7 @@ export async function accountActivity(user: PublicUser): Promise<AccountActivity
     })
   }
 
-  const people = peopleFor(messaging.person_id, snap.people, snap.handles, snap.intros.filter((intro) => intro.user_id === messaging.id), snap.requests.filter((request) => request.user_id === messaging.id))
+  const people = peopleFor(messaging.person_id, rows.people, rows.handles, rows.intros, rows.requests)
   const needsYou = threads.filter((thread) => thread.needsYes).length
   return { threads, people, counts: { all: threads.length, needsYou } }
 }

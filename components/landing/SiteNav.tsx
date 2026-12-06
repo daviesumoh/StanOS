@@ -82,7 +82,7 @@ export function SiteNav() {
             </Link>
           )}
           {session ? (
-            <Link href="/network" className="hidden items-center gap-2 rounded-full border border-line bg-white px-4 py-2 text-[14px] font-medium text-ink transition-[background-color,transform] duration-150 ease-out hover:bg-page active:scale-[0.97] lg:inline-flex">
+            <Link href="/network" prefetch={false} className="hidden items-center gap-2 rounded-full border border-line bg-white px-4 py-2 text-[14px] font-medium text-ink transition-[background-color,transform] duration-150 ease-out hover:bg-page active:scale-[0.97] lg:inline-flex">
               <OpenAppLabel />
             </Link>
           ) : null}
@@ -121,7 +121,7 @@ export function SiteNav() {
           ))}
           <div className="mt-2 flex gap-2">
             {session ? (
-              <Link href="/network" className="inline-flex h-11 items-center gap-2 rounded-full border border-line px-4 text-[14px] font-medium transition-transform duration-150 ease-out active:scale-[0.97]">
+              <Link href="/network" prefetch={false} className="inline-flex h-11 items-center gap-2 rounded-full border border-line px-4 text-[14px] font-medium transition-transform duration-150 ease-out active:scale-[0.97]">
                 <OpenAppLabel />
               </Link>
             ) : (
@@ -174,7 +174,7 @@ function NavLink({
   )
   if (item.href.startsWith("/")) {
     return (
-      <Link href={item.href} className={className} onClick={onPick}>
+      <Link href={item.href} prefetch={false} className={className} onClick={onPick}>
         {body}
       </Link>
     )

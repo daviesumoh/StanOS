@@ -619,7 +619,7 @@ function Legend() {
   )
 }
 
-export function MapSheet({ node, shown, counts, onClose, onGo, onView, compact = false }: {
+export function MapSheet({ node, shown, counts, onClose, onGo, onView, compact = false, connections = [] }: {
   node: GraphNode
   shown: boolean
   counts: GraphModel["counts"]
@@ -628,6 +628,7 @@ export function MapSheet({ node, shown, counts, onClose, onGo, onView, compact =
   onView: () => void
   /** A short card on the living graph, instead of the full-height sheet. */
   compact?: boolean
+  connections?: { id: string; name: string }[]
 }) {
   const profile = profileLink(node.platform, node.handle)
   const handle = node.handle ? node.handle.replace(/^@/, "") : ""
@@ -644,6 +645,13 @@ export function MapSheet({ node, shown, counts, onClose, onGo, onView, compact =
           </div>
         </div>
         {via ? <p className="graph-card-via">Through <button type="button" className="font-medium text-ink" onClick={() => onGo(via.id)}>{via.name}</button></p> : null}
+        {connections.length ? (
+          <div className="graph-card-links">
+            {connections.slice(0, 8).map((person) => (
+              <button key={person.id} type="button" onClick={() => onGo(person.id)}>{person.name}</button>
+            ))}
+          </div>
+        ) : null}
         {node.take ? <p className="graph-card-why">{node.take}</p> : null}
         <button type="button" className="graph-card-link" onClick={onView}>View person</button>
       </aside>

@@ -15,6 +15,9 @@ const H = 1000
 const CX = W / 2
 const CY = H / 2
 const FOCAL = 820
+const SPREAD = 1.55
+const HOME_YAW = 0.4
+const HOME_PITCH = 0.22
 const TONES = ["progress", "done", "attention", "closed"] as const
 type Tone = (typeof TONES)[number]
 type Vec = { x: number; y: number; z: number }
@@ -26,7 +29,7 @@ type Seat = {
   line: string
   role: "you" | "hub" | "person"
   tone: Tone
-  shapes: Vec[]
+  at: Vec
 }
 
 type Arc = { a: string; b: string; tone: Tone; bend: number }
@@ -38,19 +41,6 @@ function clip(text: string, max: number) {
 /** Same digits on the server and the client, so hydration does not fight the last float bit. */
 function px(value: number) {
   return Math.round(value * 100) / 100
-}
-
-function hash(value: string) {
-  let state = 2166136261
-  for (let index = 0; index < value.length; index++) {
-    state ^= value.charCodeAt(index)
-    state = Math.imul(state, 16777619)
-  }
-  return (state >>> 0) / 4294967296
-}
-
-function ease(t: number) {
-  return 1 - (1 - t) ** 3
 }
 
 function scene(model: LivingModel): { seats: Seat[]; arcs: Arc[] } {
@@ -98,31 +88,14 @@ function scene(model: LivingModel): { seats: Seat[]; arcs: Arc[] } {
     node.count = seenInCluster.get(node.cluster) ?? 1
     node.role = node.index === 0 ? "hub" : "person"
   }
-  const clusterCount = Math.max(1, clusters.length)
   const seats: Seat[] = shown.map((node, order) => {
-    const clusterIndex = Math.max(0, clusters.indexOf(node.cluster))
-    const span = (Math.PI * 2) / clusterCount
-    const angle = -Math.PI / 2 + clusterIndex * span + ((node.index + 0.5) / Math.max(1, node.count)) * span * 0.82
-    const jitter = hash(node.id)
-    const jitterY = hash(`${node.id}:y`)
     const golden = order * Math.PI * (3 - Math.sqrt(5))
     const gy = shown.length < 2 ? 0 : 1 - (order / (shown.length - 1)) * 2
     const gr = Math.sqrt(Math.max(0, 1 - gy * gy))
-    const sphere: Vec = node.role === "you"
+    const at: Vec = node.role === "you"
       ? { x: 0, y: 0, z: 40 }
-      : { x: Math.cos(golden) * gr * 300, y: gy * 250, z: Math.sin(golden) * gr * 300 }
-    const ring = node.role === "you" ? 0 : node.role === "hub" ? 150 : 250
-    const bowl: Vec = {
-      x: Math.cos(angle) * ring,
-      y: node.role === "you" ? -30 : 40 + (node.role === "hub" ? 0 : 90) + (jitter - 0.5) * 24,
-      z: Math.sin(angle) * ring,
-    }
-    const lobe = node.role === "you" ? { x: 0, y: 0, z: 0 } : {
-      x: Math.cos(clusterIndex * span) * 230 + (jitter - 0.5) * 110,
-      y: ((clusterIndex % 2 === 0 ? -1 : 1) * 80) + (jitterY - 0.5) * 90,
-      z: Math.sin(clusterIndex * span) * 230 + (jitter - 0.5) * 80,
-    }
-    return { id: node.id, name: node.name, line: node.line, role: node.role, tone: node.tone, shapes: [sphere, bowl, lobe] }
+      : { x: Math.cos(golden) * gr * 310, y: gy * 270, z: Math.sin(golden) * gr * 310 }
+    return { id: node.id, name: node.name, line: node.line, role: node.role, tone: node.tone, at }
   })
   const ids = new Set(seats.map((seat) => seat.id))
   const toneOf = new Map(seats.map((seat) => [seat.id, seat.tone]))
@@ -180,12 +153,6 @@ function radiusOf(role: Seat["role"]) {
   return role === "you" ? 34 : role === "hub" ? 26 : 22
 }
 
-function mixVec(seat: Seat, from: number, to: number, amount: number): Vec {
-  const a = seat.shapes[from]
-  const b = seat.shapes[to]
-  return { x: a.x + (b.x - a.x) * amount, y: a.y + (b.y - a.y) * amount, z: a.z + (b.z - a.z) * amount }
-}
-
 function project(point: Vec, yaw: number, pitch: number, flat = 0): Flat {
   const cy = Math.cos(yaw)
   const sy = Math.sin(yaw)
@@ -198,7 +165,7 @@ function project(point: Vec, yaw: number, pitch: number, flat = 0): Flat {
   const depth = FOCAL / (FOCAL + z2)
   const persp = 1 - flat
   const shaped = Math.min(1.08, Math.max(0.92, depth))
-  return { x: CX + x1 * 1.45, y: CY + y2 * 1.45, s: 1 + (shaped - 1) * persp, z: z2 * persp }
+  return { x: CX + x1 * SPREAD, y: CY + y2 * SPREAD, s: 1 + (shaped - 1) * persp, z: z2 * persp }
 }
 
 function approach<K>(values: Map<K, number>, key: K, target: number, glide: number) {
@@ -258,7 +225,7 @@ export function LivingNetwork({
   const flowRefs = useRef(new Map<number, SVGPathElement>())
   const boardRef = useRef<SVGSVGElement>(null)
   const hover = useRef<string | null>(null)
-  const turn = useRef({ yaw: 0.4, pitch: 0.22 })
+  const turn = useRef({ yaw: HOME_YAW, pitch: HOME_PITCH })
   const focusRef = useRef<string | null>(null)
   const openIdRef = useRef<string | null>(null)
   const focusTokenRef = useRef(0)
@@ -313,11 +280,7 @@ export function LivingNetwork({
     const seats = built.seats
     const arcs = built.arcs
     const byId = new Map(seats.map((seat) => [seat.id, seat]))
-    let shownShape = 0
-    let nextShape = 0
-    let mix = 0
-    let morphStart = 0
-    const drag = { active: false, x: 0, y: 0, yaw: 0, pitch: 0, panX: 0, panY: 0, moved: false }
+    const drag = { active: false, x: 0, y: 0, yaw: 0, pitch: 0, panX: 0, panY: 0, moved: false, hit: null as string | null }
     const placed = new Map<string, Flat & { reach: number }>()
     const hold: { for: string; yaw: number; pitch: number; baseYaw: number; basePitch: number } = { for: "", yaw: 0, pitch: 0, baseYaw: 0, basePitch: 0 }
     const fades = new Map<string, number>()
@@ -327,18 +290,28 @@ export function LivingNetwork({
     let iso = 1
     let offsetX = 0
     let offsetY = 0
+    let lastTime = 0
 
     function local(event: { clientX: number; clientY: number }) {
       const rect = boardRef.current?.getBoundingClientRect()
       if (!rect?.width || !rect.height) return { x: 0, y: 0 }
-      return { x: ((event.clientX - rect.left) / rect.width) * W, y: ((event.clientY - rect.top) / rect.height) * H }
+      // The viewBox is fitted inside the element, not stretched across it.
+      const scale = Math.min(rect.width / 1040, rect.height / 960)
+      const padX = (rect.width - 1040 * scale) / 2
+      const padY = (rect.height - 960 * scale) / 2
+      return { x: (event.clientX - rect.left - padX) / scale + 40, y: (event.clientY - rect.top - padY) / scale + 20 }
     }
 
     function hit(x: number, y: number) {
       let best: { id: string; d: number } | null = null
       for (const [id, point] of placed) {
-        const d = Math.hypot(point.x - x, point.y - y)
-        if (d <= point.reach && (!best || d < best.d)) best = { id, d }
+        const dx = x - point.x
+        const dy = y - point.y
+        const disc = Math.hypot(dx, dy) <= point.reach
+        const label = Math.abs(dx) <= 78 && dy >= 0 && dy <= point.reach + 30
+        if (!disc && !label) continue
+        const d = Math.hypot(dx, dy)
+        if (!best || d < best.d) best = { id, d }
       }
       return best?.id ?? null
     }
@@ -346,46 +319,46 @@ export function LivingNetwork({
     function paint(time: number) {
       const locked = focusRef.current
       const focus = locked || hover.current
-      if (!reduce && !focus) {
-        const desired = Math.floor(time / 8000) % 3
-        if (desired !== shownShape && nextShape === shownShape) {
-          nextShape = desired
-          morphStart = time
-        }
-        if (nextShape !== shownShape) {
-          mix = Math.min(1, (time - morphStart) / 680)
-          if (mix >= 1) {
-            shownShape = nextShape
-            mix = 0
-          }
-        }
-      }
-      const amount = ease(mix)
       const glide = reduce ? 1 : 0.14
-      const spinYaw = reduce ? 0.55 : time * 0.00012 + turn.current.yaw
-      const spinPitch = reduce ? 0.42 : Math.sin(time / 6400) * 0.18 + turn.current.pitch
+      if (!lastTime) lastTime = time
+      const dt = Math.min(32, Math.max(0, time - lastTime))
+      lastTime = time
+      if (!reduce && !drag.active && !locked) turn.current.yaw += dt * 0.00008
       if (locked && !hold.for) {
-        hold.yaw = spinYaw
-        hold.pitch = spinPitch
+        hold.yaw = turn.current.yaw
+        hold.pitch = turn.current.pitch
         hold.baseYaw = turn.current.yaw
         hold.basePitch = turn.current.pitch
       }
       hold.for = locked ?? ""
-      const yaw = locked ? hold.yaw + (turn.current.yaw - hold.baseYaw) : spinYaw
-      const orbitPitch = locked ? Math.max(-0.9, Math.min(0.9, hold.pitch + (turn.current.pitch - hold.basePitch))) : spinPitch
-      flat += ((locked ? 1 : 0) - flat) * glide
+      const yaw = locked ? hold.yaw + (turn.current.yaw - hold.baseYaw) : turn.current.yaw
+      const orbitPitch = locked ? hold.pitch + (turn.current.pitch - hold.basePitch) : turn.current.pitch
+      flat += (0 - flat) * glide
       const pitch = orbitPitch + (-Math.PI / 2 - orbitPitch) * flat
-      const at = new Map(seats.map((seat) => [seat.id, project(mixVec(seat, shownShape, nextShape, amount), yaw, pitch, flat)] as const))
+      const at = new Map(seats.map((seat) => [seat.id, project(seat.at, yaw, pitch, flat)] as const))
+      if (!locked && !drag.active) {
+        const anchorId = seats.find((seat) => seat.role === "you")?.id
+        const anchor = anchorId ? at.get(anchorId) : null
+        if (anchor) {
+          const dx = CX - anchor.x
+          const dy = CY - anchor.y
+          for (const [id, point] of at) at.set(id, { ...point, x: point.x + dx, y: point.y + dy })
+        }
+      }
       const origin = locked ? at.get(locked) : null
-      iso += ((locked ? 1.65 : 1) - iso) * glide
-      offsetX += ((origin ? CX - origin.x : 0) - offsetX) * glide
-      offsetY += ((origin ? CY - origin.y : 0) - offsetY) * glide
+      if (!drag.active) {
+        iso += ((locked ? 1.65 : 1) - iso) * glide
+        offsetX += ((origin ? CX - origin.x : 0) - offsetX) * glide
+        offsetY += ((origin ? CY - origin.y : 0) - offsetY) * glide
+      }
       const camera = cameraRef.current
       const follow = reduce ? 1 : drag.active ? 1 : 0.18
+      camera.targetX = 0
+      camera.targetY = 0
       camera.zoom += (camera.target - camera.zoom) * follow
       camera.panX += (camera.targetX - camera.panX) * follow
       camera.panY += (camera.targetY - camera.panY) * follow
-      const free = Boolean(locked) || flat > 0.02 || Math.abs(iso - 1) > 0.01 || Math.abs(offsetX) > 1 || Math.abs(offsetY) > 1
+      const free = true
       for (const [id, point] of at) {
         const x = CX + (point.x - CX + offsetX) * iso
         const y = CY + (point.y - CY + offsetY) * iso
@@ -409,13 +382,14 @@ export function LivingNetwork({
         const point = at.get(seat.id)
         const element = nodeRefs.current.get(seat.id)
         if (!point || !element) continue
-        const targetScale = locked === seat.id ? 1.28 : 1
+        const linked = locked ? near.has(seat.id) : false
+        const targetScale = locked === seat.id ? 1.34 : linked ? 1.12 : 1
         const scale = approach(scales, seat.id, targetScale, glide)
         element.setAttribute("transform", `translate(${point.x} ${point.y}) scale(${scale})`)
         placed.set(seat.id, { ...point, reach: (radiusOf(seat.role) + 16) * scale })
         const depth = flat > 0.65 ? 1 : point.z > 80 ? 0.72 : 1
         const targetOpacity = locked
-          ? near.has(seat.id) ? 1 : 0.42
+          ? near.has(seat.id) ? 1 : 0.14
           : focus && !near.has(seat.id) ? 0.28 : depth
         element.style.opacity = String(approach(fades, seat.id, targetOpacity, glide))
       }
@@ -433,7 +407,7 @@ export function LivingNetwork({
         const hot = !focus || arc.a === focus || arc.b === focus
         path?.setAttribute("data-active", hot && focus ? "true" : "false")
         const group = path?.parentElement
-        if (group) group.style.opacity = String(approach(edgeFades, index, hot ? 1 : locked ? 0.3 : 0.16, glide))
+        if (group) group.style.opacity = String(approach(edgeFades, index, hot ? 1 : locked ? 0.05 : 0.2, glide))
       })
     }
 
@@ -444,8 +418,10 @@ export function LivingNetwork({
     }
 
     function onDown(event: PointerEvent) {
+      const here = local(event)
       drag.active = true
       drag.moved = false
+      drag.hit = hit(here.x, here.y)
       drag.x = event.clientX
       drag.y = event.clientY
       drag.yaw = turn.current.yaw
@@ -459,50 +435,41 @@ export function LivingNetwork({
       hover.current = hit(here.x, here.y)
       if (boardRef.current) boardRef.current.style.cursor = hover.current ? "pointer" : "grab"
       if (!drag.active) return
-      if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) > 4) drag.moved = true
-      if (focusRef.current) {
-        const rect = boardRef.current?.getBoundingClientRect()
-        const sx = rect?.width ? W / rect.width : 1
-        const sy = rect?.height ? H / rect.height : 1
-        const camera = cameraRef.current
-        camera.panX = drag.panX + (event.clientX - drag.x) * sx
-        camera.panY = drag.panY + (event.clientY - drag.y) * sy
-        camera.targetX = camera.panX
-        camera.targetY = camera.panY
-      } else {
-        // Drag follows the pointer. The projection turns the opposite way, so the deltas are negated.
-        turn.current.yaw = drag.yaw - (event.clientX - drag.x) * 0.006
-        turn.current.pitch = Math.max(-0.9, Math.min(0.9, drag.pitch - (event.clientY - drag.y) * 0.004))
-      }
+      if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) > 6) drag.moved = true
+      const hereBox = local({ clientX: drag.x, clientY: drag.y })
+      const radius = 310 * SPREAD
+      // Grab the surface: the point under the pointer moves with the pointer.
+      turn.current.yaw = drag.yaw + (here.x - hereBox.x) / radius
+      turn.current.pitch = Math.max(-1.15, Math.min(1.15, drag.pitch + (here.y - hereBox.y) / radius))
+      paint(performance.now())
       if (boardRef.current) boardRef.current.style.cursor = "grabbing"
     }
     function onUp(event: PointerEvent) {
-      const here = local(event)
-      const id = hit(here.x, here.y)
-      if (drag.active && !drag.moved) {
-        const picked = id && cardsRef.current.has(id) ? id : null
+      if (!drag.active) return
+      const moved = drag.moved
+      const picked = drag.hit && drag.hit !== "you" ? drag.hit : null
+      drag.active = false
+      drag.hit = null
+      if (!moved) {
         const selected = focusRef.current || openIdRef.current
-        if (!picked || picked === "you" || picked === selected) {
+        if (!picked || picked === selected) {
           setOpenId(null)
           if (selected) onSelectRef.current?.(selected, "toggle")
         } else {
-          setOpenId(picked)
-          if (toolbarRef.current) onSelectRef.current?.(picked, "toggle")
+          setOpenId(cardsRef.current.has(picked) ? picked : null)
+          onSelectRef.current?.(picked, "select")
         }
       }
-      drag.active = false
+      const here = local(event)
+      hover.current = hit(here.x, here.y)
       if (boardRef.current) boardRef.current.style.cursor = hover.current ? "pointer" : "grab"
     }
     function onWheel(event: WheelEvent) {
       event.preventDefault()
-      const here = local(event)
       const camera = cameraRef.current
-      const prev = camera.target
-      const next = Math.min(3.2, Math.max(0.65, prev * Math.exp(-event.deltaY * 0.0014)))
-      const scale = next / prev
-      camera.targetX = here.x - CX - (here.x - CX - camera.targetX) * scale
-      camera.targetY = here.y - CY - (here.y - CY - camera.targetY) * scale
-      camera.target = next
+      camera.target = Math.min(3.2, Math.max(0.65, camera.target * Math.exp(-event.deltaY * 0.0014)))
+      camera.targetX = 0
+      camera.targetY = 0
     }
     function onLeave() {
       hover.current = null
@@ -579,7 +546,7 @@ export function LivingNetwork({
             </label>
           </div>
         ) : null}
-        <svg ref={boardRef} viewBox={`0 0 ${W} ${H}`} className="graph-live absolute inset-0 h-full w-full" role="group" aria-label="Network graph">
+        <svg ref={boardRef} viewBox="40 20 1040 960" className="graph-live absolute inset-0 h-full w-full" role="group" aria-label="Network graph">
           {built.arcs.map((arc, index) => (
             <g key={`${arc.a}-${arc.b}`} className="graph-edge-group" pointerEvents="none">
               <path
@@ -606,6 +573,7 @@ export function LivingNetwork({
           {built.seats.map((seat, index) => {
             const radius = radiusOf(seat.role)
             const hue = hueOf(seat.name)
+            const home = project(seat.at, HOME_YAW, HOME_PITCH, 0)
             return (
               <g
                 key={seat.id}
@@ -615,7 +583,7 @@ export function LivingNetwork({
                 }}
                 className="graph-node"
                 data-role={seat.role === "you" ? "you" : "target"}
-                transform={`translate(${px(CX + seat.shapes[0].x)} ${px(CY + seat.shapes[0].y)})`}
+                transform={`translate(${px(home.x)} ${px(home.y)})`}
                 pointerEvents="none"
               >
                 <g className="node-body" style={{ animationDelay: `${40 + index * 14}ms` }}>
@@ -638,7 +606,7 @@ export function LivingNetwork({
                     </g>
                   ) : null}
                   <text className="graph-label" textAnchor="middle" y={radius + 18} fontSize={12} fontWeight={600} fill="#17171c">{clip(seat.name, 18)}</text>
-                  <text className="graph-label" textAnchor="middle" y={radius + 32} fontSize={10.5} fill="#6c6c75">{seat.line}</text>
+                  <text className="graph-label" textAnchor="middle" y={radius + 32} fontSize={10.5} fill="#6c6c75">{clip(seat.line.split("·")[0]?.trim() || seat.line, 26)}</text>
                 </g>
               </g>
             )
@@ -654,7 +622,17 @@ export function LivingNetwork({
             shown={shown}
             counts={counts}
             compact={toolbar}
-            onClose={() => setOpenId(null)}
+            connections={built.arcs.flatMap((arc) => {
+              const other = arc.a === open.id ? arc.b : arc.b === open.id ? arc.a : ""
+              if (!other || other === "you") return []
+              const seat = built.seats.find((item) => item.id === other)
+              return seat ? [{ id: seat.id, name: seat.name }] : []
+            })}
+            onClose={() => {
+              setOpenId(null)
+              const selected = focusRef.current
+              if (selected) onSelectRef.current?.(selected, "toggle")
+            }}
             onGo={(id) => {
               if (!cards.has(id)) return
               setOpenId(id)

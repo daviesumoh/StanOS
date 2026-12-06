@@ -49,6 +49,7 @@ export function NetworkHome({
   const chatOpenRef = useRef(false)
   const request = useRef(0)
   const token = useRef(0)
+  const openedFromLink = useRef(false)
   chatOpenRef.current = chatOpen
   const onGraph = useMemo(() => {
     const seats = new Set(livingSeatIds(model))
@@ -156,6 +157,16 @@ export function NetworkHome({
       if (ok) setFollowing((current) => current.includes(id) ? current : [...current, id])
     })
   }
+
+  useEffect(() => {
+    if (openedFromLink.current) return
+    const person = new URLSearchParams(window.location.search).get("person")
+    if (!person || !onGraph.some((node) => node.id === person)) return
+    openedFromLink.current = true
+    token.current += 1
+    setSelectedId(person)
+    setFocus({ id: person, token: token.current })
+  }, [onGraph])
 
   useEffect(() => {
     if (!chatOpen) return

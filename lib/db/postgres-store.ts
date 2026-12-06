@@ -33,8 +33,9 @@ const jobLeases = new Map<string, string>()
 
 /** One Postgres store per process, on the shared client. */
 export function postgresStore(): LiveStore {
-  if (!globalPg.__stanosPgStore) globalPg.__stanosPgStore = createPostgresStore(db())
-  return globalPg.__stanosPgStore
+  const current = globalPg.__stanosPgStore
+  if (!current || typeof current.accountRows !== "function") globalPg.__stanosPgStore = createPostgresStore(db())
+  return globalPg.__stanosPgStore!
 }
 
 /**
@@ -472,6 +473,33 @@ export function createPostgresStore(sql: Sql): LiveStore {
         return
       }
       await sql`update jobs set done_at = ${new Date(at)} where id = ${id} and done_at is null`
+    },
+
+    async accountRows(userId) {
+      const personIds = sql`
+        select target_id as id from intros where user_id = ${userId}
+        union
+        select friend_id as id from intros where user_id = ${userId} and friend_id is not null`
+      const [chats, messages, requests, intros, people, handles] = await Promise.all([
+        sql<ChatDb[]>`select ${sql(CHAT_COLUMNS)} from chats where user_id = ${userId} order by created_at`,
+        sql<MessageDb[]>`
+          select ${messageFields(sql)} from messages m
+          left join intros i on i.id = m.intro_id
+          where m.chat_id in (select id from chats where user_id = ${userId})
+          order by m.created_at`,
+        sql<RequestDb[]>`select ${sql(REQUEST_COLUMNS)} from requests where user_id = ${userId} order by created_at`,
+        sql<IntroDb[]>`select ${sql(INTRO_COLUMNS)} from intros where user_id = ${userId} order by created_at`,
+        sql<PersonDb[]>`select ${sql(PERSON_COLUMNS)} from people where id in (${personIds})`,
+        sql<HandleRow[]>`select person_id, platform, handle, followers, platform_user_id from handles where person_id in (${personIds})`,
+      ])
+      return {
+        chats: chats.map(mapChat),
+        messages: messages.map(mapMessage),
+        requests: requests.map(mapRequest),
+        intros: intros.map(mapIntro),
+        people: people.map(mapPerson),
+        handles,
+      }
     },
 
     async insertToolCall(input) {

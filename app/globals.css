@@ -923,6 +923,9 @@ details[open] > .sent-toggle svg { transform: rotate(90deg); }
   .graph-card-role, .graph-card-why { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 12px; line-height: 1.4; color: var(--color-mute); }
   .graph-card-via, .graph-card-why { margin-top: 8px; }
   .graph-card-via { font-size: 12px; line-height: 1.4; color: var(--color-ink-soft); }
+  .graph-card-links { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  .graph-card-links button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 999px; background: var(--color-page); padding: 4px 8px; font-size: 12px; font-weight: 500; color: var(--color-ink); }
+  .graph-card-links button:hover { background: #eceaf6; }
   .graph-card-close { position: absolute; top: 6px; right: 6px; }
   .graph-card-link { margin-top: 10px; font-size: 12px; font-weight: 600; color: var(--color-brand); }
   .graph-sheet-head { display: flex; flex: none; align-items: center; justify-content: space-between; padding: 10px 12px 0 16px; }
