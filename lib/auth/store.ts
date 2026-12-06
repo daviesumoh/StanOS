@@ -10,6 +10,9 @@ type StoredAccount = PublicUser & {
   createdAt: string
   /** Sign-in providers linked to this account: "google:<sub>", "github:<id>", "x:<id>". */
   identities?: string[]
+  /** Set when a provider (Google, GitHub) verified this account's email. Password sign-ups
+   * never prove their email, so they are never linked to a provider sign-in by email. */
+  emailVerified?: boolean
 }
 
 export class EmailTakenError extends Error {
@@ -117,6 +120,9 @@ export async function oauthAccount(id: { provider: string; subject: string; emai
     if (linked) return { user: toPublic(linked), created: false }
     const byEmail = id.email ? accounts.find((a) => a.email === id.email) : undefined
     if (byEmail) {
+      // Only an account whose email a provider already verified: anyone could have signed up
+      // with this address and a password, and must not receive this person's sign-in.
+      if (!byEmail.emailVerified) throw new EmailTakenError()
       byEmail.identities = [...(byEmail.identities ?? []), key]
       await writeAccounts(dir, accounts)
       return { user: toPublic(byEmail), created: false }
@@ -131,6 +137,7 @@ export async function oauthAccount(id: { provider: string; subject: string; emai
       profile,
       createdAt: new Date().toISOString(),
       identities: [key],
+      emailVerified: Boolean(id.email),
     }
     accounts.push(account)
     await writeAccounts(dir, accounts)
@@ -159,6 +166,7 @@ export async function updateProfile(id: string, patch: ProfileInput, dir = defau
     if (patch.email !== undefined) {
       const email = patch.email.toLowerCase()
       if (accounts.some((item) => item.email === email && item.id !== account.id)) throw new EmailTakenError()
+      if (email !== account.email) account.emailVerified = false // a typed email is unproven
       account.email = email
     }
     account.profile = applyProfile(account.profile, patch)

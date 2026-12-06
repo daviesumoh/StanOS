@@ -13,9 +13,11 @@ describe("social sign-in", () => {
   it("links by provider id, then by verified email; X makes its own account", async () => {
     const { createAccount, oauthAccount } = await import("@/lib/auth/store")
     await createAccount({ name: "Ada", email: "ada@example.com", password: "correct-horse-1", phone: "+12055550100" }, dir)
-    const g = await oauthAccount({ provider: "google", subject: "g-1", email: "ada@example.com", name: "Ada L", handle: null }, dir)
-    assert.equal(g.created, false)
-    assert.equal(g.user.email, "ada@example.com")
+    // Ada's password account never proved its email: Google doesn't sign into it.
+    const { EmailTakenError } = await import("@/lib/auth/store")
+    await assert.rejects(() => oauthAccount({ provider: "google", subject: "g-0", email: "ada@example.com", name: "Ada L", handle: null }, dir), EmailTakenError)
+    const g = await oauthAccount({ provider: "google", subject: "g-1", email: "grace@example.com", name: "Grace", handle: null }, dir)
+    assert.equal(g.created, true)
     const again = await oauthAccount({ provider: "google", subject: "g-1", email: null, name: null, handle: null }, dir)
     assert.equal(again.user.id, g.user.id, "linked by provider id")
     const x = await oauthAccount({ provider: "x", subject: "123", email: null, name: "Xavier", handle: "xav" }, dir)
@@ -44,5 +46,19 @@ describe("social sign-in", () => {
     assert.deepEqual(await finishOAuth("github", "c", "v", "https://s", gh), { provider: "github", subject: "9", email: "octo@x.com", name: "Octo Cat", handle: null })
     const xf = (async (url: string) => String(url).includes("oauth2/token") ? json({ access_token: "t" }) : json({ data: { id: "55", username: "xav", name: "X" } })) as unknown as typeof fetch
     assert.equal((await finishOAuth("x", "c", "v", "https://s", xf)).email, null)
+  })
+})
+
+describe("social sign-in, review fixes", () => {
+  it("never signs into a password account by email; placeholder emails can't be claimed", async () => {
+    const { createAccount, oauthAccount, EmailTakenError } = await import("@/lib/auth/store")
+    const { signupSchema } = await import("@/lib/auth/validate")
+    await createAccount({ name: "Attacker", email: "victim@gmail.com", password: "attacker-pass-1", phone: "+12055550199" }, dir)
+    await assert.rejects(() => oauthAccount({ provider: "google", subject: "g-victim", email: "victim@gmail.com", name: "V", handle: null }, dir), EmailTakenError)
+    assert.equal(signupSchema.safeParse({ name: "A", email: "x-55@signin.stanos", password: "longenough1", phone: "+12055550101" }).success, false)
+    // A provider-verified account does link by email.
+    const g = await oauthAccount({ provider: "google", subject: "g-2", email: "real@gmail.com", name: "R", handle: null }, dir)
+    const gh = await oauthAccount({ provider: "github", subject: "77", email: "real@gmail.com", name: "R", handle: null }, dir)
+    assert.equal(gh.user.id, g.user.id)
   })
 })

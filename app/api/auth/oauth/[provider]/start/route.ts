@@ -8,7 +8,7 @@ const COOKIE = "stanos_oauth"
 /** "Continue with …": to the provider, remembering state, PKCE verifier and where to go after. */
 export async function GET(request: Request, { params }: { params: Promise<{ provider: string }> }) {
   const { provider } = await params
-  if (!isProvider(provider) || !providerOn(provider)) return Response.redirect(appUrl("/login?error=That+sign-in+isn%27t+available.", request), 303)
+  if (!isProvider(provider) || !providerOn(provider)) return Response.redirect(appUrl("/login?error=unavailable", request), 303)
   const next = new URL(request.url).searchParams.get("next") ?? "/inbox"
   const s = startOAuth(provider, appOrigin(request))
   const jar = await cookies()
