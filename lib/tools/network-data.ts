@@ -252,11 +252,16 @@ export function networkStoreStatus() {
 
 function record(op: Op): void {
   if (state.replaying) return
-  const key = JSON.stringify(op[0] === "connection" ? ["connection", { ...op[1], updated_at: undefined }] : op)
-  if (state.seenOps.has(key)) return
-  state.seenOps.add(key)
+  const saved = usesPostgres() ? toDatabaseOp(op) : op
+  // A repeated disconnect undoes the reconnect before it, so it is never skipped. A connection
+  // is compared with the private handles it carries: an email learned since is a new write.
+  if (op[0] !== "forget") {
+    const key = JSON.stringify(saved[0] === "connection" ? ["connection", { ...saved[1], updated_at: undefined }] : saved)
+    if (state.seenOps.has(key)) return
+    state.seenOps.add(key)
+  }
   if (usesPostgres()) {
-    databaseWrites().push(toDatabaseOp(op))
+    databaseWrites().push(saved)
     return
   }
   state.ops.push(op)
