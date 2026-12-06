@@ -87,7 +87,13 @@ DM counts from a user's own data export (already parsed) can still be kept for t
 
 Count the rows returned, never a post's totals: the totals include people the API won't name.
 
-The last row is the strongest new signal for the friend → target side of a path. It is also the most expensive, so it's fetched only for paths being ranked (tier 3).
+**When engagement is fetched.** Not at sign-up. Once a request has a few candidate paths, StanOS checks engagement for those people only:
+- whether the user and each candidate friend reply to or mention each other;
+- whether the friend and the target do.
+
+Each check is one SocialCrawl search (`twitter/search/mentions` or `twitter/tweet/replies`, 1 credit), so about 3 to 10 credits per request. Results go to `interactions` and are reused until they're 30 days old.
+
+**What isn't fetched.** Likes are left out: they come only from the X API, cost the most, and are a weak signal. The X API stays for sending as @stanos__.
 
 ## Sources, tested
 
@@ -118,11 +124,18 @@ A person moves up a tier only when the product is about to use them.
 | 0 | Handle and name from a list | Appears in anyone's following list or export | Free |
 | 1 | Profile: bio, counts, location, category | Shown to a user as a candidate | 1 credit |
 | 2 | Recent posts and topics, embedded | Proposed as a target | ~5 credits |
-| 3 | Following list; LinkedIn role; mutuals | A path to them is being ranked | 5–20 credits |
+| 3 | Following list; engagement with the candidate friend; LinkedIn role; mutuals | A path to them is being ranked | 1–20 credits |
 
-Rough costs:
-- **Signing up a user with ~600 accounts followed:** about 50 credits for the Instagram list, plus a few X calls. Roughly $0.25.
-- **A request that ranks 5 targets:** roughly $0.05 to $0.10.
+**Sign-up fetches only who the user follows.** That's from SocialCrawl, about 1 credit per ~67 accounts on X and 5 per ~60 on Instagram. Followers, posts, mentions and likes wait until a request needs them. Following and mutual follows are enough for the user's side of every path. Each following list is shared across users, so a person already fetched for one user costs nothing for the next.
+
+The same data through the X API would cost about $12 per user. X charges $0.01 per account for following and follower lists, $0.005 per post and $0.001 per like. X also caps pay-per-use at 3 million post reads a month.
+
+| | Cost |
+| --- | --- |
+| Sign-up, ~500 accounts followed on X | ~8 credits, about $0.03 |
+| Sign-up, ~500 on Instagram as well | ~40 credits, about $0.12 |
+| A request: the target's following list (if not saved) and engagement checks | ~3–20 credits, about $0.01–0.06 |
+| 1,000 StanOS users making 5 requests each | roughly $80–$450 |
 
 `api_usage` records every paid call. A per-user and a per-request cap are checked before each call, and a call over a cap is refused and logged, not retried.
 
@@ -261,12 +274,12 @@ A connector-app demo would show "ask about your inbox". This one shows that Stan
 
 1. **Connect.** Luke texts StanOS. It replies with one link that connects X and Instagram through Composio, using the StanOS X app.
 2. **"Here's your world."** Within a minute, StanOS texts back what it worked out, not a list of what it imported:
-   > You're closest to Rohan (you reply to each other on X most weeks) and Davies (mutual on both, comments on your Instagram posts). You mostly follow Toronto founders and creators.
+   > You follow 480 people. 60 follow you back, including Rohan and Davies, who are on StanOS and can make intros for you. Most of who you follow are Toronto founders and creators.
 
-   This is the first moment that sets StanOS apart. It reads tie strength from behaviour on both platforms and ranks people with a reason. For the three of us, X and Instagram accounts are joined through the handles listed in `STANOS_DEMO_TEAM`, which counts as proof. For anyone else, the rules in Identity resolution apply, and a join StanOS can't prove shows up as a question to the user instead.
+   This is the first moment that sets StanOS apart: one connection, and StanOS already knows who in your network can help, at a sign-up cost of a few cents. Engagement isn't fetched yet; it comes in at step 3, for the few people on a path. For the three of us, X and Instagram accounts are joined through the handles listed in `STANOS_DEMO_TEAM`, which counts as proof. For anyone else, the rules in Identity resolution apply, and a join StanOS can't prove shows up as a question to the user instead.
 3. **Ask.** Luke: "find me a Toronto skincare creator, 20k–100k, for a collab."
    - StanOS matches against people it already knows, with pgvector plus filters (free).
-   - It returns three candidates, each with a brief and the best warm path.
+   - It returns three candidates, each with a brief and the best warm path. Before ranking, it checks engagement for the few friends on those paths (a handful of credits).
    - One path runs through **Davies's** network, not Luke's. That's the shared graph at work: Luke never sees Davies's private ties, only "Davies can introduce you".
 4. **Consent loop.** Luke says YES, and StanOS asks Davies in Davies's own thread. Davies says YES, and StanOS asks the creator. In the demo, the creator is Rohan playing the target, reached by X DM. Rohan says YES, and the group opens. This is the flow from doc 5, unchanged.
 5. **It remembers.** Luke: "don't suggest anyone with under 10k again." StanOS saves the memory. Asking again gives a different list, and StanOS says why.
@@ -277,7 +290,8 @@ A connector-app demo would show "ask about your inbox". This one shows that Stan
 | Piece | Exists | To build | Owner |
 | --- | --- | --- | --- |
 | Connect link for X and Instagram | Composio sign-in (`lib/sync/composio.ts`), StanOS X app | One link page for both toolkits; save the connection in `accounts` | Davies |
-| Sign-up import | `saveFollowingList`, `saveImport` (#48) | X following, the user's posts and mentions; comments on the user's Instagram posts → `interactions` | Davies |
+| Sign-up import | `saveFollowingList`, `saveImport` (#48) | Who the user follows on X and Instagram, from SocialCrawl, saved with `saveFollowingList` and as `connections` | Davies |
+| Engagement checks for candidate paths | Ranking signals in `rank.ts` | One SocialCrawl search per candidate pair → `interactions` | Davies (fetch), Luke (score) |
 | "Here's your world" message | Ranking signals in `rank.ts` | A summary that orders people by tie strength and names the top affiliations | Luke |
 | Identity rules | Merge on handle, email, phone, full name (`lib/ingest/merge.ts`) | Personal-website signal, `identity_links`, the confirm question | Davies |
 | Match over known people | `person_embeddings`, `match_people`, local embedder | Embed every person at import; filters from the parsed request | Davies |
@@ -298,8 +312,7 @@ The demo needs the store in Postgres (#2), because the import writes to Postgres
 
 ## Open questions
 
-1. **What engagement costs.** X bills per post returned. Reading a user's last few hundred posts and mentions at sign-up needs measuring on the first sign-ups, like the following list.
+1. **SocialCrawl for X posts and mentions.** The page sizes, and whether its mentions search finds what X's own mentions endpoint does, are untested (about 4 credits to check).
 2. **One X app or two.** Luke's app sends @StanOS's DMs and Davies's app handles user sign-in through Composio. Asked on #1.
 3. **Private ties across users.** Can user B's private ties decide that StanOS asks B on user A's behalf (rule above)?
-4. **X cost per following page.** X bills per item returned. This needs measuring on the first 10 sign-ups before reading followers too.
-5. **Instagram for personal accounts.** Composio's Instagram works only for Business and Creator accounts. Personal accounts fall back to SocialCrawl for following, and to the Instagram export for comments and likes.
+4. **Instagram for personal accounts.** Composio's Instagram works only for Business and Creator accounts. Personal accounts fall back to SocialCrawl for following, and to the Instagram export for comments and likes.
