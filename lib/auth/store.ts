@@ -145,6 +145,36 @@ export async function oauthAccount(id: { provider: string; subject: string; emai
   })
 }
 
+export class IdentityTakenError extends Error {
+  constructor() {
+    super("That sign-in is already linked to another StanOS account.")
+    this.name = "IdentityTakenError"
+  }
+}
+
+/**
+ * A signed-in user links a provider ("Continue with X" while logged in). The identity moves off
+ * an unfinished placeholder account (made by an earlier sign-in, never onboarded); one held by a
+ * real account is refused.
+ */
+export async function linkIdentity(accountId: string, provider: string, subject: string, dir = defaultDataDir()): Promise<PublicUser> {
+  const key = `${provider}:${subject}`
+  return locked(async () => {
+    const accounts = await readAccounts(dir)
+    const me = accounts.find((a) => a.id === accountId)
+    if (!me) throw new Error("no such account")
+    const holder = accounts.find((a) => a.id !== accountId && a.identities?.includes(key))
+    if (holder) {
+      const placeholder = /@signin\.stanos$/.test(holder.email) && !holder.profile.onboarded
+      if (!placeholder) throw new IdentityTakenError()
+      holder.identities = (holder.identities ?? []).filter((k) => k !== key)
+    }
+    if (!me.identities?.includes(key)) me.identities = [...(me.identities ?? []), key]
+    await writeAccounts(dir, accounts)
+    return toPublic(me)
+  })
+}
+
 export async function findAccount(id: string, dir = defaultDataDir()) {
   const accounts = await readAccounts(dir)
   const account = accounts.find((item) => item.id === id)

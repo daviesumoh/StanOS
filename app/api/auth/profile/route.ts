@@ -24,7 +24,14 @@ export async function PATCH(request: Request) {
   } catch (error) {
     if (error instanceof PhoneInvalidError) return NextResponse.json({ error: error.message }, { status: 400 })
     if (error instanceof EmailTakenError) {
-      return NextResponse.json({ error: "An account with that email already exists." }, { status: 409 })
+      // A fresh sign-in (X shares no email) typing the email of their existing account: say how to
+      // join them up instead of a dead end.
+      const fresh = /@signin\.stanos$/i.test(user.email)
+      return NextResponse.json({
+        error: fresh
+          ? "You already have a StanOS account with that email. Log out, log in with that email and password, then use Continue with X again: it'll link to that account."
+          : "An account with that email already exists.",
+      }, { status: 409 })
     }
     throw error
   }

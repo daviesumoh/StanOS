@@ -72,3 +72,20 @@ describe("X sign-in switch", () => {
     assert.deepEqual(enabledProviders().map((p) => p.id), ["google", "github", "x"])
   })
 })
+
+describe("linking while signed in", () => {
+  it("a provider moves off an unfinished placeholder to the signed-in account; a real account keeps its own", async () => {
+    const { createAccount, oauthAccount, linkIdentity, IdentityTakenError } = await import("@/lib/auth/store")
+    const real = await createAccount({ name: "Luke", email: "luke-link@example.com", password: "long-enough-1", phone: "+12055550177" }, dir)
+    // An earlier "Continue with X" made a placeholder account that never finished onboarding.
+    const placeholder = await oauthAccount({ provider: "x", subject: "777", email: null, name: "Luke", handle: "lukeblomm" }, dir)
+    assert.equal(placeholder.created, true)
+    const linked = await linkIdentity(real.id, "x", "777", dir)
+    assert.equal(linked.id, real.id)
+    // Signing in with X now lands in the real account.
+    assert.equal((await oauthAccount({ provider: "x", subject: "777", email: null, name: null, handle: null }, dir)).user.id, real.id)
+    // Someone else's onboarded account keeps its link.
+    const other = await createAccount({ name: "Other", email: "other-link@example.com", password: "long-enough-2", phone: "+12055550178" }, dir)
+    await assert.rejects(() => linkIdentity(other.id, "x", "777", dir), IdentityTakenError)
+  })
+})
