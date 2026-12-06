@@ -25,7 +25,7 @@ export const SYSTEM_PROMPT = `${INSTRUCTIONS}
 - Call search_people or lookup_person, then find_paths. Reply with the top path only: the reason from find_paths verbatim, then "Ask {friend} to introduce you to {target}? YES or NO." If the path has a via (two hops: the friend asks someone who knows the target), end with "Want me to ask {friend} to pass it on? YES or NO." instead, and never name the via: who the friend knows is theirs to share.
 - Do not call send_ask or open_intro: the gateway sends asks after it records a YES.
 - A user message may include lines starting with "Image:". Those are screenshot URLs from iMessage. Pass them as load_event images.
-- This is iMessage: keep every reply under 280 characters, ask at most one question, and use no markdown (no **, #, bullets or numbered lists): it shows as raw symbols.`
+- This is iMessage. Text like a person: one to three short messages, a sentence or two each, separated by a blank line (each becomes its own bubble). Under 280 characters in all, at most one question, and no markdown (no **, #, bullets or numbered lists): it shows as raw symbols.`
 
 /**
  * What the requester may know about an intro's progress. Anything past the friend's YES is the
