@@ -1,4 +1,8 @@
 import { createHash, randomUUID } from "node:crypto"
+import type { Goal } from "@/lib/ranking/parse-request.ts"
+import { purposeOf } from "./wording"
+import { network } from "@/lib/tools/network-data"
+import { safeFirstName } from "@/lib/ranking/safe-text.ts"
 import { fixturePerson } from "@/lib/directory"
 import { friendAskText, proposalText } from "@/lib/intros/wording"
 import { OpenAskConflict, type IntroRow, type Store } from "@/lib/db/memory"
@@ -223,6 +227,22 @@ async function openIntroCore(input: {
     const chat = input.store.createChat({ linqChatId: sent.chatId, kind: "group", userId: intro.user_id })
     input.store.updateIntro(intro.id, { status: "connected", chat_id: chat.id, channel: "imessage" })
     return `You're in a group with ${names}.`
+  }
+  // The target isn't on StanOS but the friend has their email (Gmail): the friend gets an intro
+  // email ready to send from their own mail app, with the requester cc'd. The target's email goes
+  // only to the friend, who already has it; the requester hears back when the target replies.
+  const targetEmail = network.handles.find((h) => h.person_id === intro.target_id && h.platform === "email")?.handle
+  if (friend?.phone && targetEmail && requester?.phone) {
+    const t = safeFirstName(target?.name, "there"), r = safeFirstName(requester.name, "my friend"), f = safeFirstName(friend.name, "your friend")
+    const goal = intro.request_id ? (input.store.findRequest(intro.request_id)?.goal as Partial<Goal> | null) : null
+    const about = purposeOf(goal)
+    const reach = requester.email ? "" : `\n\nYou can reach ${r} at ${requester.phone}.`
+    const body = `Hi ${t},\n\nI'd love to introduce you to ${requester.name ?? r}${about ? `, who'd like to connect about ${about}` : ""}. I think you two would get along.${reach}\n\n${r}, meet ${t}. I'll let you two take it from here!\n\n${f}`
+    const mailto = `mailto:${encodeURIComponent(targetEmail)}?${[requester.email ? `cc=${encodeURIComponent(requester.email)}` : "", `subject=${encodeURIComponent(`Intro: ${t} <> ${r}`)}`, `body=${encodeURIComponent(body)}`].filter(Boolean).join("&")}`
+    await input.messenger.send(friend.phone, `${t} isn't on StanOS, so here's an intro email ready to send from you${requester.email ? ` (${r} is cc'd)` : ""}. Tap to open it in Mail, edit anything, and send:\n${mailto}`)
+    input.store.updateIntro(intro.id, { status: "connected", channel: "manual" })
+    // The caller texts this to the requester.
+    return `${f} is emailing ${t} to introduce you${requester.email ? `, cc'ing you at ${requester.email}` : ""}. You'll hear from ${t} directly if they're keen.`
   }
   const forwardTo = friend?.phone ?? requester?.phone
   if (forwardTo) await input.messenger.send(forwardTo, `Forward this: ${blurb}`)

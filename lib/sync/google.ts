@@ -121,6 +121,17 @@ export async function googleContacts(userId: string, account: string, o: Composi
 }
 
 /** A synced contact as a network person: by email, then phone, then full name; else added. */
+const FREE_MAIL = /^(gmail|googlemail|outlook|hotmail|live|msn|yahoo|ymail|icloud|me|mac|aol|proton|protonmail|pm|gmx|mail|hey|fastmail|zoho|yandex|qq|163|rogers|bell|sympatico|shaw|telus|comcast|verizon|att|sbcglobal)\./i
+
+/** "maya@glossier.com" → "Glossier". Null for personal mail and school or gov domains. */
+export function orgFromEmail(email: string | undefined): string | null {
+  const domain = email?.split("@")[1]?.toLowerCase()
+  if (!domain || FREE_MAIL.test(domain) || /\.(edu|gov|ac\.[a-z]{2})$/.test(domain)) return null
+  const parts = domain.split(".")
+  const name = parts.length > 2 && parts.at(-2)!.length <= 3 ? parts.at(-3)! : parts.at(-2)!
+  return name ? name.charAt(0).toUpperCase() + name.slice(1) : null
+}
+
 function personFor(c: Contact): string {
   for (const e of c.emails) { const p = personByHandle("email", e); if (p) return p.id }
   for (const ph of c.phones) {
@@ -132,7 +143,7 @@ function personFor(c: Contact): string {
   const full = normName(c.name ?? "")
   const key = c.emails[0] ? `email:${c.emails[0]}` : c.phones[0] ? `phone:${c.phones[0]}` : `name:${full}`
   const id = personId(key)
-  addPerson({ id, name: c.name, bio: null, city: null, followers: null, org: c.org ?? null, role: c.role ?? null, refreshed_at: new Date().toISOString() } as unknown as NetPerson,
+  addPerson({ id, name: c.name, bio: null, city: null, followers: null, org: c.org ?? orgFromEmail(c.emails[0]), role: c.role ?? null, refreshed_at: new Date().toISOString() } as unknown as NetPerson,
     c.emails.map((e) => ({ platform: "email", handle: e, person_id: id, url: null }) as unknown as NetHandle))
   return id
 }
