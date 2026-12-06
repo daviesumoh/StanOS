@@ -116,9 +116,24 @@ export function connectionsFor(userId: string) {
   return seed.connections.filter((connection) => connection.user_id === userId)
 }
 
-function myNetwork(ctx: ToolContext, input: MyNetworkInput): { people: Person[] } {
-  const people = connectionsFor(ctx.userId)
-    .map((connection) => seed.people.find((row) => row.id === connection.person_id))
+function myNetwork(ctx: ToolContext, input: MyNetworkInput): { people: Person[]; total: number } {
+  // The sender's own ties, with how they know each person (dates, counts, the email's domain):
+  // their own data. Other users' contacts never appear here.
+  type Tie = NonNullable<Person["tie"]>
+  const ties = new Map<string, Tie>()
+  for (const c of connectionsFor(ctx.userId) as Array<Record<string, unknown> & { person_id: string }>) {
+    const email = (handlesByPerson.get(c.person_id) ?? []).find((h) => h.platform === "email")?.handle
+    ties.set(c.person_id, {
+      sources: (c.sources as string[]) ?? [], email_domain: email?.split("@")[1] ?? null,
+      email_count: Number(c.email_count ?? 0), last_email_at: (c.last_email_at as string) ?? null,
+      met_count: Number(c.met_count ?? 0), last_met_at: (c.last_met_at as string) ?? null,
+      i_follow: Boolean(c.i_follow), follows_me: Boolean(c.follows_me),
+    })
+  }
+  const latest = (t: Tie) => [t.last_email_at, t.last_met_at].filter(Boolean).sort().at(-1) ?? ""
+  const strength = (t: Tie) => t.email_count + 3 * t.met_count + (t.i_follow && t.follows_me ? 5 : 0)
+  const rows = [...ties.keys()]
+    .map((id) => seed.people.find((row) => row.id === id))
     .filter((row): row is SeedPerson => Boolean(row))
     .filter((row) => {
       if (input.filter?.city && row.city?.toLowerCase() !== input.filter.city.toLowerCase()) return false
@@ -128,7 +143,12 @@ function myNetwork(ctx: ToolContext, input: MyNetworkInput): { people: Person[] 
       }
       return true
     })
-  return { people: people.map(toPerson) }
+    .sort((a, b) => {
+      const ta = ties.get(a.id)!, tb = ties.get(b.id)!
+      return input.sort === "strongest" ? strength(tb) - strength(ta) : latest(tb).localeCompare(latest(ta)) || strength(tb) - strength(ta)
+    })
+  const limit = Math.min(Math.max(input.limit ?? 40, 1), 200)
+  return { people: rows.slice(0, limit).map((row) => ({ ...toPerson(row), tie: ties.get(row.id) })), total: rows.length }
 }
 
 function findPaths(ctx: ToolContext, input: FindPathsInput): { intros: PathIntro[] } {

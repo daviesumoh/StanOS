@@ -41,11 +41,13 @@ const TOOL_PARAMETERS: Record<(typeof MODEL_TOOLS)[number], { description: strin
     },
   },
   my_network: {
-    description: "List people the sender already knows.",
+    description: "List people the sender already knows, with how: tie.sources (gmail, calendar, contacts, ig/x follows), email_domain (guess the company from it, e.g. rockets.com → Houston Rockets), last_email_at / last_met_at, counts. Sorted by most recent contact unless sort is \"strongest\". Returns total too.",
     parameters: {
     type: "object",
     properties: {
       filter: { type: "object", properties: { city: { type: "string" }, platform: PLATFORM } },
+      sort: { type: "string", enum: ["recent", "strongest"] },
+      limit: { type: "number" },
     },
     },
   },
