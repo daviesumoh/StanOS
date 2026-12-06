@@ -1,28 +1,40 @@
 "use client"
 
 import Link from "next/link"
-import { usePathname } from "next/navigation"
-import type { ReactNode } from "react"
+import { usePathname, useSearchParams } from "next/navigation"
+import { BellDot, ChevronsUpDown, Inbox, Link2, LogOut, Sparkles, UserRound, Users, type LucideIcon } from "lucide-react"
+import { Suspense, type CSSProperties, type ReactNode } from "react"
 import { go } from "@/components/auth/api"
 import { useSession } from "@/components/auth/use-session"
-import { Mark } from "@/components/brand/Mark"
+import { Lockup } from "@/components/brand/Mark"
 import { formatPhone } from "@/lib/auth/validate"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarHeader,
+  SidebarInset,
+  SidebarMenu,
+  SidebarMenuBadge,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarProvider,
+  SidebarRail,
+  SidebarTrigger,
+  useSidebar,
+} from "@/components/ui/sidebar"
+import { Avatar } from "@/components/ui/workspace"
 
-const RAIL = [
-  { href: "/inbox", label: "Intros", icon: InboxIcon },
-  { href: "/graph", label: "Graph", icon: GraphIcon },
-  { href: "/people", label: "People", icon: PeopleIcon },
-  { href: "/connect", label: "Connect", icon: LinkIcon },
-]
+type InboxViewId = "intros" | "asks" | "stan"
 
 export function Shell({
   children,
   counts,
-  view = "intros",
 }: {
   children: ReactNode
   counts: { all: number; needsYou: number }
-  view?: "intros" | "asks" | "paths" | "stan"
 }) {
   const path = usePathname()
   const session = useSession()
@@ -35,134 +47,166 @@ export function Shell({
   }
 
   return (
-    <div className="flex h-screen bg-page text-ink">
-      <nav className="flex w-[72px] shrink-0 flex-col items-center gap-1 px-3 py-4">
-        <Link href="/" aria-label="StanOS" className="mb-4 flex h-9 w-9 items-center justify-center rounded-[12px] bg-imessage">
-          <Mark size={22} tone="onViolet" />
-        </Link>
-        {RAIL.map((item) => {
-          const active = path === item.href || path.startsWith(`${item.href}/`)
-          const Icon = item.icon
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              aria-label={item.label}
-              aria-current={active ? "page" : undefined}
-              className={`pressable flex h-10 w-10 items-center justify-center rounded-2xl ${
-                active ? "bg-white text-ink shadow-[0_1px_2px_rgba(27,23,48,0.06)]" : "text-mute hover:bg-white/70 hover:text-ink"
-              }`}
-            >
-              <Icon />
+    <SidebarProvider className="workspace workspace-app h-dvh overflow-hidden bg-page text-ink" style={{ "--sidebar-width": "14.5rem" } as CSSProperties}>
+      <Sidebar collapsible="icon" className="workspace-sidebar border-0">
+        <SidebarHeader className="px-3 pt-3 pb-0">
+          <div className="flex h-9 items-center gap-1 pl-1.5 group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:h-auto group-data-[collapsible=icon]:gap-2 group-data-[collapsible=icon]:pl-0">
+            <Link href="/" aria-label="StanOS" className="flex min-w-0 flex-1 items-center overflow-hidden rounded-md py-1">
+              <Lockup size={30} className="group-data-[collapsible=icon]:[&>span:last-child]:hidden" />
             </Link>
-          )
-        })}
-        <div className="mt-auto flex flex-col items-center gap-3 pb-1">
-          {session ? (
-            <button type="button" onClick={() => void signOut()} className="text-[10px] font-medium text-mute hover:text-ink md:hidden">
-              Log out
-            </button>
-          ) : null}
-          <Link href="/" aria-label="StanOS">
-            <Mark size={18} />
-          </Link>
-        </div>
-      </nav>
-
-      <aside className="hidden w-[220px] shrink-0 flex-col py-4 pr-2 md:flex">
-        <div className="px-3 pb-4">
-          <p className="truncate text-[14px] font-semibold">{name}</p>
-          <p className="truncate text-[12px] text-mute">{detail}</p>
-          {session ? (
-            <div className="mt-2 flex items-center gap-3">
-              <Link href={`/onboarding?next=${encodeURIComponent(path)}`} className="text-[12px] font-medium text-imessage">
-                Profile
-              </Link>
-              <button type="button" onClick={() => void signOut()} className="text-[12px] font-medium text-mute hover:text-ink">
-                Log out
-              </button>
+            <SidebarTrigger className="size-7 shrink-0 rounded-md text-faint hover:bg-[var(--hover)] hover:text-ink" />
+          </div>
+        </SidebarHeader>
+        <SidebarContent className="pt-4">
+          <Suspense fallback={<NavLinks path={path} view="intros" counts={counts} />}>
+            <NavLinksLive path={path} counts={counts} />
+          </Suspense>
+        </SidebarContent>
+        <SidebarFooter className="p-2.5">
+          <AccountMenu name={name} detail={detail} email={session?.email ?? ""} path={path} onSignOut={() => void signOut()} />
+        </SidebarFooter>
+        <SidebarRail />
+      </Sidebar>
+      <SidebarInset className="min-h-0 bg-page">
+        <div className="flex h-full min-h-0 flex-col">
+          <div className="workspace-mobile-header flex shrink-0 items-center justify-between border-b border-line bg-page px-3 md:hidden">
+            <Link href="/" aria-label="StanOS" className="pl-1">
+              <Lockup size={30} />
+            </Link>
+            <SidebarTrigger className="size-9 rounded-lg text-mute" />
+          </div>
+          <div className="min-h-0 flex-1 md:py-2 md:pr-2">
+            <div className="workspace-frame flex h-full min-w-0 overflow-hidden bg-white md:rounded-xl">
+              <div key={path} className="pane-in flex h-full min-w-0 flex-1">
+                {children}
+              </div>
             </div>
-          ) : null}
+          </div>
         </div>
-        <p className="px-3 pb-1 text-[11px] font-medium text-faint">Inboxes</p>
-        <InboxRow href="/inbox" label="All intros" count={counts.all} selected={path === "/inbox" && view === "intros"} />
-        <InboxRow href="/inbox?view=asks" label="Needs your yes" count={counts.needsYou} selected={path === "/inbox" && view === "asks"} />
-        <p className="mt-5 px-3 pb-1 text-[11px] font-medium text-faint">Direct</p>
-        <Link href="/inbox?view=stan" className={`mx-1 flex items-center gap-2 rounded-xl px-2 py-1.5 text-left text-[13px] hover:bg-white ${path === "/inbox" && view === "stan" ? "bg-white font-medium text-ink" : "text-ink-soft"}`}>
-          <span className="h-2 w-2 rounded-full bg-imessage" />
-          StanOS
-          <span className="ml-auto text-[11px] text-faint">You</span>
-        </Link>
-      </aside>
-
-      <div className="min-w-0 flex-1 py-3 pr-3">
-        <div className="flex h-full min-w-0 overflow-hidden rounded-[28px] border border-line bg-white">{children}</div>
-      </div>
-    </div>
+      </SidebarInset>
+    </SidebarProvider>
   )
 }
 
-function InboxRow({ href, label, count, selected }: { href: string; label: string; count?: number; selected?: boolean }) {
+function AccountMenu({
+  name,
+  detail,
+  email,
+  path,
+  onSignOut,
+}: {
+  name: string
+  detail: string
+  email: string
+  path: string
+  onSignOut: () => void
+}) {
+  const { isMobile } = useSidebar()
+  const label = name || "Your account"
+  const subtitle = email || detail
+
   return (
-    <Link
-      href={href}
-      className={`mx-1 flex items-center rounded-xl px-2.5 py-1.5 text-left text-[13px] ${
-        selected ? "bg-white font-medium text-ink" : "text-ink-soft hover:bg-white/70"
-      }`}
-    >
-      {label}
-      {count !== undefined ? <span className="ml-auto text-[12px] text-faint">{count}</span> : null}
-    </Link>
+    <SidebarMenu>
+      <SidebarMenuItem>
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <SidebarMenuButton
+                size="lg"
+                tooltip={label}
+                className="h-11 gap-2.5 rounded-lg px-1.5 group-data-[collapsible=icon]:size-8! data-open:bg-sidebar-accent data-popup-open:bg-sidebar-accent"
+              />
+            }
+          >
+            <Avatar name={name || "You"} size={28} />
+            <span className="grid min-w-0 flex-1 text-left leading-tight">
+              <span className="truncate text-[13px] font-medium text-ink">{label}</span>
+              <span className="truncate text-[11px] text-faint">{subtitle}</span>
+            </span>
+            <ChevronsUpDown className="ml-auto size-3.5! text-faint group-data-[collapsible=icon]:hidden" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent className="workspace w-60 min-w-60 rounded-xl p-1 shadow-[var(--shadow-float)] ring-0" side={isMobile ? "top" : "right"} align="end" sideOffset={8}>
+            <DropdownMenuGroup>
+              <DropdownMenuLabel className="p-0 font-normal">
+                <div className="flex items-center gap-2.5 px-2 py-2 text-left">
+                  <Avatar name={name || "You"} size={32} />
+                  <span className="grid min-w-0 flex-1 leading-tight">
+                    <span className="truncate text-[13px] font-medium text-ink">{label}</span>
+                    <span className="truncate text-[12px] text-mute">{subtitle}</span>
+                  </span>
+                </div>
+              </DropdownMenuLabel>
+            </DropdownMenuGroup>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem className="h-8 rounded-md text-[13px]" render={<Link href={`/onboarding?next=${encodeURIComponent(path)}`} />}>
+              <UserRound />
+              Profile
+            </DropdownMenuItem>
+            <DropdownMenuItem className="h-8 rounded-md text-[13px]" onClick={onSignOut}>
+              <LogOut />
+              Log out
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </SidebarMenuItem>
+    </SidebarMenu>
   )
 }
 
-function InboxIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-      <path d="M4 6h16v10H7l-3 3V6z" strokeLinejoin="round" />
-    </svg>
-  )
+function NavLinksLive({ path, counts }: { path: string; counts: { all: number; needsYou: number } }) {
+  const params = useSearchParams()
+  const requested = path === "/inbox" ? params.get("view") : null
+  const view: InboxViewId = requested === "asks" || requested === "stan" ? requested : "intros"
+  return <NavLinks path={path} view={view} counts={counts} />
 }
 
-function PeopleIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-      <circle cx="9" cy="8" r="3" />
-      <path d="M3.5 19c.6-2.8 2.8-4 5.5-4s4.9 1.2 5.5 4" strokeLinecap="round" />
-      <circle cx="17" cy="9" r="2.2" />
-      <path d="M16.2 15c2 .3 3.5 1.4 4.3 4" strokeLinecap="round" />
-    </svg>
-  )
+function NavLinks({
+  path,
+  view,
+  counts,
+}: {
+  path: string
+  view: InboxViewId
+  counts: { all: number; needsYou: number }
+}) {
+  return <>
+    <SidebarGroup className="px-2.5 py-0">
+      <SidebarMenu className="gap-px">
+        <NavItem href="/inbox?view=stan" label="Ask StanOS" icon={Sparkles} selected={path === "/inbox" && view === "stan"} />
+        <NavItem href="/inbox" label="Intros" icon={Inbox} selected={path === "/inbox" && view === "intros"} />
+        <NavItem href="/inbox?view=asks" label="Needs you" icon={BellDot} count={counts.needsYou || undefined} selected={path === "/inbox" && view === "asks"} />
+      </SidebarMenu>
+    </SidebarGroup>
+    <SidebarGroup className="px-2.5 pt-5 pb-0">
+      <p className="nav-label group-data-[collapsible=icon]:hidden">Network</p>
+      <SidebarMenu className="gap-px">
+        <NavItem href="/people" label="People" icon={Users} selected={path === "/people" || path.startsWith("/people/") || path === "/graph"} />
+        <NavItem href="/connect" label="Connect" icon={Link2} selected={path === "/connect" || path.startsWith("/connect/")} />
+      </SidebarMenu>
+    </SidebarGroup>
+  </>
 }
 
-function GraphIcon() {
+function NavItem({
+  href,
+  label,
+  icon: Icon,
+  count,
+  selected,
+}: {
+  href: string
+  label: string
+  icon: LucideIcon
+  count?: number
+  selected: boolean
+}) {
   return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-      <circle cx="6" cy="7" r="2.2" />
-      <circle cx="17" cy="6" r="2.2" />
-      <circle cx="12" cy="17" r="2.2" />
-      <path d="M8 8.2 15.2 7.2M7.4 8.8l3.4 6.2M16 8.2 13.2 15" strokeLinecap="round" />
-    </svg>
-  )
-}
-
-function LinkIcon() {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-      <path d="M10 14a5 5 0 0 0 7.1.1l2-2a5 5 0 0 0-7.1-7.1l-1.2 1.2" strokeLinecap="round" />
-      <path d="M14 10a5 5 0 0 0-7.1-.1l-2 2a5 5 0 0 0 7.1 7.1l1.2-1.2" strokeLinecap="round" />
-    </svg>
-  )
-}
-
-export function Avatar({ name, tone }: { name: string; tone: string }) {
-  const letter = name.replace(/[^A-Za-z]/g, "").slice(0, 1) || "?"
-  return (
-    <span
-      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[12px] font-semibold text-white"
-      style={{ background: tone }}
-    >
-      {letter}
-    </span>
+    <SidebarMenuItem>
+      <SidebarMenuButton isActive={selected} tooltip={label} className="nav-item" render={<Link href={href} aria-current={selected ? "page" : undefined} />}>
+        <Icon />
+        <span>{label}</span>
+      </SidebarMenuButton>
+      {count !== undefined ? <SidebarMenuBadge aria-label={`${count} need you`}>{count}</SidebarMenuBadge> : null}
+    </SidebarMenuItem>
   )
 }

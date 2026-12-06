@@ -1,18 +1,21 @@
 import { ConnectForm } from "@/components/ui/ConnectForm"
+import { FormError, SubmitButton } from "@/components/ui/connect-fields"
 
 export default async function ConnectStanPage({ searchParams }: { searchParams: Promise<{ token?: string; error?: string }> }) {
   const { token, error } = await searchParams
   return (
-    <ConnectForm title="Connect Stan" lede="Paste your Stan store link. This page only works from the link StanOS texted you.">
-      {error ? <p className="mb-3 text-[13px] text-destructive">{error}</p> : null}
-      <form action="/api/accounts" method="post" className="flex flex-col gap-3">
+    <ConnectForm title="Add your Stan store" lede="Paste your store link so StanOS can refer to your offerings in collaboration requests.">
+      <FormError>{error}</FormError>
+      <form action="/api/accounts" method="post" className="flex flex-col gap-4">
         <input type="hidden" name="provider" value="stan" />
         <input type="hidden" name="token" value={token ?? ""} />
-        <input name="external_id" placeholder="https://stan.store/you" required className="rounded-full border border-line px-4 py-2.5 text-[14px] outline-none" />
-        <button type="submit" className="pressable rounded-full bg-imessage py-2.5 text-[14px] font-semibold text-white">
-          Save
-        </button>
+        <div>
+          <label htmlFor="store" className="field-label">Store link</label>
+          <input id="store" name="external_id" placeholder="stan.store/yourname" required autoComplete="url" inputMode="url" autoCapitalize="none" spellCheck={false} className="field-input" />
+        </div>
+        <SubmitButton pending="Checking your store…">Save</SubmitButton>
       </form>
+      <p className="field-hint">StanOS reads your public store page to see what you offer.</p>
     </ConnectForm>
   )
 }

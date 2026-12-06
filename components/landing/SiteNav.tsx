@@ -1,6 +1,6 @@
 "use client"
 
-import Link from "next/link"
+import Link, { useLinkStatus } from "next/link"
 import { useEffect, useState } from "react"
 import { useSession } from "@/components/auth/use-session"
 import { Lockup } from "@/components/brand/Mark"
@@ -80,8 +80,8 @@ export function SiteNav() {
             </Link>
           )}
           {session ? (
-            <Link href="/inbox" className="hidden rounded-full border border-line bg-white px-4 py-2 text-[14px] font-medium text-ink transition-colors duration-150 hover:bg-page lg:inline-flex">
-              Open app
+            <Link href="/inbox" className="hidden items-center gap-2 rounded-full border border-line bg-white px-4 py-2 text-[14px] font-medium text-ink transition-[background-color,transform] duration-150 ease-out hover:bg-page active:scale-[0.97] lg:inline-flex">
+              <OpenAppLabel />
             </Link>
           ) : null}
           <a href={LINQ_SMS} className="rounded-full bg-ink px-4 py-2 text-[14px] font-medium text-white transition-transform duration-150 ease-out active:scale-[0.98]">
@@ -118,8 +118,8 @@ export function SiteNav() {
           ))}
           <div className="mt-2 flex gap-2">
             {session ? (
-              <Link href="/inbox" onClick={() => setMobile(false)} className="inline-flex rounded-full border border-line px-4 py-2 text-[14px] font-medium">
-                Open app
+              <Link href="/inbox" className="inline-flex items-center gap-2 rounded-full border border-line px-4 py-2 text-[14px] font-medium transition-transform duration-150 ease-out active:scale-[0.97]">
+                <OpenAppLabel />
               </Link>
             ) : (
               <Link href="/login" onClick={() => setMobile(false)} className="inline-flex rounded-full border border-line px-4 py-2 text-[14px] font-medium">
@@ -131,6 +131,12 @@ export function SiteNav() {
       ) : null}
     </header>
   )
+}
+
+/** Shows progress from the moment the link is pressed until the app has loaded. */
+function OpenAppLabel() {
+  const { pending } = useLinkStatus()
+  return <>{pending ? <span className="spinner" aria-hidden /> : null}Open app</>
 }
 
 function MenuPanel({ items, onPick }: { items: { href: string; label: string; detail: string }[]; onPick: () => void }) {

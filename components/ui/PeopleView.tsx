@@ -1,91 +1,101 @@
 "use client"
 
 import Link from "next/link"
-import { useState } from "react"
+import { useCallback, useRef, useState } from "react"
+import { ArrowUpRight, AtSign, ChevronLeft, ChevronRight, Map as MapIcon, MapPin, Sparkles, Users, Waypoints } from "lucide-react"
 import type { AccountPerson } from "@/lib/account/activity"
-import { Avatar } from "@/components/ui/Shell"
+import { Avatar, EmptyState, SearchField, useListKeys } from "@/components/ui/workspace"
 
 export function PeopleView({ people, selected }: { people: AccountPerson[]; selected?: string }) {
   const [picked, setPicked] = useState(selected && people.some((person) => person.id === selected) ? selected : people[0]?.id ?? "")
   const [query, setQuery] = useState("")
-  const shown = people.filter((item) => item.name.toLowerCase().includes(query.toLowerCase()))
+  const [showList, setShowList] = useState(!selected)
+  const searchRef = useRef<HTMLInputElement>(null)
+  const shown = people.filter((item) => `${item.name} ${item.line} ${item.handle}`.toLowerCase().includes(query.trim().toLowerCase()))
   const person = shown.find((item) => item.id === picked) ?? shown[0]
+  const pick = useCallback((id: string) => {
+    setPicked(id)
+    setShowList(false)
+  }, [])
+  useListKeys({ ids: shown.map((item) => item.id), current: person?.id, onPick: pick, searchRef })
 
-  return (
-    <>
-      <section className="flex min-w-0 flex-1 flex-col">
-        <header className="flex items-center gap-3 border-b border-line px-5 py-3.5">
-          <h1 className="text-[15px] font-semibold">People</h1>
-          <span className="text-[12px] text-faint">{people.length}</span>
-          <input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search"
-            className="ml-auto w-52 rounded-full bg-stage px-3.5 py-1.5 text-[13px] outline-none placeholder:text-faint"
-          />
-        </header>
-        <ul className="min-h-0 flex-1 overflow-auto">
-          {shown.map((item) => {
-            const selected = item.id === person?.id
-            return (
-              <li key={item.id}>
-                <button
-                  type="button"
-                  onClick={() => setPicked(item.id)}
-                  className={`flex w-full items-center gap-3 px-4 py-3 text-left ${selected ? "bg-stage" : "hover:bg-page"}`}
-                >
-                  <Avatar name={item.name} tone={item.tone} />
-                  <span className="min-w-0">
-                    <span className="block truncate text-[13px] font-medium">{item.name}</span>
-                    <span className="block truncate text-[12px] text-mute">{item.line}</span>
-                  </span>
-                </button>
-              </li>
-            )
-          })}
-          {shown.length === 0 ? (
-            <li className="px-4 py-10 text-center text-[13px] leading-5 text-mute">
-              {people.length === 0 ? (
-                <>
-                  People from your texts and intros show up here.{" "}
-                  <Link href="/inbox?view=stan" className="font-medium text-imessage">
-                    Open your thread
-                  </Link>
-                </>
-              ) : (
-                "No one matches that name."
-              )}
-            </li>
-          ) : null}
-        </ul>
-      </section>
+  return <div className="flex min-h-0 min-w-0 flex-1">
+    <section className={`${showList ? "flex" : "hidden"} list-pane md:flex`} aria-label="People">
+      <header className="pane-header">
+        <h1>People</h1>
+        {people.length ? <span className="count">{people.length}</span> : null}
+      </header>
+      <div className="px-3 pb-2">
+        <SearchField inputRef={searchRef} value={query} onChange={setQuery} label="Search people" placeholder="Search people" />
+      </div>
+      <div className="list-scroll">
+        {shown.length ? <ul className="flex flex-col gap-px">
+          {shown.map((item) => <li key={item.id}>
+            <button type="button" data-row-id={item.id} className="list-row items-center" data-selected={item.id === person?.id} aria-current={item.id === person?.id ? "true" : undefined} onClick={() => pick(item.id)}>
+              <Avatar name={item.name} size={32} />
+              <span className="min-w-0 flex-1">
+                <span className="list-row-name block">{item.name}</span>
+                <span className="block truncate text-[12px] text-mute">{roleLine(item)}</span>
+              </span>
+            </button>
+          </li>)}
+        </ul> : people.length
+          ? <EmptyState icon={Users} title="No matches">Try another name, role, or handle.</EmptyState>
+          : <EmptyState icon={Users} title="No people yet">People from your introductions will appear here.</EmptyState>}
+      </div>
+    </section>
 
-      {person ? <aside className="hidden w-[300px] shrink-0 flex-col border-l border-line md:flex">
-        <div className="flex flex-col items-center px-4 py-5">
-          <span className="flex h-14 w-14 items-center justify-center rounded-full text-[18px] font-semibold text-white" style={{ background: person.tone }}>
-            {person.name.slice(0, 1)}
-          </span>
-          <p className="mt-3 text-[15px] font-semibold">{person.name}</p>
-          <p className="text-[12px] text-mute">{person.line}</p>
+    {person ? <section className={`${showList ? "hidden" : "flex"} profile-pane min-h-0 min-w-0 flex-1 flex-col md:flex`}>
+      <header className="detail-header">
+        <button type="button" onClick={() => setShowList(true)} className="icon-btn -ml-1 md:hidden" aria-label="Back to people"><ChevronLeft /></button>
+        <nav aria-label="Breadcrumb" className="flex min-w-0 flex-1 items-center gap-1.5 text-[13px]">
+          <span className="text-mute max-md:hidden">People</span>
+          <ChevronRight className="size-3.5 shrink-0 text-faint max-md:hidden" aria-hidden />
+          <span className="truncate font-medium text-ink">{person.name}</span>
+        </nav>
+        <Link href={`/graph?person=${encodeURIComponent(person.id)}`} className="btn btn-ghost btn-sm"><MapIcon />View on map</Link>
+      </header>
+      <div className="min-h-0 flex-1 overflow-auto overscroll-contain">
+        <div key={person.id} className="profile-body msg">
+          <Avatar name={person.name} size={56} />
+          <h1 className="profile-name">{person.name}</h1>
+          <p className="profile-line">{roleLine(person)}</p>
+
+          {person.city || person.handle || person.audience ? <section className="mt-8">
+            <h2 className="section-title">About</h2>
+            <dl className="prop-list">
+              {person.city ? <div className="prop-row"><dt><MapPin />Location</dt><dd>{person.city}</dd></div> : null}
+              {person.handle ? <div className="prop-row"><dt><AtSign />{person.platform || "Profile"}</dt><dd>{person.profileUrl ? <a href={person.profileUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1">{person.handle}<ArrowUpRight className="size-3 text-faint" aria-hidden /></a> : person.handle}</dd></div> : null}
+              {person.audience ? <div className="prop-row"><dt><Sparkles />Audience</dt><dd>{person.audience}</dd></div> : null}
+            </dl>
+          </section> : null}
+
+          {person.tie ? <section className="mt-9">
+            <h2 className="section-title">Introduction route</h2>
+            <div className="card">
+              <p className="card-body flex gap-2.5"><Waypoints className="mt-1 size-3.5 shrink-0 text-brand" aria-hidden /><span>{person.tie}</span></p>
+              <div className="card-actions">
+                <Link href={`/graph?person=${encodeURIComponent(person.id)}`} className="btn btn-secondary btn-sm"><MapIcon />Explore this connection</Link>
+              </div>
+            </div>
+          </section> : null}
+
+          {person.source ? <details className="evidence mt-6"><summary><ChevronRight aria-hidden />Connection evidence</summary><p className="mt-3 text-[13px] leading-[1.6] text-ink-soft">{person.source}</p></details> : null}
         </div>
-        <dl className="space-y-3 px-4 text-[13px]">
-          <Field label="Handle" value={person.handle} />
-          <Field label="City" value={person.city} />
-          <Field label="Platform" value={person.platform} />
-          <Field label="How you know them" value={person.tie} />
-          <Field label="Source" value={person.source} />
-        </dl>
-      </aside> : null}
-    </>
-  )
+      </div>
+    </section> : <section className="profile-pane hidden min-w-0 flex-1 flex-col md:flex">
+      <div className="welcome">
+        <div className="welcome-inner text-center">
+          <span className="welcome-mark"><Users className="size-[18px] text-brand" strokeWidth={1.75} /></span>
+          <h2>Your people, in one place</h2>
+          <p className="welcome-lede">{query ? "Try another name, role, or handle to find who you're looking for." : "Keep the context behind every connection. People appear here as your introductions take shape."}</p>
+          <Link href="/inbox?view=stan" className="btn btn-secondary mt-6">Ask StanOS</Link>
+        </div>
+      </div>
+    </section>}
+  </div>
 }
 
-function Field({ label, value }: { label: string; value: string }) {
-  if (!value) return null
-  return (
-    <div>
-      <dt className="text-[11px] text-faint">{label}</dt>
-      <dd className="mt-0.5 leading-5">{value}</dd>
-    </div>
-  )
+function roleLine(person: AccountPerson) {
+  return person.line.replace(` · ${person.handle}`, "")
 }
