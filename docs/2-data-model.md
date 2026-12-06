@@ -115,7 +115,7 @@ Primary key `(person_id, platform)`.
 | user_id | uuid fk → users | |
 | provider | text | `x`, `instagram`, `linkedin`, `gmail`, `stan`, `kernel:luma`, `kernel:linkedin`, `kernel:instagram`, `google_calendar`, `luma_host`, `eventbrite`, `browser:luma` |
 | external_id | text | Composio connection id, Stan account id, or Kernel profile id |
-| status | text | `active`, `revoked` |
+| status | text | `active`, `expired` (the provider stopped honouring the sign-in; ask the user to reconnect), `revoked` |
 | connected_at | timestamptz | |
 
 Primary key `(user_id, provider)`.
