@@ -6,6 +6,7 @@ import { after, describe, test } from "node:test"
 import type postgres from "postgres"
 import { db } from "@/lib/db/client"
 import { applyNetworkOps, loadNetwork, type NetworkOp } from "@/lib/network/network-store"
+import { privateOwnersOf, toDatabaseOp } from "@/lib/tools/network-data"
 
 const sql = db()
 after(() => sql.end())
@@ -198,6 +199,26 @@ describe("loadNetwork", () => {
       assert.ok(net.users.some((u) => u.id === user(AVERY) && u.person_id === person(AVERY)))
       assert.ok(net.follows.some((f) => f.follower_id === person(AVERY)), "the seed's follows")
       assert.equal(net.people.find((p) => p.id === id(16))?.name, "Xan")
+    })
+  })
+
+  test("a load says whose private email and phone they are, so another user's write to the person carries neither", async () => {
+    await inRollback(async (tx) => {
+      await applyNetworkOps(tx, [
+        newPerson(id(17), "Yara", [["instagram", "yara_live_demo"]]),
+        ["connection", { user_id: user(AVERY), person_id: id(17), source: "contacts", phone: "+14165550317", private: [{ platform: "email", handle: "yara@example.com" }] }],
+        ["connection", { user_id: user(PRIYA), person_id: id(17), source: "ig_scrape", i_follow: true }],
+      ])
+      const net = await loadNetwork(tx)
+      assert.deepEqual(net.owners.filter((o) => o.person_id === id(17)).sort((a, b) => a.platform.localeCompare(b.platform)), [
+        { user_id: user(AVERY), person_id: id(17), platform: "email", handle: "yara@example.com" },
+        { user_id: user(AVERY), person_id: id(17), platform: "phone", handle: "+14165550317" },
+      ])
+      const priyaWrite = toDatabaseOp(["connection", { user_id: user(PRIYA), person_id: id(17), source: "ig_scrape", follows_me: true }], net.handles, privateOwnersOf(net.owners))
+      assert.deepEqual(await applyNetworkOps(tx, [priyaWrite]), { applied: 1, refused: [] })
+      const priya = await tieOf(tx, id(17), user(PRIYA))
+      assert.deepEqual([priya.emails, priya.phone, priya.follows_me], [[], null, true])
+      assert.deepEqual((await tieOf(tx, id(17))).emails, ["yara@example.com"], "Avery keeps hers")
     })
   })
 })

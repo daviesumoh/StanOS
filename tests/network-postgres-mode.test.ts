@@ -3,7 +3,7 @@
 import assert from "node:assert/strict"
 import { describe, test } from "node:test"
 import { usesPostgres } from "@/lib/cache"
-import { fillNetwork, network, networkVersion, personById, toDatabaseOp, type Network } from "@/lib/tools/network-data"
+import { addPerson, fillNetwork, network, networkVersion, personById, privateOwnersOf, toDatabaseOp, type Network } from "@/lib/tools/network-data"
 
 describe("usesPostgres", () => {
   const live = { DATABASE_URL: "postgres://db", npm_lifecycle_event: "start" }
@@ -29,12 +29,32 @@ describe("toDatabaseOp", () => {
     { platform: "email", handle: "lee@example.com", person_id: "lee", url: null },
   ] as unknown as Network["handles"]
 
-  test("a connection carries its person's private email and phone handles, and no one else's", () => {
-    const op = toDatabaseOp(["connection", { user_id: "u", person_id: "kai", source: "gmail" }], handles)
+  const owners = privateOwnersOf([
+    { user_id: "u", person_id: "kai", platform: "email", handle: "kai@example.com" },
+    { user_id: "u", person_id: "kai", platform: "phone", handle: "+14165550311" },
+    { user_id: "u", person_id: "lee", platform: "email", handle: "lee@example.com" },
+  ])
+
+  test("a connection carries the private email and phone its own user has for the person, and no one else's", () => {
+    const op = toDatabaseOp(["connection", { user_id: "u", person_id: "kai", source: "gmail" }], handles, owners)
     assert.deepEqual(op, ["connection", {
       user_id: "u", person_id: "kai", source: "gmail",
       private: [{ platform: "email", handle: "kai@example.com" }, { platform: "phone", handle: "+14165550311" }],
     }])
+  })
+
+  test("another user's connection to the same person carries none of them", () => {
+    assert.deepEqual(toDatabaseOp(["connection", { user_id: "v", person_id: "kai", source: "ig_scrape" }], handles, owners),
+      ["connection", { user_id: "v", person_id: "kai", source: "ig_scrape" }])
+  })
+
+  test("a contact's email added for a user is theirs; one added with no owner is no one's", () => {
+    addPerson({ id: "pp" } as never, [{ platform: "email", handle: "pp@example.com", person_id: "pp", url: null }] as never, "u1")
+    addPerson({ id: "pp" } as never, [{ platform: "email", handle: "guest@example.com", person_id: "pp", url: null }] as never)
+    assert.deepEqual(toDatabaseOp(["connection", { user_id: "u1", person_id: "pp", source: "contacts" }])[1], {
+      user_id: "u1", person_id: "pp", source: "contacts", private: [{ platform: "email", handle: "pp@example.com" }],
+    })
+    assert.deepEqual(toDatabaseOp(["connection", { user_id: "u2", person_id: "pp", source: "ig_scrape" }])[1], { user_id: "u2", person_id: "pp", source: "ig_scrape" })
   })
 
   test("other changes are saved as they were made", () => {
