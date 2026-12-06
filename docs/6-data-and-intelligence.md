@@ -1,8 +1,16 @@
 # 6. Data and intelligence
 
-How StanOS turns the accounts people connect into a picture of who they know, and how close they are. Also how it uses that picture to rank, match, brief and remember.
+How StanOS could turn the accounts people connect into a picture of who they know, and how close they are. Also how it would use that picture to rank, match, brief, and remember.
 
-This is a proposal. The sources section reports API tests run on 5 and 6 December 2026. The schema changes are not migrated yet.
+**This is a proposal, not a description of the server.** The sources section reports API tests run on 5 and 6 December 2026. The `observations` table, the engagement score, SocialCrawl, Exa, and Kernel are not what the running agent calls.
+
+What ships today:
+
+- Identity joins on the same handle on one platform, the same email, or the same phone, and then on the same full name (`lib/ingest/merge.ts`). Two independent signals are not required. Full name is a weak join.
+- Ranking uses follows, DMs, meetings, email counts, contacts, and whether an earlier intro connected (`lib/ranking/rank.ts`). It does not score replies, quotes, or likes.
+- Search is keywords or a local MiniLM embedding. There is no Exa or SocialCrawl client in the repo.
+- `read_logged_in_page` is a stub. Kernel is not connected.
+- The shared public follow graph, private ties scoped to their owner, double opt-in, and outcome fields on `intros` do exist. See [Agent and ranking](3-agent-and-ranking.md) and [Ingestion](4-ingestion.md).
 
 Related docs: [Data model](2-data-model.md) · [Agent and ranking](3-agent-and-ranking.md) · [Ingestion](4-ingestion.md)
 
@@ -10,8 +18,8 @@ Related docs: [Data model](2-data-model.md) · [Agent and ranking](3-agent-and-r
 
 A connector app reads your Gmail or Instagram and lets a model answer questions about it, one account at a time. Four things StanOS does need data no single connector has.
 
-1. **One person across platforms, when the evidence allows it.** The same human can appear as an Instagram handle, an X account, an email address and a phone number. StanOS joins these into one row in `people` only when two independent signals agree (see Identity resolution). Every signal then adds up on that one person instead of being split across several records. A wrong join would send an ask to the wrong person, so one signal alone is never enough.
-2. **How close you are, from what you do in public.** Following someone says little. Replying to their posts every week, and them commenting on yours, says a lot. StanOS scores how close two people are (tie strength) from engagement with each other's public content: replies, comments, mentions, reposts and likes, weighted by how recent they are. Private messages don't decide paths or ranking (see Engagement, not DMs).
+1. **One person across platforms, when the evidence allows it.** The same human can appear as an Instagram handle, an X account, an email address, and a phone number. The proposal is to join these into one `people` row only when two independent signals agree (see Identity resolution). Today one signal is enough, including a shared full name. A wrong join would text the wrong person, which is why the bar should be higher than it is.
+2. **How close you are, from what you do in public.** The proposal scores tie strength from public engagement: replies, comments, mentions, reposts, and likes, weighted by recency. Today the score uses follows, DM counts, meetings, and email counts. Private message text is not a ranking feature either way. The reason line still must not reveal another user's mail or calendar (see [Agent and ranking](3-agent-and-ranking.md)).
 3. **A graph shared across users.** Public facts, such as who follows whom and who works where, sit in one cache that every user's requests use. Each new user adds their public edges, and as a StanOS user they become a friend StanOS can ask directly. A path for user A can run through user B. Only B's own YES moves it forward, and A never sees B's private ties.
 4. **Outcomes it learns from.** Every ask ends as yes, no, or no reply, and every intro ends connected or not. A connector app never sees those labels. They tune ranking and pick which kind of ask to send.
 

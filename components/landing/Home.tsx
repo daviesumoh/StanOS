@@ -86,9 +86,11 @@ const PAGE = [
 ]
 
 const APP = [
-  { href: "/inbox", label: "Inbox" },
+  { href: "/network", label: "Network" },
+  { href: "/inbox?view=stan", label: "Ask StanOS" },
+  { href: "/inbox", label: "Intros" },
+  { href: "/inbox?view=asks", label: "Needs you" },
   { href: "/people", label: "People" },
-  { href: "/graph", label: "Graph" },
   { href: "/connect", label: "Connect" },
 ]
 

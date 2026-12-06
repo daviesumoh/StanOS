@@ -2,7 +2,7 @@ import { runAgent } from "@/lib/agent/run"
 import { parseRules, type Goal } from "@/lib/ranking/parse-request.ts"
 import { isNewAsk, mergeGoal } from "@/lib/agent/goal"
 import { SPOT_COMMAND, routeSpot, spotCommand } from "@/lib/intros/spot"
-import { CARD_COMMAND, cardCommand, GROUP_COMMAND, groupCommand, routeCard, routeGroupConsent } from "@/lib/cards/cards"
+import { CARD_COMMAND, cardCommand, GROUP_COMMAND, groupCommand, routeCard, routeGroupConsent, setHasSocials, tellOwnerSignedUp } from "@/lib/cards/cards"
 import { CONNECT_GOOGLE, startGoogleConnect } from "@/lib/sync/flow"
 import { CONNECT_EVENTBRITE, startEventbriteConnect } from "@/lib/sync/eventbrite"
 import { CONNECT_OUTLOOK, startOutlookConnect } from "@/lib/sync/outlook"
@@ -14,6 +14,7 @@ import { OPEN_COMMAND, setOpenness } from "@/lib/policy/reach"
 import { CONTACTS_ASK, CONTACTS_HOW, importContactFiles } from "@/lib/onboarding/contacts"
 import { SYNC_X, syncX } from "@/lib/onboarding/sync-x"
 import { DISCONNECT, WEB_LOGIN, WHAT_DO_YOU_KNOW, disconnect, noPathNudge, offerConnections, routeOptin, routeWebLogin, startWebLogin, whatDoYouKnow } from "@/lib/onboarding/optin"
+import { ABOUT_COMMAND, SHARE_COMMAND, aboutCommand, shareCommand } from "@/lib/account/about-me"
 import { shortReply, parseHandles } from "@/lib/approval"
 import { hashPassword } from "@/lib/auth/password"
 import { EmailTakenError, PhoneInvalidError, createAccount, updateProfile } from "@/lib/auth/store"
@@ -26,7 +27,7 @@ import { routeRelay, routeReview, routeShortReply } from "@/lib/gateway/route-re
 import { openAskFor } from "@/lib/intros/flow"
 import { pendingRelays, relayReminder } from "@/lib/gateway/route-reply"
 import type { InboundMessage } from "@/lib/linq/parse"
-import { createLinqGroup, sendLinqMessage, type SentMessage } from "@/lib/linq/send"
+import { createLinqGroup, sendContactCard, sendLinqMessage, type SentMessage } from "@/lib/linq/send"
 
 export type HandleResult =
   | { status: "duplicate" }
@@ -50,6 +51,7 @@ export async function handleInbound(input: {
   const now = input.now ?? new Date()
   const send = input.send ?? sendLinqMessage
   const messenger = { send, group: input.group ?? createLinqGroup }
+  setHasSocials(async (u) => (await store.listHandles(u.person_id)).some((h) => ["instagram", "x", "linkedin", "tiktok"].includes(h.platform)))
   if (message.isGroup) return { status: "ignored" }
   if (!await store.claimEvent(input.deliveryId)) return { status: "duplicate" }
   if (await store.findMessageByLinqId(message.messageId)) return { status: "duplicate" }
@@ -96,6 +98,8 @@ export async function handleInbound(input: {
       linqMessageId: sent.messageId,
       introId: reply.introId,
     })
+    // First text ever: StanOS's contact card follows the reply, so its texts show its name and logo.
+    if (!existing && !message.from.startsWith("x:") && send === sendLinqMessage) void sendContactCard(message.from).catch(() => undefined)
     try {
       await runDue(store, messenger, now)
     } catch {
@@ -155,6 +159,9 @@ async function decideReply(input: {
   if (reset) return { text: reset, introId: null }
   // Works at any point, sign-up included.
   if (WHAT_DO_YOU_KNOW.test(input.text)) return { text: await whatDoYouKnow(input.store, input.user), introId: null }
+  // What StanOS says about you in intros, and how much (lib/account/about-me.ts).
+  if (ABOUT_COMMAND.test(input.text)) return { text: aboutCommand(input.user, input.text), introId: null }
+  if (SHARE_COMMAND.test(input.text)) return { text: shareCommand(input.user.id, input.text), introId: null }
   if (CONTACTS_ASK.test(input.text)) return { text: CONTACTS_HOW, introId: null }
   if (OPEN_COMMAND.test(input.text)) return { text: setOpenness(input.user.person_id, input.text), introId: null }
   if (RESEARCH_COMMAND.test(input.text)) {
@@ -248,6 +255,7 @@ async function decideReply(input: {
       email: input.user.email ?? null,
       hasPassword: Boolean(input.user.password_hash),
       socialsSkipped: input.user.socials_skipped,
+      emailSkipped: Boolean(cacheGet<boolean>("email-skipped", input.user.id)),
       handles: handles.flatMap((handle) =>
         handle.platform === "instagram" || handle.platform === "x" || handle.platform === "linkedin" || handle.platform === "tiktok"
           ? [{ platform: handle.platform, handle: handle.handle }]
@@ -257,12 +265,22 @@ async function decideReply(input: {
     signupText,
   )
   if (!signup.done && signup.askApp) cacheSet("ask-app", input.user.id, signup.askApp, 3_600_000)
-  if (!signup.done) {
+  if (!signup.done && signup.passThrough) {
+    // Someone answering an ask, or deciding on a relay, still gets that question first.
+    if (await openAskFor(input.store, input.user.person_id)) return { text: "Just reply YES or NO.", introId: null }
+    const pendingRelay = (await pendingRelays(input.store, input.user.person_id))[0]
+    if (pendingRelay) return { text: await relayReminder(input.store, pendingRelay), introId: null }
+    // Mid sign-up, but this is a real message: skip the optional steps and let the agent answer.
+    if (signup.emailSkipped) cacheSet("email-skipped", input.user.id, true, null)
+    if (signup.socialsSkipped) await input.store.updateUser(input.user.id, { socialsSkipped: true })
+    if (signup.socialsSkipped) void tellOwnerSignedUp(input.store, input.user, [], input.messenger).catch(() => undefined)
+  } else if (!signup.done) {
     // Someone answering an ask, or deciding on a relay, is never sent into sign-up.
     if (await openAskFor(input.store, input.user.person_id)) return { text: "Just reply YES or NO.", introId: null }
     const relay = (await pendingRelays(input.store, input.user.person_id))[0]
-    const advancing = Boolean(signup.name || signup.email || signup.password || signup.handles?.length || signup.socialsSkipped)
+    const advancing = Boolean(signup.name || signup.email || signup.password || signup.handles?.length || signup.socialsSkipped || signup.emailSkipped)
     if (relay && !advancing) return { text: await relayReminder(input.store, relay), introId: null }
+    if (signup.emailSkipped) cacheSet("email-skipped", input.user.id, true, null)
     if (signup.name || signup.email || signup.password || signup.socialsSkipped) {
       await input.store.updateUser(input.user.id, {
         name: signup.name,
@@ -293,8 +311,10 @@ async function decideReply(input: {
         })
       }
     }
-    // Sign-up finished this turn: offer what can be connected.
-    const offer = signup.handles?.length || signup.socialsSkipped ? offerConnections(input.user, input.now) : null
+    // Sign-up finished this turn: offer what can be connected, and tell whoever's card brought them in.
+    const finished = Boolean(signup.handles?.length || signup.socialsSkipped)
+    if (finished) void tellOwnerSignedUp(input.store, { ...input.user, name: signup.name ?? input.user.name }, signup.handles ?? [], input.messenger).catch(() => undefined)
+    const offer = finished ? offerConnections(input.user, input.now) : null
     return { text: offer ? `${signup.reply}\n\n${offer}` : signup.reply, introId: null }
   }
 

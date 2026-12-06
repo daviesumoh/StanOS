@@ -45,5 +45,5 @@ function redirect(request: NextRequest, pathname: string, next: string | null) {
 }
 
 export const config = {
-  matcher: ["/inbox/:path*", "/people/:path*", "/graph/:path*", "/connect/:path*", "/onboarding", "/login", "/signup"],
+  matcher: ["/network", "/network/:path*", "/inbox/:path*", "/people/:path*", "/graph/:path*", "/connect/:path*", "/you", "/onboarding", "/login", "/signup"],
 }

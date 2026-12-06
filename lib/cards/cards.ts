@@ -2,12 +2,12 @@
 //
 //   Owner texts "my card" (or "card for @davies") → a link to their card page, with a QR code.
 //   Scanning it opens iMessage to StanOS with "Hi StanOS! Luke's card: K7Q2XA" typed in.
-//   StanOS: "What's your name?" → "Luke wants to introduce you to Davies. Want to chat with
-//   Davies? YES or NO." (second degree), or "Want me to start a chat with Luke?" (first degree).
-//   YES → StanOS asks Davies, and on his yes opens a group (the newcomer, Luke, Davies); for Luke
-//   himself, the group opens at once: he agreed by handing over his card.
+//   The scan is a referral: the newcomer and Luke are linked at once (met in person, both ways).
+//   StanOS: "What's your name?" → first degree (plain card): the chat with Luke opens right away,
+//   then sign-up continues. Second degree: "Luke wants to introduce you to Davies. Want to chat
+//   with Davies? YES or NO." → YES → StanOS asks Davies, and on his yes opens the group of three.
 //
-// The newcomer joins the network as someone the owner met in person, a strong tie both ways.
+// /q/<plain code> is a fixed QR that opens whichever card the owner last made by text.
 
 import { knownPersonFor, underDailyCap } from "@/lib/policy/reach"
 import { createHash } from "node:crypto"
@@ -58,6 +58,23 @@ export function findCard(code: string): Card | null {
   const owner = network.users.find((u) => codeFor(u.id, null) === c)
   return owner ? { code: c, owner: owner.id, introTo: null } : null
 }
+
+/**
+ * The fixed QR (Lock Screen, printouts): /q/<plain code> opens whichever card the owner made last
+ * ("my card" or "my card for Davies"; never switched by someone else's reply). So the
+ * printed code never changes, and the owner switches where it leads by texting StanOS.
+ */
+export const setLiveCard = (ownerId: string, code: string) => cacheSet("live-card", ownerId, code, null)
+export function liveCard(plainCode: string): Card | null {
+  const plain = findCard(plainCode.toUpperCase())
+  if (!plain || plain.introTo || plain.kind === "group") return null
+  const code = cacheGet<string>("live-card", plain.owner)
+  const live = code ? findCard(code) : null
+  // An unarmed group card can't be scanned yet; fall back to the plain card.
+  if (!live || live.owner !== plain.owner || (live.kind === "group" && !live.armed)) return plain
+  return live
+}
+export const liveQrUrl = (ownerId: string) => `${publicUrl()}/q/${codeFor(ownerId, null)}`
 
 /** A network user's plain card code, without texting StanOS (for printing or the demo). */
 export const plainCardCode = (userId: string) => codeFor(userId, null)
@@ -186,8 +203,9 @@ export async function cardCommand(store: LiveStore, owner: UserRow, text: string
     if (!introTo || !network.users.some((u) => u.person_id === introTo)) return `I can only make an intro card for someone you or a friend know on StanOS. Try "my card" for a plain card.`
   }
   const card = makeCard(store, owner, introTo)
+  setLiveCard(owner.id, card.code)
   const about = introTo ? `Whoever scans it gets offered a chat with ${first(introTo)}, and I'll ask ${first(introTo)} first.` : "Whoever scans it gets offered a chat with you."
-  return `Your StanOS card: ${cardUrl(card)}\nShow the QR code to someone you meet. ${about}`
+  return `Your StanOS card: ${cardUrl(card)}\nShow the QR code to someone you meet. ${about}\nYour fixed QR (${liveQrUrl(owner.id)}) now opens this card too.`
 }
 
 const state = (userId: string) => cacheGet<Onboarding>("card-onboard", userId)
@@ -217,6 +235,9 @@ export async function routeCard(input: { store: LiveStore; user: UserRow; text: 
     if (ownsCard(card, user)) return { text: "That's your own card. Show it to someone you meet!", introId: null }
     if (card.kind === "group" && !card.armed) return { text: `${first(card.introTo)} hasn't said yes yet. Try again in a minute.`, introId: null }
     setState(user.id, { code: card.code, step: user.name ? "offer" : "name" })
+    // The referral edge exists from the scan, before any answer; a new one tells the owner.
+    // Not awaited: the owner's text must never hold up the scanner's reply (Linq waits 10 s at most).
+    if (linkScan(user, card, now)) void tellOwnerScanned(user, card, messenger, now)
     const owner = first(cardOwner(card)?.personId ?? null, "A friend")
     if (!user.name) return { text: card.kind === "group" ? `Hey! ${owner} wants to put you in a group chat with ${first(card.introTo)}. What's your first name?` : `Hey! ${owner} shared their StanOS card with you. What's your first name?`, introId: null }
     if (card.kind === "group") {
@@ -224,6 +245,7 @@ export async function routeCard(input: { store: LiveStore; user: UserRow; text: 
       const link = g.created ? null : groupLink(card, user.name)
       return { text: link ? `${g.text}\n${link}` : g.text, introId: null }
     }
+    if (!card.introTo) return await chatNow(store, user, card, now, messenger)
     return { text: offer(store, user, card, now), introId: null }
   }
 
@@ -243,6 +265,7 @@ export async function routeCard(input: { store: LiveStore; user: UserRow; text: 
       const link = g.created ? null : groupLink(saved, name)
       return { text: link ? `${g.text}\n${link}` : g.text, introId: null }
     }
+    if (!saved.introTo) return await chatNow(store, { ...user, name }, saved, now, messenger)
     return { text: offer(store, { ...user, name }, saved, now), introId: null }
   }
 
@@ -276,7 +299,8 @@ export async function acceptCard(input: { store: LiveStore; user: UserRow; card:
   const stamp = now.toISOString()
   const web = isWebUser(user)
   if (!card.introTo) {
-    // First degree: the owner agreed by sharing their card.
+    // First degree: the owner agreed by sharing their card. Capped, since a fixed QR can be printed.
+    if (!underDailyCap("card-chat", card.code, 20, now)) return { text: `${first(owner.person_id)}'s card has had a lot of scans today. Text ${first(owner.person_id)} directly, or try tomorrow.`, introId: id }
     const intro = await store.insertIntro({
       ...blankIntro({ id, userId: user.id, requestId: request.id, path: { intro_id: "", friend_id: null, target_id: owner.person_id, score: 1, reason: "You met in person." } }),
       status: "asking_target", user_yes_at: stamp, target_asked_at: stamp, target_answer: "yes",
@@ -302,17 +326,74 @@ export async function acceptCard(input: { store: LiveStore; user: UserRow; card:
   return { text: result.waiting ? result.text : `Asking ${first(card.introTo)}. I'll put you in a chat if they say yes.`, introId: id }
 }
 
+/**
+ * The scan is a referral: the newcomer and the card's owner are linked at once, both ways, as people
+ * who met in person (a strong tie for ranking), labelled with the card, and the referral is kept.
+ */
+export function linkScan(user: UserRow, card: Card, now: Date): boolean {
+  const owner = network.users.find((u) => u.id === card.owner)
+  addUser({ id: user.id, person_id: user.person_id, phone: user.phone, name: user.name })
+  if (!owner) return false
+  // Already connected (say, an imported "cofounder" tie): leave that tie and its label alone.
+  const known = network.connections.some((c) => (c.user_id === user.id && c.person_id === owner.person_id) || (c.user_id === owner.id && c.person_id === user.person_id))
+  if (known) return false
+  const met = { source: "manual", met_count: 1, last_met_at: now.toISOString(), i_follow: true, follows_me: true }
+  addConnection({ user_id: user.id, person_id: owner.person_id, ...met, label: `met via ${safeFirstName(owner.name, "their")}'s StanOS card` })
+  addConnection({ user_id: owner.id, person_id: user.person_id, ...met, label: "scanned your StanOS card" })
+  addFollow(user.person_id, owner.person_id, "manual")
+  addFollow(owner.person_id, user.person_id, "manual")
+  if (!cacheGet("referred-by", user.id)) cacheSet("referred-by", user.id, { owner: owner.id, code: card.code, at: now.toISOString() }, null)
+  return true
+}
+
+type Referral = { owner: string; code: string; at: string; told?: boolean }
+
+/** The owner hears the moment a new person scans their card (the "who" follows at sign-up). */
+async function tellOwnerScanned(user: UserRow, card: Card, messenger: Messenger, now: Date): Promise<void> {
+  const owner = network.users.find((u) => u.id === card.owner)
+  if (!owner?.phone || isWebUser(owner)) return
+  if (!underDailyCap("card-scan-tell", card.code, 10, now)) return // a printed QR mustn't flood the owner
+  // Promise the "who" only when it will come: this owner holds the referral and sign-up isn't done.
+  const ref = cacheGet<Referral>("referred-by", user.id)
+  const willTell = ref?.owner === owner.id && !ref.told && !user.socials_skipped && !(await hasSocials(user))
+  await messenger.send(owner.phone, willTell ? "Someone just scanned your StanOS card. I'll text you who they are once they sign up." : "Someone just scanned your StanOS card.").catch(() => undefined)
+}
+let hasSocials = async (_user: UserRow) => false
+/** Wired by the gateway (it owns the store's handle lookups). */
+export const setHasSocials = (f: (user: UserRow) => Promise<boolean>) => { hasSocials = f }
+
+/**
+ * Sign-up finished for someone who came in through a card: the owner gets their name and the
+ * handles they gave (they scanned the owner's card to meet them), once.
+ */
+export async function tellOwnerSignedUp(store: LiveStore, user: UserRow, handles: Array<{ platform: string; handle: string }>, messenger: Messenger): Promise<void> {
+  const ref = cacheGet<Referral>("referred-by", user.id)
+  if (!ref || ref.told) return
+  const owner = network.users.find((u) => u.id === ref.owner)
+  cacheSet("referred-by", user.id, { ...ref, told: true }, null)
+  if (!owner?.phone || isWebUser(owner)) return
+  // Handles only if they said yes to chatting with the owner (their chat opened); otherwise just the name.
+  const intro = await store.findIntro(`card-${ref.code}-${user.id}`)
+  const agreed = Boolean(intro && intro.status !== "declined" && intro.status !== "expired")
+  const APP: Record<string, string> = { instagram: "ig", x: "x", tiktok: "tiktok", linkedin: "linkedin" }
+  const list = agreed ? handles.map((h) => (h.platform === "linkedin" ? `linkedin ${safePhrase(h.handle, 40)}` : `${APP[h.platform] ?? h.platform} @${safePhrase(h.handle, 40)}`)).join(", ") : ""
+  const who = safeFirstName(user.name, "The person who scanned your card")
+  await messenger.send(owner.phone, `${who} just finished signing up on StanOS${list ? ` (${list})` : ""}. They're in your network now, as someone you met in person.`).catch(() => undefined)
+}
+
+/** First degree: the scan and the owner's card are both agreement, so the chat opens now; sign-up follows. */
+async function chatNow(store: LiveStore, user: UserRow, card: Card, now: Date, messenger: Messenger): Promise<{ text: string; introId: string | null }> {
+  linkScan(user, card, now)
+  setState(user.id, null)
+  const hi = user.name && !NOT_A_NAME.test(user.name.trim()) ? `Nice to meet you, ${user.name}! ` : ""
+  const r = await acceptCard({ store, user, card, now, messenger })
+  return { text: `${hi}${r.text} Want me to find more people for you? Text me your Instagram and X handles, like @name and @name.`, introId: r.introId }
+}
+
 /** The newcomer joins the network (met the owner in person, both ways); then the offer. */
 export function offer(store: LiveStore, user: UserRow, card: Card, now: Date): string {
   const owner = network.users.find((u) => u.id === card.owner)
-  addUser({ id: user.id, person_id: user.person_id, phone: user.phone, name: user.name })
-  if (owner) {
-    const met = { source: "manual", met_count: 1, last_met_at: now.toISOString(), i_follow: true, follows_me: true }
-    addConnection({ user_id: user.id, person_id: owner.person_id, ...met })
-    addConnection({ user_id: owner.id, person_id: user.person_id, ...met })
-    addFollow(user.person_id, owner.person_id, "manual")
-    addFollow(owner.person_id, user.person_id, "manual")
-  }
+  linkScan(user, card, now)
   setState(user.id, { code: card.code, step: "offer" })
   const o = first(owner?.person_id ?? null, "Your friend")
   const hi = user.name && !NOT_A_NAME.test(user.name.trim()) ? `Nice to meet you, ${user.name}.` : "Nice to meet you!"

@@ -18,11 +18,13 @@ describe("auth paths", () => {
     assert.equal(isGatedPath("/graph"), true)
     assert.equal(isGatedPath("/connect/x"), true)
     assert.equal(isGatedPath("/inbox"), true)
+    assert.equal(isGatedPath("/network"), true)
     assert.equal(isGatedPath("/people-public"), false)
   })
 
   it("keeps next inside the app", () => {
     assert.equal(safeNext("/graph"), "/graph")
+    assert.equal(safeNext("/network"), "/network")
     assert.equal(safeNext("/connect/export"), "/connect/export")
     assert.equal(safeNext("https://evil.test"), "/inbox")
     assert.equal(safeNext("//evil.test"), "/inbox")
@@ -97,6 +99,33 @@ describe("signup over text", () => {
     )
     assert.equal(ready.done, true)
   })
+
+  it("keeps social profiles sent instead of the (optional) email", () => {
+    const early = continueSignup({ ...blank, name: "Alex" }, "ig @alex")
+    assert.equal(early.done, false)
+    if (early.done) return
+    assert.equal(early.handles?.[0]?.handle, "alex")
+    assert.equal(early.emailSkipped, true)
+  })
+
+  it("finishes entirely in messages, with optional social profiles", () => {
+    const name = continueSignup(blank, "Kai Lee")
+    assert.equal(name.done, false)
+    if (name.done) return
+    assert.equal(name.name, "Kai Lee")
+    assert.match(name.reply, /^Nice to meet you, Kai Lee! What's your email\? It's just for logging in on the web/)
+    const state = { ...blank, name: name.name!, email: "kai@example.com" }
+    const skip = continueSignup(state, "SKIP")
+    assert.equal(skip.done, false)
+    if (skip.done) return
+    assert.equal(skip.socialsSkipped, true)
+    assert.equal(continueSignup({ ...state, socialsSkipped: true }, "Find a designer").done, true)
+    const handles = continueSignup(state, "x @kaicodes")
+    assert.equal(handles.done, false)
+    if (handles.done) return
+    assert.deepEqual(handles.handles, [{ platform: "x", handle: "kaicodes" }])
+    assert.equal(continueSignup({ ...state, handles: handles.handles! }, "Find a designer").done, true)
+  })
 })
 
 describe("session cookie", () => {
@@ -122,5 +151,50 @@ describe("handles with their apps", () => {
     assert.deepEqual(parseSocials("@kim on x"), [{ platform: "x", handle: "kim" }])
     assert.deepEqual(parseSocials("@onlyone"), [])
     assert.deepEqual(bareHandles("ig @a @b"), ["b"])
+  })
+})
+
+describe("text sign-up offers the web once", () => {
+  it("the first hello links the web sign-up; a later non-name just asks the name", async () => {
+    const { continueSignup } = await import("@/lib/auth/signup-turn")
+    const empty = { name: null, email: null, hasPassword: false, handles: [] }
+    const first = continueSignup(empty, "hey")
+    assert.ok(!first.done && /on the web[\s\S]*network mapped out: https:\/\/\S+\/signup\n\nWhat's your name\?$/.test(first.reply), JSON.stringify(first))
+    const again = continueSignup(empty, "@luke")
+    assert.ok(!again.done && again.reply === "What's your name?")
+  })
+})
+
+describe("the email step steers instead of repeating", () => {
+  it("answers why, steers a photo, and takes SKIP", async () => {
+    const { continueSignup } = await import("@/lib/auth/signup-turn")
+    const s = { name: "Noah", email: null, hasPassword: false, handles: [] }
+    const why = continueSignup(s, "why u wanna know that")
+    assert.ok(!why.done && /^Only so you can log in on the web/.test(why.reply))
+    const photo = continueSignup(s, "")
+    assert.ok(!photo.done && /^That's not an email, but no worries/.test(photo.reply))
+    const skip = continueSignup(s, "skip")
+    assert.ok(!skip.done && skip.emailSkipped === true && /Which accounts do you have/.test(skip.reply))
+    const next = continueSignup({ ...s, emailSkipped: true }, "ig @noah")
+    assert.ok(!next.done && next.handles?.[0]?.handle === "noah")
+  })
+})
+
+describe("sign-up never traps a real message", () => {
+  it("handles on the email step are kept; a request or a YES passes through", async () => {
+    const { continueSignup } = await import("@/lib/auth/signup-turn")
+    const s = { name: "Luke", email: null, hasPassword: false, handles: [] }
+    const h = continueSignup(s, "ig @luke.stanos x @luke_x")
+    assert.ok(!h.done && h.handles?.length === 2 && h.emailSkipped)
+    const req = continueSignup(s, "I need a makeup artist in Toronto")
+    assert.ok(!req.done && req.passThrough && req.emailSkipped && req.socialsSkipped)
+    const sure = continueSignup(s, "sure")
+    assert.ok(!sure.done && !sure.passThrough && !sure.emailSkipped, "'sure' means they'll send it")
+    const inline = continueSignup(s, "my email is Sam@Gmail.com")
+    assert.ok(!inline.done && inline.email === "sam@gmail.com")
+    const named = continueSignup({ ...s, name: null }, "I need a makeup artist")
+    assert.ok(!named.done && !named.name, "a request isn't a name")
+    const why = continueSignup(s, "why do you need my email")
+    assert.ok(!why.done && !why.passThrough && /^Only so you can log in/.test(why.reply))
   })
 })

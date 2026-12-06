@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { usePathname, useSearchParams } from "next/navigation"
-import { BellDot, ChevronsUpDown, Inbox, Link2, LogOut, Sparkles, UserRound, Users, type LucideIcon } from "lucide-react"
+import { BellDot, ChevronsUpDown, Inbox, Link2, LogOut, Sparkles, UserRound, Users, Waypoints, type LucideIcon } from "lucide-react"
 import { Suspense, type CSSProperties, type ReactNode } from "react"
 import { go } from "@/components/auth/api"
 import { useSession } from "@/components/auth/use-session"
@@ -174,6 +174,7 @@ function NavLinks({
   return <>
     <SidebarGroup className="py-0">
       <SidebarMenu className="gap-px">
+        <NavItem href="/network" label="Network" icon={Waypoints} selected={path === "/network"} />
         <NavItem href="/inbox?view=stan" label="Ask StanOS" icon={Sparkles} selected={path === "/inbox" && view === "stan"} />
         <NavItem href="/inbox" label="Intros" icon={Inbox} selected={path === "/inbox" && view === "intros"} />
         <NavItem href="/inbox?view=asks" label="Needs you" icon={BellDot} count={counts.needsYou || undefined} selected={path === "/inbox" && view === "asks"} />
@@ -184,6 +185,7 @@ function NavLinks({
       <SidebarMenu className="gap-px">
         <NavItem href="/people" label="People" icon={Users} selected={path === "/people" || path.startsWith("/people/") || path === "/graph"} />
         <NavItem href="/connect" label="Connect" icon={Link2} selected={path === "/connect" || path.startsWith("/connect/")} />
+        <NavItem href="/you" label="About you" icon={UserRound} selected={path === "/you"} />
       </SidebarMenu>
     </SidebarGroup>
   </>

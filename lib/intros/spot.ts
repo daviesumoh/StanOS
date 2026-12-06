@@ -3,6 +3,7 @@
 // say yes, it opens a group of the three with a line about each. Both agree before any number is
 // shared, as with every intro.
 
+import { aboutMe, ownAbout, shareLevel } from "@/lib/account/about-me"
 import { degreeOf, underDailyCap } from "@/lib/policy/reach"
 import { randomBytes } from "node:crypto"
 import { cacheGet, cacheSet } from "@/lib/cache"
@@ -23,7 +24,11 @@ function findUser(who: string) {
   return pid ? network.users.find((u) => u.person_id === pid && u.phone && !u.phone.startsWith("web:")) ?? null : null
 }
 const nameOf = (u: { name?: string | null; person_id: string }) => safeFirstName(u.name ?? network.people.find((p) => p.id === u.person_id)?.name, "them")
+/** The line about someone, as their sharing level allows (lib/account/about-me.ts). */
 const bioOf = (personId: string) => {
+  const user = network.users.find((u) => u.person_id === personId)
+  if (user && shareLevel(user.id) < 2) return null
+  if (ownAbout(personId) !== undefined) { const own = aboutMe(personId); return own ? safePhrase(own.replace(/[.!]+$/, ""), 70) : null }
   const p = network.people.find((x) => x.id === personId) as { bio?: string | null; role?: string | null; org?: string | null } | undefined
   return p?.bio ? safePhrase(p.bio.replace(/[.!]+$/, ""), 70) : p?.role ? safePhrase([p.role, p.org && `at ${p.org}`].filter(Boolean).join(" "), 50) : null
 }

@@ -14,6 +14,17 @@ export type ConnectRow = { group: string; name: string; detail: string; state: s
 
 export const READY_STATES = ["Account connected", "Connections imported", "Number saved", "Source added", "Store link saved", "Connected"]
 
+/** A calendar, inbox, or imported network. A saved phone or store link is not a network yet. */
+const NETWORK_STATES = new Set(["Account connected", "Connections imported", "Source added", "Connected"])
+
+export function hasConnectedNetwork(rows: ConnectRow[]) {
+  return rows.some((row) => row.group !== "Messaging" && row.group !== "Store" && NETWORK_STATES.has(row.state))
+}
+
+export function connectedSourceNames(rows: ConnectRow[]) {
+  return rows.filter((row) => row.group !== "Messaging" && row.group !== "Store" && NETWORK_STATES.has(row.state)).map((row) => row.name)
+}
+
 export function connectionRows(user: PublicUser, accounts: AccountRow[]): ConnectRow[] {
   const active = accounts.filter((account) => account.status === "active")
   const linked = new Set(active.map((account) => account.provider))

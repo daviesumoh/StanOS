@@ -3,6 +3,7 @@
 // (bios, roles, the event, the stated purpose): the ranking's reason line carries the requester's
 // private signals ("you DMed Priya") and never goes to the target.
 
+import { ownAbout, shareLevel, sharedTie } from "@/lib/account/about-me"
 import { cacheGet } from "@/lib/cache"
 import type { LiveStore, IntroRow, Store } from "@/lib/db/memory"
 import type { Goal } from "@/lib/ranking/parse-request.ts"
@@ -55,8 +56,16 @@ export async function briefs(store: LiveStore, intro: IntroRow): Promise<{ toReq
   const ev = await eventTitle(store, intro)
   const goal = (intro.request_id ? (await store.findRequest(intro.request_id))?.goal : null) as Partial<Goal> | null
   const purpose = purposeOf(goal)
-  const tAbout = about(tPerson), rAbout = about(rPerson)
-  const tOpen = opener(tPerson), rOpen = opener(rPerson)
+  // What the target hears about the requester follows the requester's sharing level
+  // (lib/account/about-me.ts): nothing past their name at 1; at 2 their own about me, or, if they
+  // never wrote one, the bio/role research found (as before the setting existed); the tie at 3.
+  const own = requester ? ownAbout(requester.person_id) : undefined
+  const rShown: Person | null = !requester || shareLevel(requester.id) < 2 ? null
+    : own !== undefined ? { name: rPerson?.name ?? null, bio: own || null, role: null, org: null }
+    : rPerson
+  const tAbout = about(tPerson), rAbout = about(rShown)
+  const tOpen = opener(tPerson), rOpen = opener(rShown)
+  const rTie = sharedTie(requester ? { id: requester.id, name: requester.name ?? rPerson?.name } : null, intro.friend_id ? { id: intro.friend_id, name: friend?.name } : null)
 
   const toRequester = [
     `Before you meet ${t}:`,
@@ -67,6 +76,7 @@ export async function briefs(store: LiveStore, intro: IntroRow): Promise<{ toReq
   const toTarget = [
     `Heads-up: ${r}${rAbout ? ` (${rAbout})` : ""} ${ev ? `will come say hi at ${safePhrase(ev, 60)}` : "is keen to connect"}${purpose ? ` about ${purpose}` : ""}.`,
     friend?.name ? `${safeFirstName(friend.name)} vouched for them.` : null,
+    rTie ? `${rTie}.` : null,
     rOpen && !(rAbout && rOpen.toLowerCase().includes(rAbout.toLowerCase().slice(0, 25))) ? `Opener: ${rOpen}.` : null,
   ].filter(Boolean).join(" ")
   // A brief with nothing past its first line isn't worth a text.

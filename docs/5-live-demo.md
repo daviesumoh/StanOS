@@ -2,12 +2,15 @@
 
 Luke texts StanOS "I want to meet @davies.stanos about a collab". StanOS proposes Rohan, Luke reviews and sends the ask, Rohan says yes, Davies says yes, and StanOS opens a group with all three. Only the three of us are ever texted.
 
-## Deploy (Railway or Render)
+## Deploy (Railway)
 
-With `STANOS_STORE=postgres` and `DATABASE_URL`, users, chats, messages, intros, jobs and the network are saved in Postgres; without them, in files (`store.json`). Either way the network is held in memory, so run **one long-lived instance**:
-- No serverless: Vercel, Cloudflare Workers and Pages lose state between requests.
+`railway.json` is the production shape: one replica, a volume required at `/data`, health check on `/api/health`, and `npm start`. Set `STANOS_DATA_DIR=/data` yourself. The mount does not set that variable. Set `STANOS_PUBLIC_URL` to the HTTPS origin people open, with no path.
+
+With `STANOS_STORE=postgres` and `DATABASE_URL`, users, chats, messages, intros, jobs, and the network are saved in Postgres. Without them, conversations live in files under `STANOS_DATA_DIR`. Either way the network is held in memory, so run **one long-lived instance**:
+
+- A serverless host drops that memory between requests. `vercel.json` in this repo only declares the jobs cron.
 - No autoscaling past one instance.
-- Not a plan that sleeps when idle, such as Render's free tier: state is lost, and Linq's webhook hits a cold start.
+- Not a plan that sleeps when idle: Linq's webhook then hits a cold start, and file-backed state is gone if the disk was ephemeral.
 
 | Setting | Value |
 | --- | --- |
@@ -39,12 +42,12 @@ Environment:
 
 1. `npm run dev`
 2. Text the agent without a phone: `npm run text -- +16475550100 hi`
-3. Sign up that same sender: `npm run text -- +16475550100 "@name @name"`
+3. Sign up that same sender in order: a name, an email, then handles with the app (`ig @name`, `x @name`) or `SKIP`. A bare `@name @name` is not the sign-up step. A password is not part of it. "web login" sets one later.
 4. The next text from that sender reaches the agent. A real iMessage can hit this machine instead: leave `npm run dev` running and, in another terminal, `npm run linq:local`. Localhost accepts the forwarded webhook. The production subscription still receives the same event.
 
 ## Run it
 
-1. Each of us texts the StanOS number once and replies with an Instagram and an X handle. Onboarding then says "You're set up."
+1. Each of us texts the StanOS number once. A new sender is asked for a name, an email, then handles (`ig @name`, `x @name`) or SKIP. A greeting also offers the web sign-up. Finishing handles gets "Got it: … On it." Skipping gets "You're set. Text me who you want to meet." A phone already in `STANOS_DEMO_TEAM` is adopted as that person instead of a stranger record.
 2. Luke: `I want to meet @davies.stanos about a collab` → YES → (optionally edit) → SEND.
 3. Rohan: `yes`.
 4. Davies: `yes`. The group opens.
