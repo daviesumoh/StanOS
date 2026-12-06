@@ -20,12 +20,15 @@ export function persistent(env: Record<string, string | undefined> = process.env
 }
 
 /**
- * Postgres holds the network, the cache and feedback once DATABASE_URL is set. Tests,
- * STANOS_PERSIST=0 and STANOS_STORE=memory (migrate-disk, which reads the files with a database
- * set) keep the files. The same switch as the store's (#66).
+ * Postgres holds the network, the cache and feedback with STANOS_STORE=postgres. It must be
+ * asked for, not implied by DATABASE_URL: ties and feedback need their user in Postgres, so it
+ * goes on with the store (#66). Without DATABASE_URL it throws, so the server doesn't start on
+ * files by mistake. Tests and STANOS_PERSIST=0 keep the files.
  */
 export function usesPostgres(env: Record<string, string | undefined> = process.env): boolean {
-  return Boolean(env.DATABASE_URL) && persistent(env) && env.STANOS_STORE !== "memory"
+  if (env.STANOS_STORE !== "postgres") return false
+  if (!env.DATABASE_URL) throw new Error("STANOS_STORE=postgres needs DATABASE_URL")
+  return persistent(env)
 }
 
 /** Where saved data lives: STANOS_DATA_DIR (a Railway volume, say), else ./data. */
