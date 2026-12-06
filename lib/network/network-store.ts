@@ -6,7 +6,7 @@
 
 import type postgres from "postgres"
 import { limitStatements } from "@/lib/db/client"
-import { addressOf, userColumn, type UserIdentity } from "@/lib/db/user-address"
+import { addressOf, userColumnFor, type UserIdentity } from "@/lib/db/user-address"
 import { applyEach } from "@/lib/db/write-behind"
 import type { Platform } from "@/lib/ingest/types.ts"
 import { handle as cleanHandle } from "@/lib/ingest/util.ts"
@@ -116,9 +116,7 @@ async function saveFollow(sql: Sql, follower: string, followed: string, platform
 
 // addUser: the user and their person; a name given later fills in the person's, and replaces the user's.
 async function saveUser(sql: Sql, u: UserWrite) {
-  const reach = userColumn(u.phone)
-  // Class 22, so applyEach reports it as refused rather than retrying the batch.
-  if (!reach) throw Object.assign(new Error("a user's address is no phone, Apple ID email, x:<id> or web:<token>"), { code: "22023" })
+  const reach = userColumnFor(u.phone)
   await sql`
     insert into people (id, name, refreshed_at) values (${u.person_id}, ${u.name}, now())
     on conflict (id) do update set name = coalesce(people.name, excluded.name)`

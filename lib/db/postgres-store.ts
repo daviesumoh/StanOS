@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto"
 import type postgres from "postgres"
 import { db } from "@/lib/db/client"
+import { addressOf, userColumn, userColumnFor } from "@/lib/db/user-address"
 import {
   IntroChanged,
   OpenAskConflict,
@@ -56,13 +57,16 @@ export function createPostgresStore(sql: Sql): LiveStore {
     },
 
     async findUserByPhone(phone) {
-      const [row] = await sql<UserDb[]>`select ${sql(USER_COLUMNS)} from users where phone = ${phone}`
+      const reach = userColumn(phone)
+      if (!reach) return null
+      const [row] = await sql<UserDb[]>`select ${sql(USER_COLUMNS)} from users where ${sql(reach.column)} = ${reach.value}`
       return row ? mapUser(row) : null
     },
 
     async createUser({ phone }) {
+      const reach = userColumnFor(phone)
       const insert = () => transaction(sql, async (tx) => {
-        const [existing] = await tx<UserDb[]>`select ${tx(USER_COLUMNS)} from users where phone = ${phone}`
+        const [existing] = await tx<UserDb[]>`select ${tx(USER_COLUMNS)} from users where ${tx(reach.column)} = ${reach.value}`
         if (existing) {
           const person = await personById(tx, existing.person_id)
           if (!person) throw new Error(`user ${existing.id} is missing a person`)
@@ -72,7 +76,7 @@ export function createPostgresStore(sql: Sql): LiveStore {
           insert into people (name) values (null)
           returning ${tx(PERSON_COLUMNS)}`
         const [user] = await tx<UserDb[]>`
-          insert into users (person_id, phone) values (${person.id}, ${phone})
+          insert into users ${tx({ person_id: person.id, [reach.column]: reach.value })}
           returning ${tx(USER_COLUMNS)}`
         return { user: mapUser(user), person: mapPerson(person) }
       })
@@ -312,26 +316,28 @@ export function createPostgresStore(sql: Sql): LiveStore {
     },
 
     async forgetPhone(phone) {
-      const owners = await sql<{ person_id: string }[]>`select person_id from users where phone = ${phone}`
+      const reach = userColumn(phone)
+      if (!reach) return 0
+      const owners = await sql<{ person_id: string }[]>`select person_id from users where ${sql(reach.column)} = ${reach.value}`
       if (!owners.length) return 0
       await sql`delete from handles where person_id in ${sql(owners.map((row) => row.person_id))}`
-      const deleted = await sql`delete from users where phone = ${phone}`
+      const deleted = await sql`delete from users where ${sql(reach.column)} = ${reach.value}`
       return deleted.count
     },
 
     async adoptUser(input) {
+      const reach = userColumnFor(input.phone)
       if (input.replace) {
-        await sql`delete from users where phone = ${input.phone} and person_id <> ${input.personId}`
+        await sql`delete from users where ${sql(reach.column)} = ${reach.value} and person_id <> ${input.personId}`
       }
       const [existing] = await sql<UserDb[]>`
-        select ${sql(USER_COLUMNS)} from users where phone = ${input.phone} or person_id = ${input.personId}`
+        select ${sql(USER_COLUMNS)} from users where ${sql(reach.column)} = ${reach.value} or person_id = ${input.personId}`
       if (existing) return mapUser(existing)
       await sql`
         insert into people (id, name) values (${input.personId}, ${input.name})
         on conflict (id) do nothing`
       const [user] = await sql<UserDb[]>`
-        insert into users (id, person_id, phone, name)
-        values (${input.userId ?? randomUUID()}, ${input.personId}, ${input.phone}, ${input.name})
+        insert into users ${sql({ id: input.userId ?? randomUUID(), person_id: input.personId, [reach.column]: reach.value, name: input.name })}
         returning ${sql(USER_COLUMNS)}`
       return mapUser(user)
     },
@@ -505,7 +511,7 @@ export function createPostgresStore(sql: Sql): LiveStore {
   }
 }
 
-const USER_COLUMNS = ["id", "person_id", "phone", "name", "city", "email", "password_salt", "password_hash", "socials_skipped", "created_at"] as const
+const USER_COLUMNS = ["id", "person_id", "phone", "imessage_email", "x_user_id", "web_token", "name", "city", "email", "password_salt", "password_hash", "socials_skipped", "created_at"] as const
 const PERSON_COLUMNS = ["id", "name", "bio", "city", "org", "role", "refreshed_at"] as const
 const CHAT_COLUMNS = ["id", "linq_chat_id", "kind", "user_id", "created_at"] as const
 const REQUEST_COLUMNS = ["id", "user_id", "text", "goal", "status", "created_at"] as const
@@ -518,7 +524,10 @@ const INTRO_COLUMNS = [
 type UserDb = {
   id: string
   person_id: string
-  phone: string
+  phone: string | null
+  imessage_email: string | null
+  x_user_id: string | null
+  web_token: string | null
   name: string | null
   city: string | null
   email: string | null
@@ -601,7 +610,7 @@ function mapUser(row: UserDb): UserRow {
   return {
     id: row.id,
     person_id: row.person_id,
-    phone: row.phone,
+    phone: addressOf(row),
     name: row.name,
     city: row.city,
     email: row.email,

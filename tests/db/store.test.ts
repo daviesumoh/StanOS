@@ -105,7 +105,7 @@ describe("postgres store", () => {
     let userId = ""
     let personId = ""
     try {
-      const created = await storeA.createUser({ phone: `web:${crypto.randomUUID()}` })
+      const created = await storeA.createUser({ phone: `web:${crypto.randomUUID().replaceAll("-", "")}` }) // 32 hex, as lib/cards/web.ts makes
       userId = created.user.id
       personId = created.person.id
       const job = await storeA.enqueueJob({

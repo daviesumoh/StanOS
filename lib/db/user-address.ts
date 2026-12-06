@@ -23,6 +23,16 @@ export function userColumn(address: string): { column: UserColumn; value: string
   return null
 }
 
+/**
+ * userColumn for a save. An address that is none of the four throws with SQLSTATE 22023 (class
+ * 22), so a queued save reports it as refused rather than retrying it.
+ */
+export function userColumnFor(address: string): { column: UserColumn; value: string } {
+  const reach = userColumn(address)
+  if (!reach) throw Object.assign(new Error("a user's address is no phone, Apple ID email, x:<id> or web:<token>"), { code: "22023" })
+  return reach
+}
+
 /** The app's string for a users row. A phone comes first: it is how StanOS texts them. */
 export function addressOf(u: UserIdentity): string {
   if (u.phone) return u.phone
