@@ -129,3 +129,37 @@ test('proposed intros store the four factors for later fitting', async () => {
   const priya = net.t.intros.find((i) => i.friend_id === 'priya') as unknown as { signals: Record<string, number> };
   assert.deepEqual(priya.signals, { user_friend: 3, friend_target: 3, availability: 1, yes_rate: 0.5 });
 });
+
+test('interactions are read for the top 3 routes only, and re-rank them', async () => {
+  const t = seed();
+  t.connections.push(
+    { user_id: 'u_me', person_id: 'lena', i_follow: true, follows_me: true, dm_count: 0, last_dm_at: null },
+  );
+  t.follows.push({ follower_id: 'lena', followed_id: 'jess', platform: 'x' });
+  const net = new MemoryNetwork(t);
+  const asked: string[] = [];
+  net.interactions = async (friend, target) => {
+    asked.push(`${friend}>${target}`);
+    return friend === 'omar' ? { replies: 0, mentions: 0, quotes: 0, reposts: 0, likes: 0, last_at: null } : friend === 'lena' ? { replies: 3, mentions: 0, quotes: 0, reposts: 0, likes: 0, last_at: ago(3) } : null;
+  };
+  const r = await findPaths({ user_id: 'u_me', request_id: 'r', target_ids: ['jess'] }, net, net, { now: NOW });
+  // Without interactions: Priya 3×3×0.5 = 4.5, Sam (2+1)×2×0.5 = 3, Lena (2+1)×1×0.5 = 1.5, Omar 0.5.
+  // Omar is 4th, so he is never read. Three replies lift Lena to 3×(1+2+0.5)×0.5 = 5.25.
+  assert.deepEqual(asked.sort(), ['lena>jess', 'priya>jess', 'sam>jess']);
+  assert.equal(r.paths[0].friend_id, 'lena', 'Jess replied to Lena 3 times: Lena now leads');
+  assert.match(r.paths[0].reason, /^Jess replied to Lena 3 times this week/);
+});
+
+test('a failed or slow interaction read leaves the routes as they were', async () => {
+  const net = new MemoryNetwork(seed());
+  net.interactions = async () => { throw new Error('SocialCrawl 402: INSUFFICIENT_CREDITS'); };
+  const logs: string[] = [];
+  const r = await findPaths({ user_id: 'u_me', request_id: 'r', target_ids: ['jess'] }, net, net, { now: NOW, log: (l) => logs.push(l) });
+  assert.deepEqual(r.paths.map((p) => p.friend_id), ['priya', 'sam', 'omar']);
+  assert.match(logs[0], /INSUFFICIENT_CREDITS/);
+
+  const slow = new MemoryNetwork(seed());
+  slow.interactions = () => new Promise(() => undefined);
+  const s = await findPaths({ user_id: 'u_me', request_id: 'r', target_ids: ['jess'] }, slow, slow, { now: NOW, interactionsTimeoutMs: 20, log: () => undefined });
+  assert.deepEqual(s.paths.map((p) => p.friend_id), ['priya', 'sam', 'omar']);
+});

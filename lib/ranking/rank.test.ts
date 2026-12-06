@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { availability, friendTargetTie, rankPaths, score, userFriendTie, yesRate } from './rank.ts';
-import type { Candidate, FriendTargetSignals, History, UserFriendSignals } from './rank.ts';
+import type { Candidate, FriendTargetSignals, History, Interactions, UserFriendSignals } from './rank.ts';
 
 const NOW = new Date('2026-12-05T12:00:00Z');
 const ago = (d: number) => new Date(NOW.getTime() - d * 86_400_000).toISOString();
@@ -109,4 +109,45 @@ test('tie-break uses the latest one-to-one contact of any kind', () => {
 test('a stored yes rate never rounds to 0 (Codex on #26)', () => {
   const p = score({ kind: 'direct', target_id: 't', history: { open_asks: 0, last_asked_at: null, yes_count: 0, answered_count: 5000 }, names: { target: 'T' } });
   assert.ok(p.breakdown.yes_rate > 0);
+});
+
+// What the target did toward the friend on X. Interactions only add to the friend → target tie.
+const I = (i: Partial<Interactions> = {}): Interactions => ({ replies: 0, mentions: 0, quotes: 0, reposts: 0, likes: 0, last_at: ago(10), ...i });
+
+test('interactions add to the friend → target tie, replies most and likes least', () => {
+  const follows = { friend_follows_target: true };
+  assert.equal(friendTargetTie(FT({ ...follows, interactions: I({ replies: 1 }) })), 3);
+  assert.equal(friendTargetTie(FT({ ...follows, interactions: I({ mentions: 1 }) })), 3);
+  assert.equal(friendTargetTie(FT({ ...follows, interactions: I({ quotes: 1 }) })), 2.5);
+  assert.equal(friendTargetTie(FT({ ...follows, interactions: I({ reposts: 2 }) })), 2.5);
+  assert.equal(friendTargetTie(FT({ ...follows, interactions: I({ likes: 1 }) })), 2);
+  assert.equal(friendTargetTie(FT({ ...follows, interactions: I({ replies: 3 }) })), 3.5, 'three or more of the strongest kind adds half a point');
+});
+
+test('no interactions, or none found, leave the follow score as it was', () => {
+  assert.equal(friendTargetTie(FT({ friend_follows_target: true, interactions: I() })), 1);
+  assert.equal(friendTargetTie(FT({ friend_follows_target: true, interactions: null })), 1);
+});
+
+test('a route whose target replied to the friend outranks an equal route with no interactions', () => {
+  const quiet = C('rohan', { i_follow: true, follows_me: true }, { friend_follows_target: true }, {}, 'Rohan');
+  const replied = C('luke', { i_follow: true, follows_me: true }, { friend_follows_target: true, interactions: I({ replies: 2, likes: 3 }) }, {}, 'Luke');
+  assert.deepEqual(rankPaths([quiet, replied], NOW).map((p) => p.friend_id), ['luke', 'rohan']);
+});
+
+test('the reason names the strongest interaction instead of the follow', () => {
+  const r = (i: Partial<Interactions>) =>
+    score(C('luke', { i_follow: true, follows_me: true }, { friend_follows_target: true, interactions: I(i) }, {}, 'Luke'), NOW).reason;
+  assert.equal(r({ replies: 2, likes: 4 }), 'Jess replied to Luke twice last week, and you and Luke follow each other.');
+  assert.equal(r({ mentions: 1 }), 'Jess mentioned Luke once last week, and you and Luke follow each other.');
+  assert.equal(r({ quotes: 3 }), 'Jess quoted Luke 3 times last week, and you and Luke follow each other.');
+  assert.equal(r({ reposts: 1 }), 'Jess reposted Luke once last week, and you and Luke follow each other.');
+  assert.equal(r({ likes: 4, last_at: ago(20) }), 'Jess liked 4 of Luke\'s posts this month, and you and Luke follow each other.');
+  assert.equal(r({ likes: 1, last_at: null }), 'Jess liked 1 of Luke\'s posts recently, and you and Luke follow each other.');
+});
+
+test('a past intro and knowing someone well still lead the reason over interactions', () => {
+  const r = (ft: Partial<FriendTargetSignals>) => score(C('luke', { i_follow: true }, { ...ft, interactions: I({ replies: 1 }) }, {}, 'Luke'), NOW).reason;
+  assert.match(r({ connected_before: true }), /^Luke has introduced people to Jess before/);
+  assert.match(r({ friend_knows_target: 'well' }), /^Luke knows Jess well/);
 });
