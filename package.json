@@ -16,7 +16,8 @@
     "demo:team": "tsx scripts/demo-team.ts",
     "doctor": "tsx scripts/doctor.ts",
     "composio:check": "tsx scripts/composio-check.ts",
-    "save-network": "tsx scripts/save-network.ts"
+    "save-network": "tsx scripts/save-network.ts",
+    "migrate-disk": "tsx scripts/migrate-disk.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

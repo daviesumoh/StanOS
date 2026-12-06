@@ -30,6 +30,8 @@ type Contact = {
   dm_count?: number
   met_count?: number
   sources?: string[]
+  topics?: string[]
+  label?: string
 }
 
 /** An import in `npm run ingest`'s shape, for a user identified by phone. */
@@ -46,6 +48,7 @@ function importFile(user: { n: number; phone: string; handles?: Array<[string, s
     connections: contacts.map((c) => ({
       user_id: userId, person_id: c.id, i_follow: c.i_follow ?? false, follows_me: c.follows_me ?? false,
       dm_count: c.dm_count ?? 0, met_count: c.met_count ?? 0, phone: c.phone ?? null, sources: c.sources ?? ["ig_export"],
+      topics: c.topics, label: c.label,
     })),
   })
 }
@@ -205,6 +208,35 @@ describe("saveImport", () => {
     })
   })
 
+  test("a tie's topics and label are saved; a later import's replace them, and an import without them keeps them", async () => {
+    await inRollback(async (tx) => {
+      const user = { n: 12, phone: "+14165550212" }
+      const priya = (x: Partial<Contact>) => importFile(user, [{ id: id(91), handles: [["instagram", "priya_shah_demo"]], sources: ["imessage"], ...x }])
+      const tie = async () => (await tx<{ topics: string[]; label: string | null }[]>`
+        select topics, label from connections where user_id = ${id(1012)} and person_id = ${seedPerson(PRIYA)}`)[0]
+      await saveImport(tx, priya({ topics: ["hockey", "fundraising"], label: "teammate" }))
+      assert.deepEqual(await tie(), { topics: ["hockey", "fundraising"], label: "teammate" })
+      await saveImport(tx, priya({ topics: ["climbing"] }))
+      assert.deepEqual(await tie(), { topics: ["climbing"], label: "teammate" }, "a newer read of the texts replaces the topics; the label stays")
+      await saveImport(tx, priya({ sources: ["ig_export"] }))
+      assert.deepEqual(await tie(), { topics: ["climbing"], label: "teammate" }, "an import with no topics, e.g. an Instagram export, keeps them")
+      await saveImport(tx, priya({ label: "cofounder" }))
+      assert.equal((await tie()).label, "cofounder", "a newer label replaces the old one")
+    })
+  })
+
+  test("two rows of one file that are one person combine their topics, up to 6, and keep the first label", async () => {
+    await inRollback(async (tx) => {
+      await saveImport(tx, importFile({ n: 14, phone: "+14165550214" }, [
+        { id: id(93), handles: [["instagram", "priya_shah_demo"]], topics: ["hockey", "climbing", "rent"], label: "teammate" },
+        { id: id(94), phone: "+14165550102", sources: ["contacts"], topics: ["climbing", "a", "b", "c", "d"], label: "neighbour" },
+      ]))
+      const [tie] = await tx<{ topics: string[]; label: string }[]>`
+        select topics, label from connections where user_id = ${id(1014)} and person_id = ${seedPerson(PRIYA)}`
+      assert.deepEqual(tie, { topics: ["hockey", "climbing", "rent", "a", "b", "c"], label: "teammate" })
+    })
+  })
+
   test("a contact who is the user themselves is not saved as a connection", async () => {
     await inRollback(async (tx) => {
       const summary = await saveImport(tx, importFile({ n: 8, phone: "+14165550101" }, [
@@ -217,14 +249,18 @@ describe("saveImport", () => {
 
   test("a new phone whose handle belongs to an existing user is refused, and nothing is written", async () => {
     await inRollback(async (tx) => {
-      const people = await count(tx, "people")
       await assert.rejects(
         saveImport(tx, importFile({ n: 9, phone: "+14165550199", handles: [["instagram", "avery_lin_demo"]] }, [
           { id: id(81), name: "Rae", handles: [["instagram", "rae_new_demo"]] },
         ])),
         /already a StanOS user with another phone/,
       )
-      assert.equal(await count(tx, "people"), people)
+      // Counts only this import's rows: other test files commit people while this one runs.
+      const [left] = await tx<{ users: number; people: number; handles: number }[]>`
+        select (select count(*)::int from users where phone = '+14165550199') as users,
+               (select count(*)::int from people where id in (${id(81)}, ${id(2009)})) as people,
+               (select count(*)::int from handles where handle = 'rae_new_demo') as handles`
+      assert.deepEqual(left, { users: 0, people: 0, handles: 0 })
     })
   })
 

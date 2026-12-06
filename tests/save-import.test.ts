@@ -47,6 +47,16 @@ describe("parseImport", () => {
     assert.deepEqual(parsed.handles.map((h) => h.handle).sort(), ["new_user_demo", "rae_demo"])
   })
 
+  it("keeps a tie's topics and label, trimmed, and reads missing or blank ones as none", () => {
+    const parsed = parseImport(mutate((raw) => {
+      raw.connections[0].topics = [" hockey ", "fundraising", "hockey"]
+      raw.connections[0].label = " college roommate "
+      raw.connections[1].label = "  "
+    }))
+    assert.deepEqual([parsed.connections[0].topics, parsed.connections[0].label], [["hockey", "fundraising"], "college roommate"])
+    assert.deepEqual([parsed.connections[1].topics, parsed.connections[1].label], [[], null])
+  })
+
   it("accepts a user with no connections yet", () => {
     const parsed = parseImport(toNetwork([], { id: USER, phone: "+14165550190" }))
     assert.equal(parsed.connections.length, 0)
@@ -80,6 +90,13 @@ describe("parseImport", () => {
     ["a fractional count", (raw) => { raw.connections[0].dm_count = 1.5 }, /connections\[0\]\.dm_count must be a whole number/],
     ["a date that doesn't parse", (raw) => { raw.connections[0].last_dm_at = "last week" }, /connections\[0\]\.last_dm_at must be a date/],
     ["a follow flag that isn't a boolean", (raw) => { raw.connections[0].i_follow = "yes" }, /connections\[0\]\.i_follow must be true or false/],
+    ["topics that aren't a list", (raw) => { raw.connections[0].topics = "hockey" }, /connections\[0\]\.topics must be an array/],
+    ["a topic that isn't text", (raw) => { raw.connections[0].topics = ["hockey", 3] }, /connections\[0\]\.topics\[1\] must be text of 1 to 40 characters/],
+    ["a blank topic", (raw) => { raw.connections[0].topics = [" "] }, /connections\[0\]\.topics\[0\] must be text of 1 to 40 characters/],
+    ["a topic over 40 characters", (raw) => { raw.connections[0].topics = ["x".repeat(41)] }, /connections\[0\]\.topics\[0\] must be text of 1 to 40 characters/],
+    ["more than 6 topics", (raw) => { raw.connections[0].topics = ["a", "b", "c", "d", "e", "f", "g"] }, /connections\[0\]\.topics must hold at most 6/],
+    ["a label that isn't text", (raw) => { raw.connections[0].label = 7 }, /connections\[0\]\.label must be text or null/],
+    ["a label over 30 characters", (raw) => { raw.connections[0].label = "x".repeat(31) }, /connections\[0\]\.label must be at most 30 characters/],
     ["a separate follows list", (raw) => { raw.follows = [{ follower_id: USER, followed_id: USER }] }, /follows must be empty/],
   ]
   for (const [name, change, error] of rejects) {
