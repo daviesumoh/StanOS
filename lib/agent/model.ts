@@ -13,7 +13,7 @@ const TOOL_PARAMETERS: Record<(typeof MODEL_TOOLS)[number], { description: strin
     parameters: {
     type: "object",
     properties: {
-      query: { type: "string" },
+      query: { type: "string", description: "Roles, titles and topics as a bio would state them, comma-separated (\"technical recruiter, talent partner, head of talent\"), not the user's need." },
       filters: {
         type: "object",
         properties: {
