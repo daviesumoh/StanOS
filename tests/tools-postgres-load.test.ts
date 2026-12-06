@@ -71,4 +71,44 @@ describe("tools after a load from Postgres", () => {
     assert.equal(domain("pl-u-bob"), "studio-example.com")
   })
 
+  test("the friend's intro email goes to an address from their own contacts, not another user's", async () => {
+    const { fillNetwork, network } = await import("@/lib/tools/network-data")
+    fillNetwork(network, {
+      people: [person("pl-alice", "Alice"), person("pl-bob", "Bob"), person("pl-carol", "Carol"), person("pl-tara", "Tara Lindqvist")],
+      handles: [
+        { platform: "email", handle: "tara@studio-example.com", person_id: "pl-tara", url: null },
+        { platform: "email", handle: "tara.l@personal-example.com", person_id: "pl-tara", url: null },
+      ],
+      follows: [],
+      users: [
+        { id: "pl-u-alice", person_id: "pl-alice", phone: "+14165550101", name: "Alice", city: null, created_at: null },
+        { id: "pl-u-bob", person_id: "pl-bob", phone: "+14165550102", name: "Bob", city: null, created_at: null },
+        { id: "pl-u-carol", person_id: "pl-carol", phone: "+14165550103", name: "Carol", city: null, created_at: null },
+      ],
+      connections: [
+        tie("pl-u-bob", "pl-tara", ["gmail"], { email_count: 4 }),
+        tie("pl-u-carol", "pl-tara", ["gmail"], { email_count: 2 }),
+        tie("pl-u-alice", "pl-carol", ["contacts"]),
+      ],
+      owners: [
+        { user_id: "pl-u-bob", person_id: "pl-tara", platform: "email", handle: "tara@studio-example.com" },
+        { user_id: "pl-u-carol", person_id: "pl-tara", platform: "email", handle: "tara.l@personal-example.com" },
+      ],
+    } as never)
+    const { createMemoryStore } = await import("@/lib/db/memory")
+    const { blankIntro, openIntro } = await import("@/lib/intros/flow")
+    const { cacheGet } = await import("@/lib/cache")
+    const store = createMemoryStore()
+    store.adoptUser({ phone: "+14165550101", personId: "pl-alice", name: "Alice", userId: "pl-u-alice" })
+    const request = store.insertRequest({ userId: "pl-u-alice", text: "a designer" })
+    const intro = store.insertIntro({ ...blankIntro({ id: "i-tara", userId: "pl-u-alice", requestId: request.id, path: { intro_id: "", friend_id: "pl-carol", target_id: "pl-tara", score: 1, reason: "" } }), status: "asking_target", friend_answer: "yes", target_answer: "yes" } as never)
+    const sent: string[] = []
+    const messenger = { send: async (to: string, text: string) => { sent.push(`${to}: ${text}`); return { messageId: "m", chatId: "c" } }, group: async () => { throw new Error("no group") } }
+    await openIntro({ store, intro, messenger })
+    const code = sent.find((l) => l.startsWith("+14165550103: "))?.match(/\/m\/([0-9a-f]+)$/)?.[1]
+    assert.ok(code, sent.join("\n"))
+    const mailto = decodeURIComponent(cacheGet<string>("mailto", code!) ?? "")
+    assert.match(mailto, /^mailto:tara\.l@personal-example\.com\?/)
+    assert.doesNotMatch(mailto, /studio-example/)
+  })
 })
