@@ -1,3 +1,4 @@
+import { appUrl } from "@/lib/app-url"
 import { linkMessagingAccount } from "@/lib/account/activity"
 import { currentUser } from "@/lib/auth/cookie"
 import { connectSecret, verifyConnectToken } from "@/lib/connect-token"
@@ -20,7 +21,7 @@ export async function POST(request: Request) {
   if (token && !tokenUserId) return Response.json({ error: "connect link is missing or expired" }, { status: 401 })
   if (provider === "x") {
     if (!browserForm(request)) return Response.json({ error: "Use the X authorization flow." }, { status: 400 })
-    return Response.redirect(new URL("/connect/x", request.url), 303)
+    return Response.redirect(appUrl("/connect/x", request), 303)
   }
   const store = getStore()
   const session = tokenUserId ? null : await currentUser()
@@ -87,7 +88,7 @@ function browserForm(request: Request) {
 }
 
 function done(request: Request, provider: string, detail: Record<string, string> = {}) {
-  const url = new URL("/connect", request.url)
+  const url = appUrl("/connect", request)
   url.searchParams.set("saved", provider)
   for (const [key, value] of Object.entries(detail)) url.searchParams.set(key, value)
   return Response.redirect(url, 303)
@@ -95,7 +96,7 @@ function done(request: Request, provider: string, detail: Record<string, string>
 
 function fail(request: Request, provider: string, error: string, form: FormData) {
   const back = provider === "export" ? "/connect/export" : provider === "stan" ? "/connect/stan" : "/connect/x"
-  const url = new URL(back, request.url)
+  const url = appUrl(back, request)
   url.searchParams.set("error", error)
   for (const key of ["token", "source"]) {
     const value = String(form.get(key) ?? "")

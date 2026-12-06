@@ -59,7 +59,11 @@ export function normalizeHandle(input: string) {
   const trimmed = input.trim()
   if (!trimmed) return ""
   const withoutAt = trimmed.replace(/^@+/, "")
+  // A link (instagram.com/name, https://x.com/name, linkedin.com/in/name): its last path part.
+  // A dot alone doesn't make a link: "mike.jones" is an Instagram username.
+  const looksLikeLink = withoutAt.includes("://") || /^(www\.)?[a-z0-9-]+\.(com|ca|co|net|org|io|me|tv)(\.[a-z]{2})?\//i.test(withoutAt)
   try {
+    if (!looksLikeLink) throw new Error("not a link")
     const url = new URL(withoutAt.includes("://") ? withoutAt : `https://${withoutAt}`)
     if (url.hostname.includes(".")) {
       const parts = url.pathname.split("/").filter(Boolean)
