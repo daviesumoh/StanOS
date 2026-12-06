@@ -196,6 +196,7 @@ async function save(tx: postgres.TransactionSql, a: XActivity): Promise<XActivit
 
 export type StaleXHandle = {
   handle: string
+  person_id: string
   /** Known when an earlier lookup saved it; then posts can be read without a lookup. */
   x_id: string | null
   /** The profile hasn't been read within the window (or ever). */
@@ -212,7 +213,7 @@ export async function staleXHandles(sql: postgres.Sql | postgres.TransactionSql,
   if (!Number.isInteger(o.days) || o.days < 1) throw new Error("days must be a whole number of at least 1")
   const limit = Math.min(Math.max(o.limit ?? 10_000, 1), 10_000)
   const rows = await sql<StaleXHandle[]>`
-    select h.handle, h.platform_user_id as x_id,
+    select h.handle, h.person_id, h.platform_user_id as x_id,
            coalesce(h.profile_read_at < now() - make_interval(days => ${o.days}), true) as profile,
            coalesce(s.scraped_at < now() - make_interval(days => ${o.days}), true) as posts
     from handles h
@@ -223,6 +224,27 @@ export async function staleXHandles(sql: postgres.Sql | postgres.TransactionSql,
     order by (h.profile_read_at is null or s.scraped_at is null) desc, least(h.profile_read_at, s.scraped_at), h.handle
     limit ${limit}`
   return [...rows]
+}
+
+/**
+ * Batches of about `size` handles in which one person's handles are never split: saving a batch
+ * replaces each of its people's engagement whole, so a person's other account in a later batch
+ * would wipe what this one saved. A person with more handles than `size` gets a batch of their own.
+ */
+export function batchByPerson<T extends { person_id: string }>(items: T[], size: number): T[][] {
+  const groups = new Map<string, T[]>()
+  for (const item of items) {
+    const g = groups.get(item.person_id)
+    if (g) g.push(item); else groups.set(item.person_id, [item])
+  }
+  const batches: T[][] = []
+  let current: T[] = []
+  for (const g of groups.values()) {
+    if (current.length && current.length + g.length > size) { batches.push(current); current = [] }
+    current.push(...g)
+  }
+  if (current.length) batches.push(current)
+  return batches
 }
 
 /**
