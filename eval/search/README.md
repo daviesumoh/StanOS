@@ -25,7 +25,7 @@ ranking labelling page before tuning the 0.3 weight.
 
 - **Model:** 24 MB, downloaded once to `~/.cache/stanos-models`.
 - **Speed:** cold start about 6 s (download plus load); warm load about 150 ms; 40 bios embed in about 35 ms on an M-series Mac.
-- **Dependency:** `@huggingface/transformers` is an optional dependency and is imported lazily. `onnxruntime-node` is about 290 MB on disk, so don't load it in the Vercel request path. Embed in the job runner, store the vectors in `person_embeddings` (pgvector, migration `20261205120000`), and query with `match_people`.
+- **Dependency:** `@huggingface/transformers` is an optional dependency and is imported only when `embed()` runs, so a normal Next request does not load onnxruntime. `STANOS_SEARCH=hybrid` is what turns semantic `search_people` on. Vectors can also be stored in `person_embeddings` (pgvector, migration `20261205120000`).
 
 ## Proposed uses not wired in yet
 

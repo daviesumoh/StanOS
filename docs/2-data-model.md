@@ -108,7 +108,9 @@ Primary key `(person_id, platform)`.
 | web_token | text, null, unique | 32 hex characters; for a web card sign-up, whom StanOS never texts |
 | name | text | |
 | city | text | |
-| email | text, null, unique | Lowercased; from web sign-up. iMessage sign-up has none |
+| email | text, null, unique | Lowercased. Web sign-up and the iMessage sign-up both ask for it (`lib/auth/signup-turn.ts`). Distinct from `imessage_email`, which is an Apple ID handle |
+| password_salt, password_hash | text, null | Set together, by "web login" or the web form. Never collected as a normal sign-up text, because it would sit in the chat |
+| socials_skipped | bool | True when sign-up finished with SKIP instead of handles |
 | intents | text[] | Any of `intros`, `collabs`, `sales`, `events`; empty by default |
 | note | text, null | What the user wants, in their words; at most 1000 characters |
 | onboarded | bool | False until sign-up is finished |
@@ -119,8 +121,8 @@ Primary key `(person_id, platform)`.
 | Column | Type | Notes |
 | --- | --- | --- |
 | user_id | uuid fk → users | |
-| provider | text | `x`, `instagram`, `linkedin`, `gmail`, `stan`, `kernel:luma`, `kernel:linkedin`, `kernel:instagram`, `google_calendar`, `luma_host`, `eventbrite`, `browser:luma`; `gmail:<id>`, `google_calendar:<id>` and `outlook:<id>`, one row per connected account; `ics:<hash>` for an Apple Calendar link (10 hex characters of the link's hash); `import:<kind>` for an uploaded export (`instagram`, `facebook`, `linkedin`, `contacts`, `calendar`, `mbox`, `x`, `tiktok`, `snapchat`, `telegram`, `whatsapp`, `discord`) |
-| external_id | text | Composio connection id, Stan account id, or Kernel profile id |
+| provider | text | `x`, `instagram`, `linkedin`, `gmail`, `stan`, `google_calendar`, `luma_host`, `eventbrite`, `browser:luma`, `outlook`, `contacts`; `gmail:<id>`, `google_calendar:<id>`, and `outlook:<id>`, one row per connected account; `ics:<hash>` for an Apple Calendar link; `import:<kind>` for an uploaded export. The check constraint also allows `kernel:luma`, `kernel:linkedin`, and `kernel:instagram`. Nothing in the server writes those rows, and `read_logged_in_page` does not use them |
+| external_id | text | Composio connection id, or the Stan store URL. The kernel profile id this column was designed for is unused |
 | status | text | `active`, `expired` (the provider stopped honouring the sign-in; ask the user to reconnect), `revoked` |
 | connected_at | timestamptz | |
 

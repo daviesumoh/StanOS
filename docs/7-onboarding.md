@@ -2,30 +2,26 @@
 
 How someone goes from a first text to a StanOS that knows their network, with every source opt-in,
 explained in one line, and removable by text. Code: `lib/onboarding/optin.ts`, `lib/sync/*`.
-This is a living spec: amend the "Later" table as sources land (Davies, #1 and #62).
+The offer text is built in `offerConnections`. Amend the "Later" table when a source in it ships.
 
 ## The first texts
 
-On mobile, the site's entry point opens Messages. Login, signup, and profile onboarding URLs
-show the same messaging handoff instead of web forms. The agent gets the phone identity from
-the incoming message, then asks for the remaining details below; no web account or password
-is required to start or resume the conversation. Desktop web authentication remains available.
+On mobile, the site's text button opens Messages to +1 (949) 232-2007. Desktop sign-up and login stay on the web (`/signup`, `/login`). The phone identity comes from the incoming message. `lib/auth/signup-turn.ts` asks for the rest. No password is required to start.
 
-1. **"What's your name?"**, then **"What's your email?"**.
-2. **Handles:** "Send whichever you want to connect: LinkedIn, X, Instagram, or TikTok", or SKIP.
-   Instagram + X start the public following-list read (Apify, cached 7 days).
-3. **The offer**, in the same reply as the last step:
-   > Want better intros? Connect what you'd like me to use (reply 1, 2, both, or SKIP):
+1. A greeting ("hi") also offers web sign-up, once, with a link to `/signup` and the network map. Then **"What's your name?"** A name that is not a greeting is accepted and the next question is **"What's your email?"**
+2. **Handles.** The exact ask lists each app on its own line: `ig @name`, `x @name`, `tiktok @name`, `linkedin.com/in/name`, or SKIP. A bare `@name` gets "Which app is @name on?" Instagram or X enqueues a `scrape` job. With `APIFY_TOKEN`, public following lists are cached 7 days.
+3. **The offer**, appended when that step finishes and Composio is configured. It is not sent when `COMPOSIO_API_KEY` is missing. The reply choices are the numbers, "all", or SKIP:
    > 1. Google: who you email and meet (names and dates only, never what you wrote). I'll also spot the Luma, Eventbrite and Partiful events on your calendar.
-   > 2. Eventbrite: your upcoming tickets, so I can line up intros before you go.
+   > 2. Outlook: who you email and meet in Outlook (names and dates only).
+   > 3. Eventbrite: your upcoming tickets, so I can line up intros before you go.
+   > 4. Your phone contacts: text "add contacts" and I'll show you how.
    > Text "what do you know about me" anytime to see or remove it.
-4. A pick sends Composio sign-in links. When the sync finishes, StanOS texts what it found
-   ("Google is synced: 214 people you've emailed, 38 you've met").
+4. A pick sends Composio sign-in links, except contacts, which returns the vCard instructions. When a sync finishes, StanOS texts what it found.
 
 **No password over text.** It would sit in the chat history. Someone who wants the web app texts
 **"web login"** and sets one then.
 
-Only a pure pick answers the offer ("1", "google", "both", "connect eventbrite"). Anything else,
+Only a pure pick answers the offer ("1", "google", "all", "connect eventbrite"). Anything else,
 including "disconnect google" or a question that mentions Google, goes on to the normal flow. The
 offer lasts 12 hours and is answered once.
 
@@ -41,8 +37,10 @@ When StanOS finds no way in ("nobody in your network is connected to them yet"),
 | Gmail | Composio (Google sign-in) | Sent mail headers for a year: who and when, never bodies | `email_count`, `last_email_at` per person |
 | Google Calendar | Composio | Events: attendees (meetings of 8 or fewer), times, links | `met_count`, `last_met_at`; upcoming event links |
 | Google Contacts | Composio (with Gmail) | Names, emails, phones | `in_contacts`, phone numbers |
+| Outlook mail and calendar | Composio | Names and dates only, same rule as Google | `outlook` / `outlook_calendar` ties |
 | Eventbrite | Composio (OAuth) | `users/me/orders`, future only: event name, date, URL | Event heads-ups (below) |
-| Luma, Partiful, Meetup, Eventbrite pages | Calendar invites carry the link; or the user texts it | The public event page | Hosts and visible guests → paths |
+| Phone contacts | vCard attached in iMessage, or the export steps from "add contacts" | Names, numbers, emails. Matched by phone or email, never by name alone | `phone_contacts`. "disconnect contacts" removes them |
+| Luma, Partiful, Meetup, Eventbrite pages | Calendar invites carry the link; or the user texts it | The public event page | Hosts and the guests that page shows → paths |
 | Instagram, X following lists | Handles at sign-up; Apify | Public following lists | `follows` both ways |
 
 **Event heads-ups:** an event on the calendar within two days, or an Eventbrite ticket within
@@ -56,21 +54,18 @@ cover the events someone RSVPed to.
 
 - **"what do you know about me"**: name and handles, each source connected or not, counts per
   source, and the size of their network.
-- **"disconnect google"** / **"disconnect eventbrite"**: stops the sync, deletes the Composio
-  connection (the tokens), and drops what that source added. A tie only that source gave is
-  removed; email counts go with Gmail, meetings with Calendar. Ties from other sources stay.
-  Logged in the network overlay, so a restart doesn't bring it back.
-- **Gap:** person rows created from Gmail (a contact's name and email) stay until the Postgres
-  store (#2) can delete people no one else references.
+- **"disconnect google"**, **"disconnect outlook"**, **"disconnect eventbrite"**, **"disconnect contacts"**: stops that sync, deletes the Composio connection when there is one, and drops ties that source added. Ties from other sources stay.
+- **Gap:** person rows created only from Gmail (a name and an email) are not deleted just because the source is disconnected, if another row still references them.
 
-## Later (amend as sources land)
+## Sources that were still ahead of the first spec
 
-| Source | Route | Blocker / owner |
+| Source | Route | Where it stands |
 |---|---|---|
-| X via Composio (per user) | Sign-in, following list, DMs (30 days) | Built and tested by Davies; one X app or two (#1) |
-| Instagram via Composio | DMs and send (24-hour window) | Business/creator accounts only; Davies (#62) |
-| LinkedIn | Data export upload (Connections.csv, messages) | Export takes ~24 h; upload page |
-| Instagram / X / TikTok exports | Upload the archive zip | `npm run ingest` exists; needs a web upload |
-| Phone contacts | Share a contact card (vCard) in iMessage | Linq attachment parsing |
-| Event look-ahead | Public Luma city pages and Eventbrite search for the user's topics | Discovery, not sign-in; ~2–3 h |
-| Engagement ties (replies, quotes, mentions) | X API, Composio | Davies's ranking proposal (#62) |
+| X via Composio (per user) | Sign-in at `/connect` and `/api/accounts/x/complete`. Needs `COMPOSIO_TWITTER_AUTH_CONFIG_ID` | Built. Separate from the @StanOS bot at `/api/x/login` |
+| @StanOS DMs | Encrypted X Chat, keys on the data volume (`lib/x/chat.ts`) | Built. Classic polling is still in `lib/x/poll.ts` |
+| Export upload | `/connect/export` and `lib/ingest/upload.ts`, same parsers as `npm run ingest` | Built for the kinds in `lib/ingest/detect.ts`, including LinkedIn, Instagram, X, and TikTok |
+| Phone contacts | vCard in the thread (`lib/onboarding/contacts.ts`) | Built. "add contacts" explains the iPhone export |
+| Instagram DMs via Composio | Send inside the 24-hour window | Not built. Business and creator accounts only, if it is added |
+| Event look-ahead | Public Luma city pages and Eventbrite search | Not built. A pasted link and calendar invites work |
+| Engagement ties (replies, quotes, mentions) | Would feed `rank.ts` | Not built. See [Data and intelligence](6-data-and-intelligence.md), which is a proposal |
+| Logged-in LinkedIn or Instagram pages | `read_logged_in_page` | Stub. Screenshots work |

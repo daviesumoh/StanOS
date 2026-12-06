@@ -1,5 +1,7 @@
 # Rohan — Issue #2
 
+**Status:** the nine tasks below shipped. The gateway, tool types, agent loop, job runner, reply routing, `send_ask`, `open_intro`, sign-up, and account connect are in `lib/gateway`, `lib/agent`, `lib/intros`, `lib/jobs`, and `lib/auth`. This note is the original plan. Where it says "stubs" or "until the migration exists," trust the code and [Agent and ranking](docs/3-agent-and-ranking.md). `read_logged_in_page` is still the stub this plan described. Production is one Railway process, not "Next.js on Vercel" as the whole app.
+
 Messaging and the agent: Linq gateway, agent loop, approvals, and sending.
 
 You own the tool registry and the loop that calls it. Each tool's implementation belongs to whoever owns that area. Davies owns the schema, scrapers, and network reads ([issue #1](https://github.com/daviesumoh/StanOS/issues/1)). Luke owns ranking, `find_paths`, drafts, the system prompt, and the Stan connector ([issue #3](https://github.com/daviesumoh/StanOS/issues/3)).

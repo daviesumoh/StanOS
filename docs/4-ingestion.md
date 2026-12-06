@@ -86,13 +86,14 @@ flowchart LR
 
 The columns are in `20261205130000_ingest_sources.sql`.
 
-## Specs for what isn't built
+## Live sources and the gaps
 
-### Apify: sign-up and target following lists (tasks 4 and 5)
+### Apify: sign-up and target following lists
 
-Back on for the hackathon. `lib/tools/scrape.ts`, only when `APIFY_TOKEN` is set:
-- **Sign-up:** after a user texts their Instagram and X handles, the scrape job pulls who they follow. Each account becomes a person and a connection (`i_follow`), plus a follow edge others can route through. The user hears "You're set up. I can see N accounts you follow."
-- **Targets:** `find_paths` first pulls who each target follows (Instagram, else X), keeping only accounts already in the network. If the run finishes within `STANOS_APIFY_WAIT_MS` (20 s), the path is used right away. Otherwise the agent replies "Checking who @x follows on Instagram…", and when the run lands StanOS ranks again and texts the proposal (a `slow_tool` job with the intro, so YES works).
+`lib/tools/scrape.ts`, only when `APIFY_TOKEN` is set:
+
+- **Sign-up:** after a user sends an Instagram or X handle, the scrape job pulls who they follow. Each account becomes a person and a connection (`i_follow`), plus a follow edge others can route through. The thread says "Got it: … On it." immediately. When the job finishes it says "You're set up. I can see N accounts you follow." Without a token the job still closes sign-up with "You're set up."
+- **Targets:** `find_paths` pulls who each target follows (Instagram, else X), keeping accounts already in the network. If the run finishes within `STANOS_APIFY_WAIT_MS` (20 seconds), the path is used immediately. Otherwise the scripted model says it is checking who they follow and will text back. When the run lands, StanOS ranks again and texts the proposal.
 - **Budget:** $0.50 cap per run; `STANOS_APIFY_MAX_RUNS` (30) per server process; each target at most once per process.
 - **Writes:** go through `addConnection` and `addFollow` in `lib/tools/network-data.ts`, which save to Postgres with `STANOS_STORE=postgres`.
 - **Actors:** in `ACTORS` (`lib/ingest/apify.ts`), one line each to swap. The Instagram following actor claims to work without a login; check it on one account first.
@@ -134,11 +135,11 @@ Attendee lists are never public, and public event search was shut down in 2019. 
   - Reportedly, **from Dec 20, 2026** the export drops emails, company and title. Export ours before then.
   - Mutual connections with a target come from a screenshot of the target's "mutual connections" page, taken by the user.
 - **Instagram "Followed by …"** on a target's profile is the cheapest friend → target signal there is. The user screenshots it; OCR reads it, then `lib/embed/match.ts` matches names to the user's connections.
-- Kernel (Davies, #1 task 10) reads these logged-in pages in a persistent browser per user. Until it lands, the user's screenshot.
+- There is no hosted browser session. `read_logged_in_page` always returns not connected. Until something actually connects those sites, the user's screenshot is the path.
 
 ### Browser agent: fast, and the user's own browser
 
-`lib/ingest/browser/` drives the user's installed Chrome with a persistent profile, so it carries the user's own sign-ins. It has playbooks for event pages the user sends (Luma). Instagram "Followed by" and LinkedIn mutuals go through Kernel instead (Davies, #1 task 10).
+`lib/ingest/browser/` drives the user's installed Chrome with a persistent profile, so it carries the user's own sign-ins. It has playbooks for event pages the user sends (Luma). It does not log into Instagram or LinkedIn. Those "Followed by" and mutuals screens are screenshots, read by `lib/ingest/screenshot.ts` on macOS. The helper is tested against a local page.
 
 - **Data first:** it records the JSON responses the page loads for that user (the "network tab"). It takes screenshots too, and falls back to OCR when nothing matches.
 - **Pace:**
@@ -149,7 +150,7 @@ Attendee lists are never public, and public event search was shut down in 2019. 
   - Those logs are the training data for a learned agent: reward = correct rows per second.
   - A model only needs to step in when a playbook stops matching. It proposes a new response pattern, which is checked against the screenshot's OCR.
   - We don't need RL this weekend.
-- **Hosted version (later):** Kernel or Browserbase with a per-user persistent profile, the same playbooks, and `accounts.browser:*` grants per site.
+- **Hosted version:** not built. A per-user persistent profile would need its own decision. The `kernel:*` account providers in the schema are unused.
 
 ### Spotify
 
@@ -168,7 +169,7 @@ Skip for now. Since February 2026, development mode needs Premium, allows 5 user
 
 ## Embeddings
 
-`lib/embed/` runs `all-MiniLM-L6-v2` locally (24 MB, about 150 ms per load after the first, 40 bios in about 35 ms). It's an optional dependency, for the job runner rather than Vercel functions.
+`lib/embed/` runs `Xenova/all-MiniLM-L6-v2` locally (about 23 MB, q8, cached under `~/.cache/stanos-models`). It is an optional dependency and is imported only when something calls `embed()`, so the Next server does not load onnxruntime on ordinary requests. `STANOS_SEARCH=hybrid` turns it on for `search_people`. Without it, search is keywords. The eval numbers below are from the seed, not from production traffic.
 
 Search eval on the seed (15 niche queries, `npm run eval:search`):
 
