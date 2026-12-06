@@ -71,7 +71,7 @@ Each source does one job. "Tested" means a real call was made on 5 or 6 December
 
 | Source | What it gives StanOS | Limits found | Cost | Status |
 | --- | --- | --- | --- | --- |
-| **X, via Composio** (StanOS's own X app) | Who the user follows, as full profile rows. DM threads with sender and time. Sending DMs as the user. | DM history goes back 30 days only. A DM to someone who doesn't follow the user can be refused, depending on their settings. | X bills per item returned; $0.01 per DM event (#53) | Tested: sign-in, following, DM read, DM send |
+| **X, via Composio** (StanOS's own X app) | Who the user follows, as full profile rows. DM threads with sender and time. Sending DMs as the user. | The classic DM API returns only the last 30 days, and nothing from conversations X has moved to encrypted X Chat (#60). The test account's inbox came back empty, so X DM counts can't be relied on at sign-up. A DM to someone who doesn't follow the user can be refused, depending on their settings. | X bills per item returned; $0.01 per DM event (#53) | Tested: sign-in, following, DM read (empty), DM send |
 | **Instagram, via Composio** | DM threads with participants and times, years deep. Comments on the user's posts. Profile and media. | Business and Creator accounts only. Sending only within 24 hours of the other person's last message. No following list. | Free | Tested: DMs, profile, send |
 | **Google, via Composio** | Email and meeting counts per person, and contacts | Headers only, never message bodies | Free | In `lib/sync` (Luke) |
 | **SocialCrawl** | Following lists for Instagram and X, profiles (with engagement rate and category), LinkedIn people search | No LinkedIn connections or mutuals | Instagram following: 5 credits a page (~50–75 rows). X: 1 credit a page. Profile: 1 credit. LinkedIn search: 10 credits per 10 people. About $0.003 a credit | Tested: matched 100% of Apify's rows on the same list |
@@ -132,7 +132,7 @@ Doc 3's formula stays: tie(user → friend) × tie(friend → target) × availab
 
 ### Person brief (the contact card)
 
-Shown when StanOS proposes someone. Named "brief" because "card" already means the StanOS QR card (#45).
+Shown when StanOS proposes someone. Named "brief" because "card" already means the StanOS QR card (#45). The public half is the same kind of text as the walk-up brief sent after an intro connects (`lib/intros/brief.ts`, #61), so both should read from `person_briefs` instead of writing their own.
 
 - **Public half (`person_briefs`, shared):**
   - who they are and what they post about;
@@ -237,7 +237,7 @@ A connector-app demo would show "ask about your inbox". This one shows that Stan
 
 1. **Connect.** Luke texts StanOS. It replies with one link that connects X and Instagram through Composio, using the StanOS X app.
 2. **"Here's your world."** Within a minute, StanOS texts back what it worked out, not a list of what it imported:
-   > You're closest to Rohan (DMs on X and Instagram, last this week) and Davies (mutual on both, DMs on Instagram). You mostly follow Toronto founders and creators.
+   > You're closest to Rohan (DMs on Instagram, last this week, and you follow each other on X) and Davies (mutual on both). You mostly follow Toronto founders and creators.
 
    This is the first moment that sets StanOS apart. It reads tie strength from behaviour on both platforms and ranks people with a reason. For the three of us, X and Instagram accounts are joined through the handles listed in `STANOS_DEMO_TEAM`, which counts as proof. For anyone else, the rules in Identity resolution apply, and a join StanOS can't prove shows up as a question to the user instead.
 3. **Ask.** Luke: "find me a Toronto skincare creator, 20k–100k, for a collab."
@@ -253,7 +253,7 @@ A connector-app demo would show "ask about your inbox". This one shows that Stan
 | Piece | Exists | To build | Owner |
 | --- | --- | --- | --- |
 | Connect link for X and Instagram | Composio sign-in (`lib/sync/composio.ts`), StanOS X app | One link page for both toolkits; save the connection in `accounts` | Davies |
-| Sign-up import | `saveFollowingList`, `saveImport` (#48) | X following and DM counts; Instagram DM counts → `interactions` | Davies |
+| Sign-up import | `saveFollowingList`, `saveImport` (#48) | X following; Instagram DM counts → `interactions`. X DM counts only if the classic DM API returns any for that user | Davies |
 | "Here's your world" message | Ranking signals in `rank.ts` | A summary that orders people by tie strength and names the top affiliations | Luke |
 | Identity rules | Merge on handle, email, phone, full name (`lib/ingest/merge.ts`) | Personal-website signal, `identity_links`, the confirm question | Davies |
 | Match over known people | `person_embeddings`, `match_people`, local embedder | Embed every person at import; filters from the parsed request | Davies |
@@ -273,7 +273,8 @@ The demo needs the store in Postgres (#2), because the import writes to Postgres
 
 ## Open questions
 
-1. **One X app or two.** Luke's app sends @StanOS's DMs and Davies's app handles user sign-in through Composio. Asked on #1.
-2. **Private ties across users.** Can user B's private ties decide that StanOS asks B on user A's behalf (rule above)?
-3. **X cost per following page.** X bills per item returned. This needs measuring on the first 10 sign-ups before reading followers too.
-4. **Instagram for personal accounts.** Composio's Instagram works only for Business and Creator accounts. Personal accounts fall back to SocialCrawl for following, and to the Instagram export for DMs.
+1. **X DMs for tie strength.** If most X accounts are on encrypted X Chat, the user's X DM history is unreadable: only a device holding the user's keys can decrypt it. X then contributes follows and mutuals, and DM signals come from Instagram and exports.
+2. **One X app or two.** Luke's app sends @StanOS's DMs and Davies's app handles user sign-in through Composio. Asked on #1.
+3. **Private ties across users.** Can user B's private ties decide that StanOS asks B on user A's behalf (rule above)?
+4. **X cost per following page.** X bills per item returned. This needs measuring on the first 10 sign-ups before reading followers too.
+5. **Instagram for personal accounts.** Composio's Instagram works only for Business and Creator accounts. Personal accounts fall back to SocialCrawl for following, and to the Instagram export for DMs.
