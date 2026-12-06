@@ -63,6 +63,7 @@ erDiagram
 | platform_user_id | text, null | The platform's own id. Usernames change and this doesn't. Most exports give only usernames, so it can be null; the X archive gives only ids, so those rows wait for a lookup to fill `handle` |
 | followers | int | Audience on this platform |
 | url | text | |
+| verified_at | timestamptz, null | Set when the handle came from the person's own sign-in (X, Instagram Business or Creator), so it is proven theirs. Null for a typed or scraped handle. Requires `platform_user_id` |
 | updated_at | timestamptz | |
 
 Primary key `(platform, handle)`. A handle always resolves to one person. `(platform, platform_user_id)` is unique when set, so a renamed account updates its row instead of creating a second person.
@@ -101,6 +102,10 @@ Primary key `(person_id, platform)`.
 | phone | text, unique | E.164; taken from the first iMessage |
 | name | text | |
 | city | text | |
+| email | text, null, unique | Lowercased; from web sign-up. iMessage sign-up has none |
+| intents | text[] | Any of `intros`, `collabs`, `sales`, `events`; empty by default |
+| note | text, null | What the user wants, in their words; at most 1000 characters |
+| onboarded | bool | False until sign-up is finished |
 | created_at | timestamptz | |
 
 **`accounts`**: services a user has connected.
@@ -108,9 +113,9 @@ Primary key `(person_id, platform)`.
 | Column | Type | Notes |
 | --- | --- | --- |
 | user_id | uuid fk → users | |
-| provider | text | `x`, `gmail`, `stan`, `kernel:luma`, `kernel:linkedin`, `kernel:instagram`, `google_calendar`, `luma_host`, `eventbrite`, `browser:luma` |
+| provider | text | `x`, `instagram`, `linkedin`, `gmail`, `stan`, `kernel:luma`, `kernel:linkedin`, `kernel:instagram`, `google_calendar`, `luma_host`, `eventbrite`, `browser:luma` |
 | external_id | text | Composio connection id, Stan account id, or Kernel profile id |
-| status | text | `active`, `revoked` |
+| status | text | `active`, `expired` (the provider stopped honouring the sign-in; ask the user to reconnect), `revoked` |
 | connected_at | timestamptz | |
 
 Primary key `(user_id, provider)`.
