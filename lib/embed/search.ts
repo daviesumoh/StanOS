@@ -48,12 +48,17 @@ export function passes(p: SearchablePerson, f: SearchFilters = {}): boolean {
   return true
 }
 
-/** Share of query words found in the person's text (prefix match, so "tutorial" hits "tutorials"). */
+/**
+ * Share of query words found in the person's text. Prefixes match ("tutorial" hits "tutorials"),
+ * and a word of 5+ letters also matches inside a longer one ("waterloo" in "@uwaterloo"); shorter
+ * ones don't, or "cs" would match "physics".
+ */
 export function keywordScore(query: string, p: SearchablePerson): number {
   const q = words(query)
   if (q.length === 0) return 0
   const t = words(personText(p))
-  return q.filter((w) => t.some((x) => x.startsWith(w) || w.startsWith(x) && x.length >= 4)).length / q.length
+  const found = (w: string) => t.some((x) => x.startsWith(w) || (w.startsWith(x) && x.length >= 4) || (w.length >= 5 && x.includes(w)))
+  return q.filter(found).length / q.length
 }
 
 /** Today's stub behaviour: every query word must appear. */
