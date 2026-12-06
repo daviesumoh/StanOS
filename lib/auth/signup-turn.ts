@@ -1,6 +1,8 @@
 export const SOCIAL_ASK =
   "Which accounts do you have? Send just the ones you use, each with its app, like:\nig @name\nx @name\ntiktok @name\nlinkedin.com/in/name\nOr text SKIP."
 
+const site = () => (process.env.STANOS_PUBLIC_URL || "https://stanos-production.up.railway.app").replace(/\/$/, "")
+const WEB_OFFER_TEXT = () => `Hey! I'm StanOS. We can set you up right here, or on the web if that's easier, where you can also see your network mapped out: ${site()}/signup\n\nWhat's your name?`
 const GREETING = /^(hi|hey|hello|yo|sup|hiya|start|help)[.!?\s]*$/i
 const SKIP = /^(skip|none|later|not now|no thanks|no)[.!?\s]*$/i
 
@@ -34,7 +36,8 @@ export function continueSignup(state: SignupState, text: string): SignupAdvance 
 
   const message = text.trim()
   if (!state.name) {
-    if (!isName(message)) return { done: false, reply: "What's your name?" }
+    // The first hello also offers the web sign-up, once: some people find it easier, and it shows their network.
+    if (!isName(message)) return { done: false, reply: GREETING.test(message) || !message ? WEB_OFFER_TEXT() : "What's your name?" }
     return { done: false, reply: "What's your email?", name: cleanName(message) }
   }
   if (!state.email) {

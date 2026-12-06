@@ -153,3 +153,14 @@ describe("handles with their apps", () => {
     assert.deepEqual(bareHandles("ig @a @b"), ["b"])
   })
 })
+
+describe("text sign-up offers the web once", () => {
+  it("the first hello links the web sign-up; a later non-name just asks the name", async () => {
+    const { continueSignup } = await import("@/lib/auth/signup-turn")
+    const empty = { name: null, email: null, hasPassword: false, handles: [] }
+    const first = continueSignup(empty, "hey")
+    assert.ok(!first.done && /on the web[\s\S]*network mapped out: https:\/\/\S+\/signup\n\nWhat's your name\?$/.test(first.reply), JSON.stringify(first))
+    const again = continueSignup(empty, "@luke")
+    assert.ok(!again.done && again.reply === "What's your name?")
+  })
+})

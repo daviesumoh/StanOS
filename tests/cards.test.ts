@@ -60,14 +60,18 @@ describe("StanOS cards", () => {
     }
     const code = (await say(LUKE, "my card")).match(/\/c\/([A-Z0-9]{6})/)![1]
     await say(BOB, `Hi StanOS! Luke's card: ${code}`)
-    assert.match(await say(BOB, "Bob"), /Want me to start a group chat with you and Luke\? YES or NO\./)
-    const done = await say(BOB, "yes")
-    assert.match(done, /You're in a group with Bob, Luke/)
-    assert.deepEqual(new Set(groups[0]), new Set([BOB, LUKE]))
+    // The scan is a referral: Bob and Luke are linked both ways before Bob answers anything.
     const bob = network.users.find((u) => u.phone === BOB)!
     const luke = network.users.find((u) => u.phone === LUKE)!
-    assert.ok(network.connections.some((c) => c.user_id === luke.id && c.person_id === bob.person_id && (c as { met_count?: number }).met_count === 1))
-    assert.match(await say(BOB, "ig @bobby x @bobby_x"), /On it/) // then normal sign-up continues
+    const tie = (a: { id: string }, p: string) => network.connections.find((c) => c.user_id === a.id && c.person_id === p) as { met_count?: number; label?: string } | undefined
+    assert.equal(tie(luke, bob.person_id)?.met_count, 1)
+    assert.equal(tie(bob, luke.person_id)?.label, "met via Luke's StanOS card")
+    // His name, then the chat opens at once (no YES: he scanned, Luke shared), then sign-up.
+    const done = await say(BOB, "Bob")
+    assert.match(done, /^Nice to meet you, Bob! You're in a group with Bob, Luke/)
+    assert.match(done, /Instagram and X handles/)
+    assert.deepEqual(new Set(groups[0]), new Set([BOB, LUKE]))
+    assert.match(await say(BOB, "ig @bobby x @bobby_x"), /On it|email/) // then normal sign-up continues
   })
 
   it("unknown codes and your own card are handled", async () => {
@@ -102,7 +106,7 @@ describe("card sign-up guards", () => {
     const code = (await say(LUKE, "my card")).match(/\/c\/([A-Z0-9]{6})/)![1]
     await say("+14165550093", `Hi StanOS! Luke's card: ${code}`)
     assert.equal(await say("+14165550093", "hi!"), "Hey! What's your first name?")
-    assert.match(await say("+14165550093", "Dana"), /Nice to meet you, Dana\./)
+    assert.match(await say("+14165550093", "Dana"), /Nice to meet you, Dana!/)
     // Left-over state for the owner (from before they were recognised) is ignored.
     const luke = network.users.find((u) => u.phone === LUKE)!
     cacheSet("card-onboard", luke.id, { code, step: "name" }, 3_600_000)
