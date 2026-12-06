@@ -60,6 +60,8 @@ export type PathIntro = {
   signals?: IntroSignals
   /** Tracked-link code for Stan sale attribution (intros.link_code). */
   link_code?: string
+  /** Two hops: friend_id asks via_id, who knows the target (lib/intros/via.ts). */
+  via_id?: string | null
 }
 
 export type IntroSignals = { user_friend: number; friend_target: number; availability: number; yes_rate: number }

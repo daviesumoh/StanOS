@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto"
+import { rememberVia, viaFriendDraft, viaOf, voucherOf, vouchedDraft } from "@/lib/intros/via"
 import type { Goal } from "@/lib/ranking/parse-request.ts"
 import { purposeOf } from "./wording"
 import { network } from "@/lib/tools/network-data"
@@ -58,6 +59,7 @@ export function saveProposed(store: Store, userId: string, requestId: string | n
     const existing = store.findIntro(id)
     if (existing && !(existing.user_id === userId && existing.status === "proposed")) id = randomUUID()
     const row = store.insertIntro(blankIntro({ id, userId, requestId, path }))
+    if (path.via_id) rememberVia(row.id, path.via_id)
     if (!top || row.score > top.score) top = row
   }
   return top
@@ -166,6 +168,9 @@ export async function sendAsk(input: {
 }
 
 export function askDraft(store: Store, intro: IntroRow, requesterName: string): string {
+  if (viaOf(intro.id)) return viaFriendDraft(store, intro, requesterName)
+  const voucher = voucherOf(intro.id)
+  if (voucher) return vouchedDraft(store, intro, requesterName, voucher)
   return friendAskText(store, intro, requesterName)
 }
 
