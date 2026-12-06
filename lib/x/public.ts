@@ -81,6 +81,18 @@ export function xPublic(o: XPublicOptions) {
       return out
     },
 
+    /** Profiles for these X ids, 100 per call: unlike a username, an id survives a rename. missing: ids X doesn't return. */
+    async lookupIds(ids: string[]): Promise<{ profiles: XProfile[]; missing: string[] }> {
+      for (const id of ids) if (!/^\d{1,25}$/.test(id)) throw new Error(`invalid X user id: ${JSON.stringify(id)}`)
+      const out = { profiles: [] as XProfile[], missing: [] as string[] }
+      for (let i = 0; i < ids.length; i += 100) {
+        const batch = profilesFromLookup(await get("/users", { ids: ids.slice(i, i + 100).join(","), "user.fields": USER_FIELDS }))
+        out.profiles.push(...batch.profiles)
+        out.missing.push(...batch.missing)
+      }
+      return out
+    },
+
     /** The account's latest `count` posts (X serves 5 to 100 per call), raw, for engagementsFromTimeline. */
     async posts(userId: string, count = 20): Promise<unknown[]> {
       if (!/^\d+$/.test(userId)) throw new Error(`invalid X user id: ${JSON.stringify(userId)}`)
