@@ -24,6 +24,7 @@ type Tie = {
   user_id: string; person_id: string; i_follow: boolean; follows_me: boolean; dm_count: number; last_dm_at: string | null
   comment_count: number; like_count: number; phone: string | null; sources: string[]
   met_count?: number; last_met_at?: string | null; email_count?: number; last_email_at?: string | null
+  topics?: string[]; label?: string | null
 }
 
 /** The subset of lib/tools/network-data.ts's Network that is copied. */
@@ -96,7 +97,7 @@ export function planDiskMigration(net: DiskNetwork): DiskMigration {
         user_id: u.id, person_id: c.person_id, i_follow: c.i_follow, follows_me: c.follows_me,
         dm_count: c.dm_count, last_dm_at: c.last_dm_at, comment_count: c.comment_count, like_count: c.like_count,
         met_count: c.met_count ?? 0, last_met_at: c.last_met_at ?? null, email_count: c.email_count ?? 0, last_email_at: c.last_email_at ?? null,
-        phone: c.phone, sources: c.sources,
+        phone: c.phone, sources: c.sources, topics: c.topics ?? [], label: c.label ?? null,
       })),
     })
   }
