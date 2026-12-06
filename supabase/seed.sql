@@ -233,8 +233,3 @@ insert into affiliations (person_id, kind, name, key, source) values
 -- Sam's X posts were read a week ago; Lena's never were.
 insert into post_scrapes (person_id, platform, scraped_at, posts, source) values
   ('10000000-0000-4000-8000-000000000003', 'x', now() - interval '7 days', 20, 'x_api');
-
--- Two of Sam's own X posts, read from SocialCrawl.
-insert into posts (platform, post_id, person_id, kind, text, published_at, source) values
-  ('x', '1900000000000000001', '10000000-0000-4000-8000-000000000003', 'post', 'Doors open at 6 for the founders mixer', now() - interval '9 days', 'socialcrawl'),
-  ('x', '1900000000000000002', '10000000-0000-4000-8000-000000000003', 'quote', 'Worth a read before Thursday', now() - interval '3 days', 'socialcrawl');

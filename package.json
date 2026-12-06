@@ -22,7 +22,6 @@
     "x-profiles": "tsx scripts/x-profiles.ts",
     "embed-people": "tsx scripts/embed-people.ts",
     "search-eval": "tsx scripts/search-eval.ts",
-    "x-posts": "tsx scripts/x-posts.ts",
     "watch-posts": "tsx scripts/watch-posts.ts"
   },
   "dependencies": {

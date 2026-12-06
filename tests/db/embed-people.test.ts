@@ -111,25 +111,3 @@ describe("peopleToEmbed", () => {
     })
   })
 })
-
-describe("peopleToEmbed with posts", () => {
-  test("their newest own posts are part of the text, without links", async () => {
-    await inRollback(async (tx) => {
-      await tx`insert into posts (platform, post_id, person_id, kind, text, published_at, source)
-               values ('x', '77', ${SAM}, 'post', 'demo day recap https://t.co/xyz', now(), 'socialcrawl')`
-      const sam = (await peopleToEmbed(tx, "hash-384")).find((p) => p.id === SAM)!
-      assert.match(sam.text, /demo day recap/)
-      assert.match(sam.text, /founders mixer/)
-      assert.doesNotMatch(sam.text, /t\.co/)
-      assert.ok(sam.text.indexOf("demo day recap") < sam.text.indexOf("founders mixer"), "newest first")
-    })
-  })
-
-  test("a new post changes the text, so that person is re-embedded", async () => {
-    await inRollback(async (tx) => {
-      await embedPeople(tx, spy(), { write: true })
-      await tx`insert into posts (platform, post_id, person_id, kind, text, published_at, source) values ('x', '78', ${SAM}, 'post', 'new post', now(), 'socialcrawl')`
-      assert.equal((await embedPeople(tx, spy(), { write: true })).embedded, 1)
-    })
-  })
-})
