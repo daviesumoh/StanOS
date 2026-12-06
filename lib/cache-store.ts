@@ -50,3 +50,33 @@ export async function loadCache(sql: postgres.Sql | postgres.TransactionSql): Pr
   const rows = "savepoint" in sql ? await sql.savepoint(run) : await sql.begin(run)
   return rows.map((r) => ({ namespace: r.namespace, key: r.key, value: r.value, exp: r.expires_at ? r.expires_at.getTime() : null }))
 }
+
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi
+
+/**
+ * The live entries of a saved cache.json as changes for applyCacheOps. Ids in `idMap` (the disk
+ * migration's old -> new ids) are replaced in keys and values, since entries such as feedback
+ * notes and intro hand-offs are keyed by or hold user and person ids. Throws if the file isn't an
+ * object; entries not shaped as lib/cache.ts saves them are counted and left out.
+ */
+export function cacheCopy(saved: unknown, idMap: Record<string, string>, now: number) {
+  if (!saved || typeof saved !== "object" || Array.isArray(saved)) throw new Error("cache.json is not an object of entries")
+  const skipped = { expired: 0, cleared: 0, malformed: 0 }
+  let rewritten = 0
+  const swap = (text: string) => text.replace(UUID, (id) => idMap[id.toLowerCase()] ?? id)
+  const ops: CacheOp[] = []
+  for (const [stored, entry] of Object.entries(saved)) {
+    const cut = stored.indexOf("\u0000")
+    const e = entry as { v?: unknown; exp?: unknown } | null
+    if (cut < 1 || !e || typeof e !== "object" || !(e.exp === null || typeof e.exp === "number")) { skipped.malformed++; continue }
+    if (e.exp !== null && e.exp <= now) { skipped.expired++; continue }
+    if (e.v == null) { skipped.cleared++; continue }
+    const before = JSON.stringify([stored, e.v])
+    const after = swap(before)
+    if (after !== before) rewritten++
+    const [key, value] = JSON.parse(after) as [string, unknown]
+    const at = key.indexOf("\u0000")
+    ops.push(["set", key.slice(0, at), key.slice(at + 1), value, e.exp === null ? null : new Date(e.exp).toISOString()])
+  }
+  return { ops, skipped, rewritten }
+}
