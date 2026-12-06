@@ -90,16 +90,22 @@ export function toIcsEvents(items: GEvent[]): { events: IcsEvent[]; self: string
 }
 
 export async function calendarSync(userId: string, account: string, now: Date, o: ComposioOptions = {}) {
+  // Every calendar the user shows in Google Calendar (work, shared team calendars…), not just
+  // primary. Holiday and birthday calendars have no attendees, so they add nothing.
+  const list = await proxyGet<{ items?: { id: string; selected?: boolean; primary?: boolean; accessRole?: string }[] }>(userId, account, `${CAL}/users/me/calendarList`, { minAccessRole: "reader" }, o).catch(() => ({ items: [] }))
+  const ids = [...new Set(["primary", ...(list.items ?? []).filter((c) => c.selected && !c.primary && !/holiday|#contacts@|#weeknum/i.test(c.id)).map((c) => c.id)])].slice(0, 10)
   const items: GEvent[] = []
-  let pageToken: string | undefined
-  do {
-    const page = await proxyGet<{ items?: GEvent[]; nextPageToken?: string }>(userId, account, `${CAL}/calendars/primary/events`, {
-      timeMin: new Date(now.getTime() - 365 * 86_400_000).toISOString(), timeMax: new Date(now.getTime() + 14 * 86_400_000).toISOString(),
-      singleEvents: "true", orderBy: "startTime", maxResults: 2500, pageToken,
-    }, o)
-    items.push(...(page.items ?? []))
-    pageToken = page.nextPageToken
-  } while (pageToken && items.length < 5000)
+  for (const id of ids) {
+    let pageToken: string | undefined
+    do {
+      const page = await proxyGet<{ items?: GEvent[]; nextPageToken?: string }>(userId, account, `${CAL}/calendars/${encodeURIComponent(id)}/events`, {
+        timeMin: new Date(now.getTime() - 365 * 86_400_000).toISOString(), timeMax: new Date(now.getTime() + 14 * 86_400_000).toISOString(),
+        singleEvents: "true", orderBy: "startTime", maxResults: 2500, pageToken,
+      }, o).catch(() => ({ items: [] as GEvent[], nextPageToken: undefined }))
+      items.push(...(page.items ?? []))
+      pageToken = page.nextPageToken
+    } while (pageToken && items.length < 5000)
+  }
   const { events, self } = toIcsEvents(items)
   return { contacts: calendarContacts(events, { self, now }), upcoming: upcomingEventLinks(events, now, 2), self }
 }
