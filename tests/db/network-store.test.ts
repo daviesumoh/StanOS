@@ -202,6 +202,11 @@ describe("loadNetwork", () => {
     })
   })
 
+  test("loads from the pool, as the server does at startup", async () => {
+    const net = await loadNetwork(sql)
+    assert.ok(net.users.some((u) => u.id === user(AVERY)))
+  })
+
   test("a load says whose private email and phone they are, so another user's write to the person carries neither", async () => {
     await inRollback(async (tx) => {
       await applyNetworkOps(tx, [

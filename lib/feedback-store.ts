@@ -2,7 +2,7 @@
 // here instead of appending it to feedback.jsonl.
 
 import type postgres from "postgres"
-import { limitStatements } from "@/lib/db/client"
+import { limitStatements, withTimeout } from "@/lib/db/client"
 import { applyEach } from "@/lib/db/write-behind"
 import type { FeedbackEntry } from "@/lib/feedback"
 
@@ -25,9 +25,9 @@ export async function applyFeedbackOps(tx: postgres.TransactionSql, ops: readonl
 
 /** The newest `limit` entries, oldest first, as feedback.jsonl lists them. */
 export async function readFeedbackRows(sql: postgres.Sql | postgres.TransactionSql, limit: number): Promise<FeedbackEntry[]> {
-  const rows = await sql<(Omit<FeedbackEntry, "at"> & { at: Date })[]>`
+  const rows = await withTimeout(sql, (tx) => tx<(Omit<FeedbackEntry, "at"> & { at: Date })[]>`
     select user_id, at, rating, reaction, reply, asked, comment from feedback
-    order by at desc, id desc limit ${limit}`
+    order by at desc, id desc limit ${limit}`)
   return rows.reverse().map((r) => ({ at: r.at.toISOString(), user_id: r.user_id, rating: r.rating, reaction: r.reaction, reply: r.reply, asked: r.asked, comment: r.comment }))
 }
 

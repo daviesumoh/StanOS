@@ -163,7 +163,18 @@ const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : (v as string 
 /** A user's own email or phone for a person, from their tie: never copied to another user's. */
 export type PrivateOwner = { user_id: string; person_id: string; platform: string; handle: string }
 
-export async function loadNetwork(sql: postgres.Sql | postgres.TransactionSql): Promise<Pick<Network, "people" | "handles" | "follows" | "users" | "connections"> & { owners: PrivateOwner[] }> {
+type LoadedNetwork = Pick<Network, "people" | "handles" | "follows" | "users" | "connections"> & { owners: PrivateOwner[] }
+
+/**
+ * The whole network, read in one read-only repeatable-read transaction so every table comes
+ * from the same moment. Given a transaction, it reads in a savepoint of it.
+ */
+export async function loadNetwork(sql: postgres.Sql | postgres.TransactionSql): Promise<LoadedNetwork> {
+  const run = async (tx: postgres.TransactionSql) => { await limitStatements(tx); return readNetwork(tx) }
+  return "savepoint" in sql ? sql.savepoint(run) : sql.begin("isolation level repeatable read read only", run)
+}
+
+async function readNetwork(sql: postgres.TransactionSql): Promise<LoadedNetwork> {
   const people = await sql<Record<string, unknown>[]>`
     select p.id, p.name, p.bio, p.city, p.org, p.role, p.refreshed_at, h.followers
     from people p left join (select person_id, max(followers) as followers from handles group by person_id) h on h.person_id = p.id`
@@ -193,5 +204,5 @@ export async function loadNetwork(sql: postgres.Sql | postgres.TransactionSql): 
       ...t, last_dm_at: iso(t.last_dm_at), last_met_at: iso(t.last_met_at), last_email_at: iso(t.last_email_at), updated_at: iso(t.updated_at),
     })),
     owners,
-  } as unknown as Pick<Network, "people" | "handles" | "follows" | "users" | "connections"> & { owners: PrivateOwner[] }
+  } as unknown as LoadedNetwork
 }

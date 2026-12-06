@@ -84,4 +84,8 @@ describe("feedback in Postgres", () => {
       assert.deepEqual(await readFeedbackRows(tx, 10), [bare])
     })
   })
+
+  test("reads from the pool, as the admin route does", async () => {
+    assert.ok((await readFeedbackRows(sql, 5)).some((e) => e.comment === "shorter replies please"), "the seed's entry")
+  })
 })
