@@ -45,7 +45,9 @@ export const HANDLE_PLATFORMS: Platform[] = [
 ]
 // The scrapers (SocialCrawl, Apify) write ig_scrape; the X API writes x_scrape. Ingest never does.
 type ScrapeSource = "ig_scrape" | "x_scrape"
-export const CONNECTION_SOURCES: Array<Source | ScrapeSource> = [
+// Written by the live app: contacts shared by text, and people the user messages in iMessage.
+type TextSource = "phone_contacts" | "imessage"
+export const CONNECTION_SOURCES: Array<Source | ScrapeSource | TextSource> = [
   "ig_scrape", "x_scrape", "ig_export", "linkedin", "contacts", "manual", "fb_export", "calendar", "gmail", "x_export",
   "tiktok_export", "snapchat_export", "telegram_export", "whatsapp_export", "discord_export",
   "bluesky", "github", "mastodon", "event", "screenshot", "browser", "phone_contacts", "imessage",
@@ -122,7 +124,7 @@ export function parseImport(value: unknown): NetworkImport {
     if (c.user_id !== user.id) fail(at("user_id"), "must be users[0].id: an import holds one user's connections")
     const sources = list(c.sources, at("sources"))
     if (!sources.length) fail(at("sources"), "must not be empty")
-    for (const s of sources) if (typeof s !== "string" || !CONNECTION_SOURCES.includes(s as Source | ScrapeSource)) fail(at("sources"), `has an unknown source: ${String(s)}`)
+    for (const s of sources) if (typeof s !== "string" || !CONNECTION_SOURCES.includes(s as Source | ScrapeSource | TextSource)) fail(at("sources"), `has an unknown source: ${String(s)}`)
     return {
       person_id: known(c.person_id, at("person_id")),
       i_follow: bool(c.i_follow, at("i_follow")),
