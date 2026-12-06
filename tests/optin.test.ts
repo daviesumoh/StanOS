@@ -113,3 +113,17 @@ describe("opt-in answers", () => {
     assert.match(await routeOptin(store, user, "2", new Date()) ?? "", /connect\.example\/eventbrite/)
   })
 })
+
+describe("offer option 3", () => {
+  it("\"3\" sends the contacts how-to; \"all\" sends every link plus it", async () => {
+    const { routeOptin, offerConnections } = await import("@/lib/onboarding/optin")
+    const { createMemoryStore } = await import("@/lib/db/memory")
+    const store = createMemoryStore()
+    const user = { id: "u-three", person_id: "p-three", phone: "+1", name: "T" } as never
+    offerConnections(user, new Date())
+    assert.match(await routeOptin(store, user, "3", new Date()) ?? "", /^Want me to know who's in your phone\?/)
+    offerConnections(user, new Date())
+    const all = await routeOptin(store, user, "all", new Date()) ?? ""
+    assert.match(all, /connect\.example\/gmail[^]*connect\.example\/eventbrite[^]*Open Contacts and tap Lists/)
+  })
+})

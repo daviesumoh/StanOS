@@ -2,6 +2,7 @@
 // they go (who's there and who can introduce them, via the same event reader as a pasted link).
 // Composio holds the tokens; we read GET /v3/users/me/orders through its proxy, as the user.
 
+import { publicUrl } from "@/lib/cards/cards"
 import { cacheSet } from "@/lib/cache"
 import type { Store, UserRow } from "@/lib/db/memory"
 import type { Messenger } from "@/lib/intros/flow"
@@ -18,12 +19,12 @@ const DAY = 86_400_000
 export async function startEventbriteConnect(store: Store, user: UserRow, now: Date, o: ComposioOptions = {}): Promise<string> {
   if (!composioOn(o)) return "Eventbrite isn't switched on for this StanOS yet."
   cacheSet("sync-off", `${user.id}:eventbrite`, null, 1)
-  const link = await connectLink(user.id, "eventbrite", o)
+  const link = await connectLink(user.id, "eventbrite", o, `${publicUrl()}/connected?app=eventbrite`)
   store.enqueueJob({
     kind: "scrape", userId: user.id, runAt: new Date(now.getTime() + POLL_MS).toISOString(),
     payload: { eventbrite: { account: link.accountId, waitUntil: new Date(now.getTime() + 20 * 60_000).toISOString() } } satisfies EventbriteJob,
   })
-  return `Connect Eventbrite so I can see your upcoming tickets (events and dates only): ${link.url}`
+  return `Let's connect Eventbrite, so I can line up intros before your events. I only see your upcoming tickets (event names and dates).\nTap to connect:\n${link.url}`
 }
 
 type Order = { event?: { name?: { text?: string }; start?: { utc?: string }; url?: string; status?: string } | null }
