@@ -61,13 +61,13 @@ export function briefs(store: Store, intro: IntroRow): { toRequester: string | n
   const toRequester = [
     `Before you meet ${t}:`,
     tAbout ? `About ${t}: ${tAbout}.` : null,
-    tOpen ? `Opener: ${tOpen}.` : null,
+    tOpen && !(tAbout && tOpen.toLowerCase().includes(tAbout.toLowerCase().slice(0, 25))) ? `Opener: ${tOpen}.` : null,
     ev ? `You're both at ${safePhrase(ev, 60)}, so look for each other there.` : null,
   ].filter(Boolean).join(" ")
   const toTarget = [
     `Heads-up: ${r}${rAbout ? ` (${rAbout})` : ""} ${ev ? `will come say hi at ${safePhrase(ev, 60)}` : "is keen to connect"}${purpose ? ` about ${purpose}` : ""}.`,
     friend?.name ? `${safeFirstName(friend.name)} vouched for them.` : null,
-    rOpen ? `Opener: ${rOpen}.` : null,
+    rOpen && !(rAbout && rOpen.toLowerCase().includes(rAbout.toLowerCase().slice(0, 25))) ? `Opener: ${rOpen}.` : null,
   ].filter(Boolean).join(" ")
   // A brief with nothing past its first line isn't worth a text.
   return { toRequester: tAbout || tOpen || ev ? toRequester : null, toTarget }

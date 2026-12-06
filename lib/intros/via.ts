@@ -5,10 +5,9 @@
 
 import { cacheGet, cacheSet } from "@/lib/cache"
 import type { IntroRow, Store } from "@/lib/db/memory"
-import type { Goal } from "@/lib/ranking/parse-request.ts"
 import { safeFirstName } from "@/lib/ranking/safe-text.ts"
 import { network } from "@/lib/tools/network-data"
-import { purposeOf } from "./wording"
+import { purposeFor } from "./wording"
 
 const DAY = 86_400_000
 const first = (personId: string | null | undefined, fallback = "them") => safeFirstName(network.people.find((p) => p.id === personId)?.name, fallback)
@@ -18,8 +17,7 @@ export const viaOf = (introId: string) => cacheGet<string>("via", introId)
 export const voucherOf = (introId: string) => cacheGet<string>("vouched-by", introId)
 
 function about(store: Store, intro: IntroRow): string {
-  const goal = intro.request_id ? (store.findRequest(intro.request_id)?.goal as Partial<Goal> | null) : null
-  const p = purposeOf(goal)
+  const p = purposeFor(store, intro)
   return p ? ` about ${p}` : ""
 }
 
