@@ -124,14 +124,16 @@ function myNetwork(ctx: ToolContext, input: MyNetworkInput): { people: Person[];
   for (const c of connectionsFor(ctx.userId) as Array<Record<string, unknown> & { person_id: string }>) {
     const email = (handlesByPerson.get(c.person_id) ?? []).find((h) => h.platform === "email")?.handle
     ties.set(c.person_id, {
+      topics: (c.topics as string[] | undefined) ?? undefined, label: (c.label as string | undefined) ?? null,
       sources: (c.sources as string[]) ?? [], email_domain: email?.split("@")[1] ?? null,
       email_count: Number(c.email_count ?? 0), last_email_at: (c.last_email_at as string) ?? null,
+      dm_count: Number(c.dm_count ?? 0), last_dm_at: (c.last_dm_at as string) ?? null,
       met_count: Number(c.met_count ?? 0), last_met_at: (c.last_met_at as string) ?? null,
       i_follow: Boolean(c.i_follow), follows_me: Boolean(c.follows_me),
     })
   }
-  const latest = (t: Tie) => [t.last_email_at, t.last_met_at].filter(Boolean).sort().at(-1) ?? ""
-  const strength = (t: Tie) => t.email_count + 3 * t.met_count + (t.i_follow && t.follows_me ? 5 : 0)
+  const latest = (t: Tie) => [t.last_email_at, t.last_met_at, t.last_dm_at].filter(Boolean).sort().at(-1) ?? ""
+  const strength = (t: Tie) => t.email_count + 3 * t.met_count + (t.dm_count ?? 0) / 5 + (t.i_follow && t.follows_me ? 5 : 0)
   const rows = [...ties.keys()]
     .map((id) => seed.people.find((row) => row.id === id))
     .filter((row): row is SeedPerson => Boolean(row))
@@ -140,6 +142,12 @@ function myNetwork(ctx: ToolContext, input: MyNetworkInput): { people: Person[];
       if (input.filter?.platform) {
         const handles = handlesByPerson.get(row.id) ?? []
         if (!handles.some((handle) => handle.platform === input.filter?.platform)) return false
+      }
+      if (input.about) {
+        const words = input.about.toLowerCase().split(/\s+/).filter((w) => w.length > 2)
+        const t = ties.get(row.id)!
+        const text = [...(t.topics ?? []), t.label, row.bio, row.role, row.org].filter(Boolean).join(" ").toLowerCase()
+        if (!words.every((w) => text.includes(w))) return false
       }
       return true
     })

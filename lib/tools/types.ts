@@ -12,7 +12,7 @@ export type Person = {
   handles: Array<{ platform: Platform; handle: string; followers: number | null; platform_user_id: string | null }>
   is_user: boolean
   /** my_network only: how the sender knows them (their own data, so it's theirs to see). */
-  tie?: { sources: string[]; email_domain: string | null; email_count: number; last_email_at: string | null; met_count: number; last_met_at: string | null; i_follow: boolean; follows_me: boolean }
+  tie?: { topics?: string[]; label?: string | null; sources: string[]; email_domain: string | null; email_count: number; last_email_at: string | null; dm_count?: number; last_dm_at?: string | null; met_count: number; last_met_at: string | null; i_follow: boolean; follows_me: boolean }
 }
 
 export type ToolContext = {
@@ -41,6 +41,8 @@ export type LookupPersonInput = {
 
 export type MyNetworkInput = {
   filter?: { city?: string; platform?: Platform }
+  /** Only people whose topics, relationship label, bio, role or company mention this. */
+  about?: string
   /** "recent" (default): latest email or meeting first; "strongest": most emails, meetings and mutual follows. */
   sort?: "recent" | "strongest"
   limit?: number

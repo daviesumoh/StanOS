@@ -175,6 +175,10 @@ function write(userId: string, self: Set<string>, rows: Contact[], source: strin
     addConnection({
       user_id: userId, person_id: id, source, phone: c.phones[0] ?? null,
       email_count: c.email_count, last_email_at: c.last_email_at, met_count: c.met_count, last_met_at: c.last_met_at,
+      ...(() => {
+        const x = c as Contact & { dm_count?: number; last_dm_at?: string | null; topics?: string[]; label?: string | null }
+        return { dm_count: x.dm_count, last_dm_at: x.last_dm_at, topics: x.topics, label: x.label }
+      })(),
     })
     n++
   }
