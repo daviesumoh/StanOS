@@ -108,7 +108,7 @@ export function planDiskMigration(net: DiskNetwork): DiskMigration {
       if (!sources.length) { skipped.connections_without_source++; return [] }
       if (c.person_id === u.person_id) return []
       if (!personById.has(c.person_id)) { skipped.connections_without_person++; return [] }
-      return [{ ...c, sources, ...cleanTie(c, privateOf.get(c.person_id) ?? [], skipped) }]
+      return [{ ...c, sources, ...cleanTie(c, privateOf.get(c.person_id) ?? [], (reason, n = 1) => { skipped[reason] += n }) }]
     })
     const ids = [...new Set([u.person_id, ...ties.map((c) => c.person_id)])]
     for (const pid of ids) reached.add(pid)
@@ -146,24 +146,32 @@ export function planDiskMigration(net: DiskNetwork): DiskMigration {
   return { imports, followingLists: [...lists.values()], skipped }
 }
 
+/** What cleanTie drops, so the caller can count it. */
+export type DroppedTieField = "bad_phones" | "bad_topics" | "bad_labels" | "bad_emails"
+
 /**
- * The tie's phone, emails, topics and label as parseImport accepts them; what it would refuse is
- * counted and dropped. The person's private email and phone handles fill in the user's tie.
+ * The tie's phone, emails, topics and label as the connections table accepts them; what it
+ * would refuse is dropped and reported. The person's private email and phone handles (`own`)
+ * fill in the user's tie. Used by migrate-disk and by the live network's writes.
  */
-function cleanTie(c: Tie, own: Handle[], skipped: DiskMigration["skipped"]) {
+export function cleanTie(
+  c: Pick<Tie, "phone" | "topics" | "label">, own: Handle[], dropped: (reason: DroppedTieField, n?: number) => void,
+) {
   const valid = (p: string | null | undefined) => (p && PHONE.test(p) ? p : null)
-  if (c.phone != null && !valid(c.phone)) skipped.bad_phones++
+  if (c.phone != null && !valid(c.phone)) dropped("bad_phones")
   const phone = valid(c.phone) ?? own.filter((h) => h.platform === "phone").map((h) => valid(h.handle)).find(Boolean) ?? null
   const addresses = own.filter((h) => h.platform === "email").map((h) => h.handle.trim().toLowerCase())
   const goodAddresses = [...new Set(addresses.filter((a) => EMAIL.test(a)))]
-  skipped.bad_emails += addresses.filter((a) => !EMAIL.test(a)).length + Math.max(0, goodAddresses.length - MAX_EMAILS)
+  const badEmails = addresses.filter((a) => !EMAIL.test(a)).length + Math.max(0, goodAddresses.length - MAX_EMAILS)
+  if (badEmails) dropped("bad_emails", badEmails)
   const emails = goodAddresses.slice(0, MAX_EMAILS)
   const tags = (c.topics ?? []).map((t) => (typeof t === "string" ? t.trim() : ""))
   const fit = tags.filter((t) => t.length >= 1 && t.length <= MAX_TOPIC_LENGTH)
   const topics = [...new Set(fit)].slice(0, MAX_TOPICS)
-  skipped.bad_topics += tags.length - fit.length + Math.max(0, new Set(fit).size - MAX_TOPICS)
+  const badTopics = tags.length - fit.length + Math.max(0, new Set(fit).size - MAX_TOPICS)
+  if (badTopics) dropped("bad_topics", badTopics)
   const trimmed = typeof c.label === "string" ? c.label.trim() : ""
-  if (trimmed.length > MAX_LABEL_LENGTH) skipped.bad_labels++
+  if (trimmed.length > MAX_LABEL_LENGTH) dropped("bad_labels")
   return { phone, emails, topics, label: trimmed && trimmed.length <= MAX_LABEL_LENGTH ? trimmed : null }
 }
 
