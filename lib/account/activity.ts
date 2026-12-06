@@ -72,7 +72,7 @@ const readSignedIn = cache(async () => {
     const row = await linkMessagingAccount(user)
     if (row) await seedTestNetwork(getStore(), row)
   }
-  return { user, activity: accountActivity(user), phone: formatPhone(user.profile.phone) || user.profile.phone }
+  return { user, activity: await accountActivity(user), phone: formatPhone(user.profile.phone) || user.profile.phone }
 })
 
 export async function loadSignedInActivity(next: string) {

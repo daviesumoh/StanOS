@@ -1,7 +1,7 @@
 import { updateProfile } from "@/lib/auth/store"
 import type { PublicUser } from "@/lib/auth/types"
 import type { ProfileInput } from "@/lib/auth/validate"
-import type { IntroRow, IntroStatus, PersonRow, Store, UserRow } from "@/lib/db/memory"
+import type { IntroRow, IntroStatus, PersonRow, LiveStore as Store, UserRow } from "@/lib/db/memory"
 
 /** The signed-in account the product UI is designed against. */
 export const TEST_ACCOUNT_EMAIL = "rohan.gottipati@gmail.com"

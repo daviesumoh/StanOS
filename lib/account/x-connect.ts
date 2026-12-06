@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto"
 import { cacheGet, cacheSet } from "@/lib/cache"
-import type { Store } from "@/lib/db/memory"
+import type { LiveStore as Store } from "@/lib/db/memory"
 import { publicAppUrl } from "@/lib/public-url"
 import { accountStatus, connectLink, type ComposioOptions } from "@/lib/sync/composio"
 
@@ -24,9 +24,9 @@ export async function startXConnect(userId: string, requestUrl: string, options:
 export async function completeXConnect(store: Store, state: string, browserState: string | undefined, accountId: string | null, options: ComposioOptions = {}) {
   if (!state || state !== browserState) return false
   const attempt = cacheGet<Attempt | null>(ATTEMPTS, state)
-  if (!attempt || accountId !== attempt.accountId || !store.findUserById(attempt.userId)) return false
+  if (!attempt || accountId !== attempt.accountId || !(await store.findUserById(attempt.userId))) return false
   if (await accountStatus(attempt.accountId, options) !== "ACTIVE") return false
-  store.upsertAccount({ userId: attempt.userId, provider: "x", externalId: attempt.accountId })
+  await store.upsertAccount({ userId: attempt.userId, provider: "x", externalId: attempt.accountId })
   cacheSet(ATTEMPTS, state, null, 1)
   return true
 }
