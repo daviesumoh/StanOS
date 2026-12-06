@@ -5,7 +5,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path to public, extensions;
 
-select plan(22);
+select plan(24);
 
 insert into people (id, name) values ('eeeeeeee-0000-4000-8000-000000000301', 'Maya');
 insert into users (id, person_id, phone) values
@@ -27,6 +27,12 @@ select throws_ok(
 select throws_ok(
   $$insert into cache_entries (namespace, key, value) values ('Via Cache', 'k', '1')$$,
   '23514', null, 'a namespace is a lowercase name');
+select lives_ok(
+  $$insert into cache_entries (namespace, key, value) values ('apify:following', 'instagram:maya:500', '{"following":[]}')$$,
+  'a namespace may have a part after a colon, as apify:following and gmail:headers do');
+select throws_ok(
+  $$insert into cache_entries (namespace, key, value) values ('apify:', 'k', '1')$$,
+  '23514', null, 'a namespace does not end in a colon');
 
 -- feedback
 select lives_ok(
