@@ -22,7 +22,7 @@ export async function POST(req: Request) {
   if (body.vcf != null && (typeof body.vcf !== "string" || body.vcf.length > 3_000_000)) return new Response("vcf must be text under 3 MB", { status: 400 })
   if (body.ties != null && !Array.isArray(body.ties)) return new Response("ties must be a list", { status: 400 })
   const store = getStore()
-  const user = store.findUserByPhone(body.owner) ?? network.users.find((u) => u.phone === body.owner) ?? null
+  const user = await store.findUserByPhone(body.owner) ?? network.users.find((u) => u.phone === body.owner) ?? null
   if (!user) return new Response("no user with that phone", { status: 404 })
   const self = new Set([body.owner.toLowerCase(), user.phone?.toLowerCase()].filter(Boolean) as string[])
   const strings = (x: unknown, ok: RegExp) => (Array.isArray(x) ? x.filter((v): v is string => typeof v === "string" && ok.test(v)) : [])

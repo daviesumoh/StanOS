@@ -23,7 +23,7 @@ export async function POST(request: Request) {
 
   const messaging = await linkMessagingAccount(user)
   if (body.introId) {
-    const intro = typeof body.introId === "string" ? getStore().findIntro(body.introId) : null
+    const intro = typeof body.introId === "string" ? await getStore().findIntro(body.introId) : null
     if (!intro || intro.user_id !== messaging?.id) return Response.json({ error: "Introduction not found." }, { status: 404 })
     if (!["proposed", "reviewing"].includes(intro.status) || body.expectedReviewing !== (intro.status === "reviewing") || body.expectedDraft !== (intro.draft ?? "")) {
       return Response.json({ error: "This introduction changed. Refresh to review the latest message." }, { status: 409 })

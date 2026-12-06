@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs"
 import { feedbackNotes } from "@/lib/feedback"
 import path from "node:path"
 import { runTool, type LiveEventOutput } from "@/lib/tools/live"
-import type { Store } from "@/lib/db/memory"
+import type { LiveStore, Store } from "@/lib/db/memory"
 import { saveProposed } from "@/lib/intros/flow"
 import { TOOL_NAMES, type ToolInput, type ToolName, type ToolOutput } from "@/lib/tools/types"
 import { modelFromEnv } from "@/lib/agent/model"
@@ -46,18 +46,18 @@ export type AgentModel = (input: {
 }) => Promise<string>
 
 export async function runAgent(input: {
-  store: Store
+  store: LiveStore
   userId: string
   chatId: string
   model?: AgentModel
   now?: Date
 }): Promise<{ reply: string; introId: string | null }> {
-  const messages = input.store.listMessages(input.chatId, 20).map((message) => ({
+  const messages = (await input.store.listMessages(input.chatId, 20)).map((message) => ({
     role: message.direction === "in" ? ("user" as const) : ("assistant" as const),
     content: messageForModel(message.body, message.attachments),
   }))
-  const openRequests = input.store.listOpenRequests(input.userId)
-  const openIntros = input.store.listOpenIntros(input.userId)
+  const openRequests = await input.store.listOpenRequests(input.userId)
+  const openIntros = await input.store.listOpenIntros(input.userId)
   const requestId = openRequests[0]?.id ?? null
   const system = [
     SYSTEM_PROMPT,
@@ -75,7 +75,7 @@ export async function runAgent(input: {
     goal: openRequests[0]?.goal ?? undefined,
     async callTool(name, toolInput) {
       if (!TOOL_NAMES.includes(name)) throw new Error(`unknown tool ${name}`)
-      input.store.insertToolCall({
+      await input.store.insertToolCall({
         userId: input.userId,
         requestId,
         tool: name,
@@ -85,14 +85,14 @@ export async function runAgent(input: {
       const output = (await runTool(input.store, ctx, name, toolInput)) as ToolOutput[typeof name]
       if (name === "find_paths") {
         const paths = output as ToolOutput["find_paths"]
-        introId = saveProposed(input.store, input.userId, requestId, paths.intros)?.id ?? introId
+        introId = (await saveProposed(input.store, input.userId, requestId, paths.intros))?.id ?? introId
       }
       if (name === "load_event") {
         const event = output as ToolOutput["load_event"] & Partial<LiveEventOutput>
         deferred = true
         // The live tool ranks paths to the guests; save them so a YES to the summary works.
-        const top = event.intros?.length ? saveProposed(input.store, input.userId, requestId, event.intros) : null
-        input.store.enqueueJob({
+        const top = event.intros?.length ? await saveProposed(input.store, input.userId, requestId, event.intros) : null
+        await input.store.enqueueJob({
           kind: "slow_tool",
           userId: input.userId,
           runAt: new Date().toISOString(),
@@ -103,7 +103,7 @@ export async function runAgent(input: {
         })
         // Answered: close it, so the user's next text (a thanks, another question) doesn't re-run
         // the same lookup. A screenshot later still reaches load_event through the chat history.
-        if (requestId) input.store.updateRequest(requestId, { status: "done" })
+        if (requestId) await input.store.updateRequest(requestId, { status: "done" })
       }
       return output
     },

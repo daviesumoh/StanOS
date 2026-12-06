@@ -92,28 +92,28 @@ export async function fillTestProfile(user: PublicUser): Promise<PublicUser> {
  * Write a finished network onto this messaging user: people, handles, connected
  * accounts, intro threads, and a short StanOS thread. Safe to call again.
  */
-export function seedTestNetwork(store: Store, user: UserRow): boolean {
+export async function seedTestNetwork(store: Store, user: UserRow): Promise<boolean> {
   // Never write sample data onto anyone else's account, whoever calls this.
   if (!isTestAccountEmail(user.email)) return false
-  if (store.findIntro(MARKER)) {
-    refreshDemoPrivacy(store)
-    const saved = store.listHandles(user.person_id)
+  if ((await store.findIntro(MARKER))) {
+    await refreshDemoPrivacy(store)
+    const saved = (await store.listHandles(user.person_id))
     if (saved.some((handle) => handle.handle === "rohan.g")) {
-      store.setHandles(user.person_id, saved.map((handle) => ({
+      (await store.setHandles(user.person_id, saved.map((handle) => ({
         platform: handle.platform,
         handle: handle.handle === "rohan.g" ? "rohang" : handle.handle,
         followers: handle.followers,
-      })))
+      }))))
     }
-    const instagram = store.listAccounts(user.id).find((account) => account.provider === "instagram")
+    const instagram = (await store.listAccounts(user.id)).find((account) => account.provider === "instagram")
     if (instagram?.external_id !== "rohang") {
-      store.upsertAccount({ userId: user.id, provider: "instagram", externalId: "rohang" })
+      (await store.upsertAccount({ userId: user.id, provider: "instagram", externalId: "rohang" }))
     }
-    seedMoreNetwork(store, user)
+    await seedMoreNetwork(store, user)
     return false
   }
 
-  store.upsertPerson({
+  (await store.upsertPerson({
     id: user.person_id,
     name: user.name || "Rohan Gottipati",
     bio: "Building StanOS.",
@@ -121,13 +121,13 @@ export function seedTestNetwork(store: Store, user: UserRow): boolean {
     org: "StanOS",
     role: "Founder",
     refreshed_at: "2026-12-05T18:00:00.000Z",
-  })
-  store.setHandles(user.person_id, [
+  }));
+  (await store.setHandles(user.person_id, [
     { platform: "instagram", handle: "rohang", followers: 8200 },
     { platform: "x", handle: "rohannn", followers: 4100 },
     { platform: "linkedin", handle: "rohangottipati" },
     { platform: "tiktok", handle: "rohan", followers: 1500 },
-  ])
+  ]))
 
   for (const row of CAST) {
     const saved: PersonRow = {
@@ -138,9 +138,9 @@ export function seedTestNetwork(store: Store, user: UserRow): boolean {
       org: row.org,
       role: row.role,
       refreshed_at: "2026-12-05T18:00:00.000Z",
-    }
-    store.upsertPerson(saved)
-    store.setHandles(row.id, [{ platform: row.platform, handle: row.handle, followers: row.followers ?? null }])
+    };
+    (await store.upsertPerson(saved));
+    (await store.setHandles(row.id, [{ platform: row.platform, handle: row.handle, followers: row.followers ?? null }]));
   }
 
   for (const account of [
@@ -150,22 +150,22 @@ export function seedTestNetwork(store: Store, user: UserRow): boolean {
     { provider: "stan", externalId: "https://stan.store/rohan" },
     { provider: "contacts", externalId: "phone-export" },
   ]) {
-    store.upsertAccount({ userId: user.id, provider: account.provider, externalId: account.externalId })
+    (await store.upsertAccount({ userId: user.id, provider: account.provider, externalId: account.externalId }))
   }
 
-  const request = store.listOpenRequests(user.id)[0] ?? store.insertRequest({
+  const request = (await store.listOpenRequests(user.id))[0] ?? (await store.insertRequest({
     userId: user.id,
     text: "Host an event for tech creators in Toronto",
     goal: { kind: "event", purpose: "Host an event for tech creators in Toronto" },
-  })
-  const chat = store.findDmByUser(user.id) ?? store.createChat({
+  }))
+  const chat = (await store.findDmByUser(user.id)) ?? (await store.createChat({
     linqChatId: `web-${user.phone}`,
     kind: "dm",
     userId: user.id,
-  })
+  }))
 
-  const say = (id: string, direction: "in" | "out", body: string, at: string, introId?: string) => {
-    store.insertMessage({
+  const say = async (id: string, direction: "in" | "out", body: string, at: string, introId?: string) => {
+    (await store.insertMessage({
       chatId: chat.id,
       senderId: direction === "in" ? user.person_id : null,
       direction,
@@ -173,15 +173,15 @@ export function seedTestNetwork(store: Store, user: UserRow): boolean {
       linqMessageId: id,
       introId: introId ?? null,
       createdAt: at,
-    })
+    }))
   }
 
-  const add = (row: IntroRow, lines: Array<[string, "in" | "out", string, string]>) => {
-    store.insertIntro(row)
-    for (const [id, direction, body, at] of lines) say(id, direction, body, at, row.id)
+  const add = async (row: IntroRow, lines: Array<[string, "in" | "out", string, string]>) => {
+    (await store.insertIntro(row))
+    for (const [id, direction, body, at] of lines) await say(id, direction, body, at, row.id)
   }
 
-  add(intro(user.id, request.id, {
+  await add(intro(user.id, request.id, {
     id: "00000000-0000-4000-8000-00000000c002",
     friend_id: person.priya,
     target_id: person.jess,
@@ -198,7 +198,7 @@ export function seedTestNetwork(store: Store, user: UserRow): boolean {
     ["seed-jess-3", "out", "Asked Priya in her own thread. Nothing goes to Jess until Priya says yes.", "2026-12-05T16:04:00.000Z"],
   ])
 
-  add(intro(user.id, request.id, {
+  await add(intro(user.id, request.id, {
     id: "00000000-0000-4000-8000-00000000c003",
     friend_id: person.sam,
     target_id: person.lena,
@@ -211,7 +211,7 @@ export function seedTestNetwork(store: Store, user: UserRow): boolean {
     ["seed-lena-1", "out", "Sam is going tonight and knows Lena from Cohere. Ask Sam to introduce you there?", "2026-12-05T14:41:00.000Z"],
   ])
 
-  add(intro(user.id, request.id, {
+  await add(intro(user.id, request.id, {
     id: "00000000-0000-4000-8000-00000000c004",
     friend_id: person.maya,
     target_id: person.avery,
@@ -224,7 +224,7 @@ export function seedTestNetwork(store: Store, user: UserRow): boolean {
     ["seed-avery-1", "out", "Maya follows the creator partnerships lead at Vercel. Ask her to forward a three-line pitch from your X account?", "2026-12-04T18:12:00.000Z"],
   ])
 
-  add(intro(user.id, request.id, {
+  await add(intro(user.id, request.id, {
     id: "00000000-0000-4000-8000-00000000c005",
     friend_id: person.luke,
     target_id: person.tara,
@@ -244,7 +244,7 @@ export function seedTestNetwork(store: Store, user: UserRow): boolean {
     ["seed-tara-3", "out", "Tara said yes. I opened a thread with you, Luke, and Tara.", "2026-12-02T18:20:00.000Z"],
   ])
 
-  add(intro(user.id, request.id, {
+  await add(intro(user.id, request.id, {
     id: "00000000-0000-4000-8000-00000000c006",
     friend_id: person.davies,
     target_id: person.noah,
@@ -263,7 +263,7 @@ export function seedTestNetwork(store: Store, user: UserRow): boolean {
     ["seed-noah-2", "out", "Davies is handling it. I'll let you know if it comes together.", "2026-12-03T15:00:00.000Z"],
   ])
 
-  add(intro(user.id, request.id, {
+  await add(intro(user.id, request.id, {
     id: "00000000-0000-4000-8000-00000000c007",
     friend_id: null,
     target_id: person.riley,
@@ -278,7 +278,7 @@ export function seedTestNetwork(store: Store, user: UserRow): boolean {
     ["seed-riley-1", "out", "You follow Riley Cho. I asked her about the design night. Three days went quiet, so I closed it.", "2026-12-01T15:10:00.000Z"],
   ])
 
-  add(intro(user.id, request.id, {
+  await add(intro(user.id, request.id, {
     id: "00000000-0000-4000-8000-00000000c008",
     friend_id: person.nico,
     target_id: person.alexis,
@@ -295,7 +295,7 @@ export function seedTestNetwork(store: Store, user: UserRow): boolean {
     ["seed-alexis-1", "out", "Nico is handling it. I'll let you know if it comes together.", "2026-12-04T21:00:00.000Z"],
   ])
 
-  add(intro(user.id, request.id, {
+  await add(intro(user.id, request.id, {
     id: "00000000-0000-4000-8000-00000000c009",
     friend_id: person.hana,
     target_id: person.chris,
@@ -312,7 +312,7 @@ export function seedTestNetwork(store: Store, user: UserRow): boolean {
     ["seed-chris-1", "out", "Hana is handling it. I'll let you know if it comes together.", "2026-12-03T20:02:00.000Z"],
   ])
 
-  add(intro(user.id, request.id, {
+  await add(intro(user.id, request.id, {
     id: MARKER,
     friend_id: person.sam,
     target_id: person.jordan,
@@ -329,7 +329,7 @@ export function seedTestNetwork(store: Store, user: UserRow): boolean {
   say("seed-stan-2", "in", "Show me the ones that need a yes.", "2026-12-05T23:41:00.000Z")
   say("seed-stan-3", "out", "Lena, Avery at Vercel, and Jordan are waiting on you. Jess is already with Priya. Tara's intro is open.", "2026-12-05T23:41:30.000Z")
 
-  seedMoreNetwork(store, user)
+  await seedMoreNetwork(store, user)
   return true
 }
 
@@ -375,10 +375,10 @@ function intro(userId: string, requestId: string, row: {
 }
 
 /** Update only known demo copy already seeded by earlier versions. */
-function refreshDemoPrivacy(store: Store) {
-  const avery = store.findIntro("00000000-0000-4000-8000-00000000c004")
-  if (avery?.status === "reviewing" && avery.draft === "Maya, would you forward this from Rohan's X account? Three lines on StanOS for creator collabs." && !store.snapshot().messages.some((message) => message.intro_id === avery.id && !message.linq_message_id.startsWith("seed-"))) {
-    store.updateIntro(avery.id, { status: "proposed" })
+async function refreshDemoPrivacy(store: Store) {
+  const avery = (await store.findIntro("00000000-0000-4000-8000-00000000c004"))
+  if (avery?.status === "reviewing" && avery.draft === "Maya, would you forward this from Rohan's X account? Three lines on StanOS for creator collabs." && !(await store.snapshot()).messages.some((message) => message.intro_id === avery.id && !message.linq_message_id.startsWith("seed-"))) {
+    (await store.updateIntro(avery.id, { status: "proposed" }))
   }
   const replacements: Record<string, string> = {
     "Noah passed for this quarter. I'll keep him off the next ask.": "Davies is handling it. I'll let you know if it comes together.",
@@ -386,13 +386,13 @@ function refreshDemoPrivacy(store: Store) {
     "Hana asked Chris. Waiting on him before anyone else hears your name.": "Hana is handling it. I'll let you know if it comes together.",
     "Priya knows @glambyjess, and Jess follows her back. Ask Priya to introduce you for the workshop?": "Priya and @glambyjess follow each other. Ask Priya to introduce you for the workshop?",
   }
-  for (const message of store.snapshot().messages) {
+  for (const message of (await store.snapshot()).messages) {
     if (!message.linq_message_id.startsWith("seed-") || !replacements[message.body]) continue
-    store.deleteMessageByLinqId(message.linq_message_id)
-    store.insertMessage({ chatId: message.chat_id, senderId: message.sender_id, direction: message.direction, body: replacements[message.body], linqMessageId: message.linq_message_id, introId: message.intro_id, createdAt: message.created_at })
+    (await store.deleteMessageByLinqId(message.linq_message_id));
+    (await store.insertMessage({ chatId: message.chat_id, senderId: message.sender_id, direction: message.direction, body: replacements[message.body], linqMessageId: message.linq_message_id, introId: message.intro_id, createdAt: message.created_at }))
   }
-  const intro = store.findIntro("00000000-0000-4000-8000-00000000c006")
-  if (intro?.reason === "Davies knows Noah from school. Noah passed for this quarter.") store.updateIntro(intro.id, { reason: "Davies knows Noah from school." })
+  const intro = (await store.findIntro("00000000-0000-4000-8000-00000000c006"))
+  if (intro?.reason === "Davies knows Noah from school. Noah passed for this quarter.") (await store.updateIntro(intro.id, { reason: "Davies knows Noah from school." }))
 }
 
 // A second wave of people and introductions so every status, channel and path shape has an example to click through.
@@ -430,11 +430,11 @@ const MORE_CAST: Cast[] = [
   { id: more.rachel, name: "Rachel Kim", city: "Toronto", org: null, role: "Friend", bio: "College friend. In your contacts; texts back fast.", platform: "contacts", handle: "rachelkim" },
 ]
 
-function seedMoreNetwork(store: Store, user: UserRow) {
-  if (store.findIntro(EXTRA_MARKER)) return
+async function seedMoreNetwork(store: Store, user: UserRow) {
+  if ((await store.findIntro(EXTRA_MARKER))) return
   for (const row of MORE_CAST) {
-    store.upsertPerson({ id: row.id, name: row.name, bio: row.bio, city: row.city, org: row.org, role: row.role, refreshed_at: "2026-12-05T18:00:00.000Z" })
-    store.setHandles(row.id, [{ platform: row.platform, handle: row.handle, followers: row.followers ?? null }])
+    (await store.upsertPerson({ id: row.id, name: row.name, bio: row.bio, city: row.city, org: row.org, role: row.role, refreshed_at: "2026-12-05T18:00:00.000Z" }));
+    (await store.setHandles(row.id, [{ platform: row.platform, handle: row.handle, followers: row.followers ?? null }]))
   }
 
   // Every Connect state: imports with counts, an authorized X account, a saved Stan store.
@@ -442,25 +442,27 @@ function seedMoreNetwork(store: Store, user: UserRow) {
     { provider: "import:instagram", externalId: "842" },
     { provider: "import:linkedin", externalId: "517" },
     { provider: "import:contacts", externalId: "231" },
-  ]) store.upsertAccount({ userId: user.id, provider: account.provider, externalId: account.externalId })
+  ]) {
+    (await store.upsertAccount({ userId: user.id, provider: account.provider, externalId: account.externalId }));
+  }
 
-  const request = store.listOpenRequests(user.id)[0] ?? store.insertRequest({
+  const request = (await store.listOpenRequests(user.id))[0] ?? (await store.insertRequest({
     userId: user.id,
     text: "Host an event for tech creators in Toronto",
     goal: { kind: "event", purpose: "Host an event for tech creators in Toronto" },
-  })
-  const chat = store.findDmByUser(user.id) ?? store.createChat({ linqChatId: `web-${user.phone}`, kind: "dm", userId: user.id })
-  const say = (id: string, direction: "in" | "out", body: string, at: string, introId?: string) => {
-    store.insertMessage({ chatId: chat.id, senderId: direction === "in" ? user.person_id : null, direction, body, linqMessageId: id, introId: introId ?? null, createdAt: at })
+  }))
+  const chat = (await store.findDmByUser(user.id)) ?? (await store.createChat({ linqChatId: `web-${user.phone}`, kind: "dm", userId: user.id }))
+  const say = async (id: string, direction: "in" | "out", body: string, at: string, introId?: string) => {
+    (await store.insertMessage({ chatId: chat.id, senderId: direction === "in" ? user.person_id : null, direction, body, linqMessageId: id, introId: introId ?? null, createdAt: at }))
   }
-  const add = (row: IntroRow, lines: Array<[string, "in" | "out", string, string]>) => {
-    store.insertIntro(row)
-    for (const [id, direction, body, at] of lines) say(id, direction, body, at, row.id)
+  const add = async (row: IntroRow, lines: Array<[string, "in" | "out", string, string]>) => {
+    (await store.insertIntro(row))
+    for (const [id, direction, body, at] of lines) await say(id, direction, body, at, row.id)
   }
   const id = (n: number) => `00000000-0000-4000-8000-00000000c0${n.toString(16).padStart(2, "0")}`
 
   // Under review: the message is yours to edit before anything is sent.
-  add(intro(user.id, request.id, {
+  await add(intro(user.id, request.id, {
     id: id(0x10), friend_id: person.luke, target_id: more.marcus, score: 0.86, status: "reviewing", channel: "imessage",
     reason: "Luke was a guest on Marcus Webb's podcast and still trades messages with him.",
     draft: "Luke, would you intro me to Marcus Webb? I'd love to talk about how creators sell on his show.",
@@ -471,7 +473,7 @@ function seedMoreNetwork(store: Store, user: UserRow) {
     ["seed-marcus-3", "out", "Here's the message I'd send Luke. Edit it, or send it as written.", "2026-12-05T20:20:30.000Z"],
   ])
 
-  add(intro(user.id, request.id, {
+  await add(intro(user.id, request.id, {
     id: id(0x11), friend_id: person.davies, target_id: more.elena, score: 0.79, status: "asking_friend", channel: "imessage",
     reason: "Davies met Elena Rossi at a founder dinner and has her number.",
     draft: "Elena, Davies thought you and Rohan should talk about creator partnerships.",
@@ -482,7 +484,7 @@ function seedMoreNetwork(store: Store, user: UserRow) {
     ["seed-elena-3", "out", "Asked Davies. Nothing goes to Elena until he says yes.", "2026-12-05T17:41:00.000Z"],
   ])
 
-  add(intro(user.id, request.id, {
+  await add(intro(user.id, request.id, {
     id: id(0x12), friend_id: person.hana, target_id: more.kenji, score: 0.74, status: "proposed", channel: "x_dm",
     reason: "Hana Ito and Kenji Tanaka follow each other on X.",
     draft: "Hana, would you forward this from Rohan's X account? Kenji might enjoy the creator-tools map.",
@@ -490,7 +492,7 @@ function seedMoreNetwork(store: Store, user: UserRow) {
     ["seed-kenji-1", "out", "Hana follows Kenji at Figma and he follows back. Ask her to forward a short note from your X account?", "2026-12-05T13:05:00.000Z"],
   ])
 
-  add(intro(user.id, request.id, {
+  await add(intro(user.id, request.id, {
     id: id(0x13), friend_id: person.priya, target_id: more.zoe, score: 0.9, status: "connected", channel: "imessage",
     reason: "Priya lived with Zoe Martin for two years. Zoe said yes.",
     draft: "Zoe, Priya thought you and Rohan should meet about the creator community.",
@@ -502,7 +504,7 @@ function seedMoreNetwork(store: Store, user: UserRow) {
     ["seed-zoe-3", "out", "Zoe said yes. I opened a thread with you, Priya, and Zoe.", "2026-12-01T19:30:00.000Z"],
   ])
 
-  add(intro(user.id, request.id, {
+  await add(intro(user.id, request.id, {
     id: id(0x14), friend_id: person.maya, target_id: more.ibrahim, score: 0.58, status: "declined", channel: "imessage",
     reason: "Maya met Ibrahim Khalil on a panel.", draft: "Ibrahim, Maya thought a short call about creator funding would be worth it.",
     user_yes_at: "2026-11-29T15:00:00.000Z", friend_asked_at: "2026-11-29T15:05:00.000Z", friend_answer: "no",
@@ -511,7 +513,7 @@ function seedMoreNetwork(store: Store, user: UserRow) {
     ["seed-ibrahim-2", "out", "Maya passed on this one. I won't ask her again about Ibrahim.", "2026-11-30T09:10:00.000Z"],
   ])
 
-  add(intro(user.id, request.id, {
+  await add(intro(user.id, request.id, {
     id: id(0x15), friend_id: person.nico, target_id: more.sofia, score: 0.71, status: "approved", channel: "imessage",
     reason: "Nico commissioned Sofia Reyes for the Luma posters.", draft: "Sofia, Nico said you'd be the right person to illustrate the event poster.",
     user_yes_at: "2026-12-05T21:30:00.000Z",
@@ -520,7 +522,7 @@ function seedMoreNetwork(store: Store, user: UserRow) {
     ["seed-sofia-2", "in", "YES", "2026-12-05T21:30:00.000Z"],
   ])
 
-  add(intro(user.id, request.id, {
+  await add(intro(user.id, request.id, {
     id: id(0x16), friend_id: person.jordan, target_id: more.theo, score: 0.52, status: "expired", channel: "imessage",
     reason: "Jordan Hale cut two films with Theo Laurent.", draft: "Theo, Jordan thought you'd want to edit a short for the event.",
     user_yes_at: "2026-11-26T15:00:00.000Z", friend_asked_at: "2026-11-26T15:05:00.000Z",
@@ -528,7 +530,7 @@ function seedMoreNetwork(store: Store, user: UserRow) {
     ["seed-theo-1", "out", "Jordan didn't reply about Theo Laurent in three days, so I closed this one. Want me to try someone else?", "2026-11-29T15:05:00.000Z"],
   ])
 
-  add(intro(user.id, request.id, {
+  await add(intro(user.id, request.id, {
     id: id(0x17), friend_id: more.rachel, target_id: more.grace, score: 0.83, status: "connected", channel: "imessage",
     reason: "Rachel Kim and Grace Liu shared a dorm. Grace is glad to chat.",
     draft: "Grace, Rachel thought you and Rohan should compare notes on public roadmaps.",
@@ -540,7 +542,7 @@ function seedMoreNetwork(store: Store, user: UserRow) {
     ["seed-grace-3", "out", "Grace said yes. I opened a thread with you, Rachel, and Grace.", "2026-12-04T10:15:00.000Z"],
   ])
 
-  add(intro(user.id, request.id, {
+  await add(intro(user.id, request.id, {
     id: id(0x18), friend_id: person.luke, target_id: more.omar, score: 0.76, status: "asking_target", channel: "imessage",
     reason: "Luke knows Omar Haddad, who invests in Toronto consumer startups.",
     draft: "Omar, Luke thought you and Rohan should talk about StanOS.",
@@ -550,7 +552,7 @@ function seedMoreNetwork(store: Store, user: UserRow) {
   ])
 
   // No one in your network reaches her, so the message is yours to send.
-  add(intro(user.id, request.id, {
+  await add(intro(user.id, request.id, {
     id: id(0x19), friend_id: null, target_id: more.naomi, score: 0.48, status: "proposed", channel: "manual",
     reason: "You follow Naomi Brooks, and her newsletter covers exactly this. No shared contacts.",
     draft: "Hi Naomi, I'm Rohan. I'm building StanOS, which maps warm paths between creators. Your issue on creator business models is the best thing I've read on it. Open to a short chat?",
@@ -558,7 +560,7 @@ function seedMoreNetwork(store: Store, user: UserRow) {
     ["seed-naomi-1", "out", "No one you know can reach Naomi Brooks, but you follow her. I drafted a note you can send yourself.", "2026-12-05T12:30:00.000Z"],
   ])
 
-  add(intro(user.id, request.id, {
+  await add(intro(user.id, request.id, {
     id: id(0x1a), friend_id: person.sam, target_id: more.felix, score: 0.68, status: "waiting_target", channel: "imessage",
     reason: "Sam spoke at Felix Braun's conference track last year.",
     draft: "Felix, Sam thought you and Rohan should talk about the creator-tools track.",
@@ -567,7 +569,7 @@ function seedMoreNetwork(store: Store, user: UserRow) {
     ["seed-felix-1", "out", "Sam is handling it. I'll let you know if it comes together.", "2026-12-03T09:00:00.000Z"],
   ])
 
-  add(intro(user.id, request.id, {
+  await add(intro(user.id, request.id, {
     id: id(0x1b), friend_id: person.tara, target_id: more.aisha, score: 0.87, status: "connected", channel: "imessage",
     reason: "Tara Singh works with Aisha Rahman on Creator Week every year.",
     draft: "Aisha, Tara thought you and Rohan should talk about a StanOS session at Creator Week.",
@@ -583,7 +585,7 @@ function seedMoreNetwork(store: Store, user: UserRow) {
   say("seed-stan-5", "out", "Tara already got you Aisha Rahman, who produces it. I'd also ask Omar Haddad about sponsors; Luke is asking him now.", "2026-12-05T23:50:40.000Z")
 
   // Marks the second wave as written, so a refresh never repeats it.
-  add(intro(user.id, request.id, {
+  await add(intro(user.id, request.id, {
     id: EXTRA_MARKER, friend_id: person.priya, target_id: more.marcus, score: 0.3, status: "skipped", channel: "imessage",
     reason: "Second wave marker.", draft: "",
   }), [])

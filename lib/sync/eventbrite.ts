@@ -4,7 +4,7 @@
 
 import { publicUrl } from "@/lib/cards/cards"
 import { cacheSet } from "@/lib/cache"
-import type { Store, UserRow } from "@/lib/db/memory"
+import type { LiveStore, UserRow } from "@/lib/db/memory"
 import type { Messenger } from "@/lib/intros/flow"
 import { accountStatus, composioOn, connectLink, proxyGet, type ComposioOptions } from "./composio"
 import { POLL_MS, RESYNC_MS, syncOff, tellAboutEvent } from "./flow"
@@ -16,11 +16,11 @@ export const isEventbriteJob = (p: unknown): p is EventbriteJob => Boolean(p && 
 const API = "https://www.eventbriteapi.com/v3"
 const DAY = 86_400_000
 
-export async function startEventbriteConnect(store: Store, user: UserRow, now: Date, o: ComposioOptions = {}): Promise<string> {
+export async function startEventbriteConnect(store: LiveStore, user: UserRow, now: Date, o: ComposioOptions = {}): Promise<string> {
   if (!composioOn(o)) return "Eventbrite isn't switched on for this StanOS yet."
   cacheSet("sync-off", `${user.id}:eventbrite`, null, 1)
   const link = await connectLink(user.id, "eventbrite", o, `${publicUrl()}/connected?app=eventbrite`)
-  store.enqueueJob({
+  await store.enqueueJob({
     kind: "scrape", userId: user.id, runAt: new Date(now.getTime() + POLL_MS).toISOString(),
     payload: { eventbrite: { account: link.accountId, waitUntil: new Date(now.getTime() + 20 * 60_000).toISOString() } } satisfies EventbriteJob,
   })
@@ -42,23 +42,24 @@ export async function upcomingTickets(userId: string, account: string, now: Date
   return [...seen.values()].sort((a, b) => a.start.localeCompare(b.start))
 }
 
-export async function runEventbriteJob(store: Store, user: UserRow, job: EventbriteJob, now: Date, messenger: Messenger, o: ComposioOptions = {}): Promise<void> {
+export async function runEventbriteJob(store: LiveStore, user: UserRow, job: EventbriteJob, now: Date, messenger: Messenger, o: ComposioOptions = {}): Promise<void> {
   if (syncOff(user.id, "eventbrite")) return
   const e = job.eventbrite
-  const again = (ms: number, eventbrite: EventbriteJob["eventbrite"] = e) =>
-    store.enqueueJob({ kind: "scrape", userId: user.id, runAt: new Date(now.getTime() + ms).toISOString(), payload: { eventbrite } satisfies EventbriteJob })
+  const again = async (ms: number, eventbrite: EventbriteJob["eventbrite"] = e) => {
+    await store.enqueueJob({ kind: "scrape", userId: user.id, runAt: new Date(now.getTime() + ms).toISOString(), payload: { eventbrite } satisfies EventbriteJob })
+  }
   const send = async (text: string) => { try { await messenger.send(user.phone, text) } catch { /* keep syncing */ } }
   const status = await accountStatus(e.account, o).catch(() => "UNKNOWN")
   if (status !== "ACTIVE") {
     const ended = ["FAILED", "EXPIRED", "REVOKED"].includes(status)
-    if (e.synced && !ended) return void again(RESYNC_MS)
-    if (!ended && e.waitUntil && now.toISOString() < e.waitUntil) return void again(POLL_MS)
+    if (e.synced && !ended) return again(RESYNC_MS)
+    if (!ended && e.waitUntil && now.toISOString() < e.waitUntil) return again(POLL_MS)
     await send(e.synced ? "Your Eventbrite connection stopped working. Text \"connect eventbrite\" to reconnect." : "I didn't get the Eventbrite connection. Text \"connect eventbrite\" to try again.")
     return
   }
   const told = new Set(e.told ?? [])
   try {
-    store.upsertAccount({ userId: user.id, provider: "eventbrite", externalId: e.account })
+    await store.upsertAccount({ userId: user.id, provider: "eventbrite", externalId: e.account })
     const tickets = await upcomingTickets(user.id, e.account, now, o)
     if (!e.synced) {
       const next = tickets[0]
@@ -72,6 +73,6 @@ export async function runEventbriteJob(store: Store, user: UserRow, job: Eventbr
       await tellAboutEvent(store, user, t.url, now, messenger)
     }
   } catch { /* try again next round */ } finally {
-    if (!syncOff(user.id, "eventbrite")) again(RESYNC_MS, { ...e, synced: true, told: [...told] })
+    if (!syncOff(user.id, "eventbrite")) await again(RESYNC_MS, { ...e, synced: true, told: [...told] })
   }
 }

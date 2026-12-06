@@ -11,6 +11,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ cod
   const body = (await request.json().catch(() => ({}))) as { name?: string; phone?: string }
   const r = findCard(code)?.kind === "group"
     ? await joinGroupCard(getStore(), code, { name: body.name, phone: body.phone }, { send: sendLinqMessage, group: createLinqGroup })
-    : joinCard(getStore(), code, { name: body.name, phone: body.phone })
+    : await joinCard(getStore(), code, { name: body.name, phone: body.phone })
   return Response.json(r, { status: r.ok ? 200 : 400 })
 }

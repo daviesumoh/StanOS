@@ -50,9 +50,9 @@ export async function POST(request: Request) {
   const reaction = parseReaction(body)
   if (reaction) {
     const store = getStore()
-    const user = store.findUserByPhone(reaction.from)
-    if (!user || !store.claimEvent(reaction.eventId)) return Response.json({ status: "ignored" })
-    const ask = onReaction(store, { user, chatLinqId: reaction.chatId, messageLinqId: reaction.messageId, type: reaction.type, now: new Date() })
+    const user = await store.findUserByPhone(reaction.from)
+    if (!user || !await store.claimEvent(reaction.eventId)) return Response.json({ status: "ignored" })
+    const ask = await onReaction(store, { user, chatLinqId: reaction.chatId, messageLinqId: reaction.messageId, type: reaction.type, now: new Date() })
     if (ask) await sendLinqMessage(reaction.from, ask).catch(() => undefined)
     return Response.json({ status: "feedback" })
   }

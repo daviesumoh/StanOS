@@ -25,7 +25,7 @@ describe("find_paths keeps ranking signals and the link code", () => {
     assert.equal(new Set(intros.map((p) => p.link_code)).size, intros.length)
 
     const request = store.insertRequest({ userId: seed.demo_user_id, text: "collab" })
-    const top = saveProposed(store, seed.demo_user_id, request.id, intros)!
+    const top = (await saveProposed(store, seed.demo_user_id, request.id, intros))!
     assert.deepEqual(top.signals, intros[0].signals)
     assert.equal(top.link_code, intros[0].link_code)
   })

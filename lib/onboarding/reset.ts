@@ -2,7 +2,7 @@
 // stranger's first), "/team" puts your team identity back. Only phones in STANOS_DEMO_TEAM.
 
 import { cacheGet, cacheSet } from "@/lib/cache"
-import type { Store } from "@/lib/db/memory"
+import type { LiveStore } from "@/lib/db/memory"
 import { imessageHandle, parseTeam } from "@/lib/demo/team"
 import { forgetFeedback } from "@/lib/feedback"
 
@@ -17,17 +17,17 @@ export function isTeamPhone(phone: string): boolean {
 /** True while a team phone is testing as a stranger. */
 export const testingFresh = (phone: string) => Boolean(cacheGet<boolean>("fresh", phone))
 
-export function resetCommand(store: Store, phone: string, text: string): string | null {
+export async function resetCommand(store: LiveStore, phone: string, text: string): Promise<string | null> {
   if (!isTeamPhone(phone)) return null
   if (RESET.test(text)) {
-    const u = store.findUserByPhone(phone)
+    const u = await store.findUserByPhone(phone)
     if (u) forgetFeedback(u.id)
-    store.forgetPhone(phone)
+    await store.forgetPhone(phone)
     cacheSet("fresh", phone, true, 7 * 86_400_000)
     return "Reset. I've forgotten you: your next text starts onboarding as a new person. Text /team to be yourself again."
   }
   if (TEAM.test(text)) {
-    store.forgetPhone(phone)
+    await store.forgetPhone(phone)
     cacheSet("fresh", phone, null, 1)
     return "You're back on the team account."
   }

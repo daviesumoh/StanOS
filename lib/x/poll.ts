@@ -3,7 +3,7 @@
 // doesn't answer old messages. Group DMs are skipped: StanOS takes asks in 1:1 DMs.
 
 import { cacheGet, cacheSet } from "@/lib/cache"
-import type { Store } from "@/lib/db/memory"
+import type { LiveStore, Store } from "@/lib/db/memory"
 import { handleInbound } from "@/lib/gateway/handle-inbound"
 import { createLinqGroup, sendLinqMessage } from "@/lib/linq/send"
 import { XRateLimited, xAccount, xApi, xConnected, xUser } from "./client"
@@ -23,7 +23,7 @@ const FIELDS = "dm_event.fields=id,text,sender_id,dm_conversation_id,created_at,
  * One pass. X bills $0.01 per DM event *returned*, so a quiet check asks for just the newest
  * event, and only reads more (up to 10) when it's new. Returns how many messages were handled.
  */
-export async function pollOnce(store: Store, f: typeof fetch = fetch): Promise<number> {
+export async function pollOnce(store: LiveStore, f: typeof fetch = fetch): Promise<number> {
   if (!xConnected()) return 0
   const me = xAccount()!
   const last = cacheGet<string>("x-poll", "last") ?? null
@@ -44,7 +44,7 @@ export async function pollOnce(store: Store, f: typeof fetch = fetch): Promise<n
     const convo = e.dm_conversation_id ?? ""
     if (!/^\d+-\d+$/.test(convo)) continue // 1:1 conversations are "<id>-<id>"; groups aren't
     const from = `x:${e.sender_id}`
-    const known = store.findUserByPhone(from)
+    const known = await store.findUserByPhone(from)
     await handleInbound({
       store, deliveryId: `x:${e.id}`, send: sendLinqMessage, group: createLinqGroup, now: new Date(),
       message: { eventId: `x:${e.id}`, messageId: `x:${e.id}`, chatId: `x:${convo}`, isGroup: false, from, text: e.text!, sentAt: e.created_at ?? new Date().toISOString() },
@@ -52,10 +52,10 @@ export async function pollOnce(store: Store, f: typeof fetch = fetch): Promise<n
     // A new X user gets their display name and @username, so drafts and handles are right.
     if (!known) {
       const u = await xUser(e.sender_id!, f)
-      const user = store.findUserByPhone(from)
+      const user = await store.findUserByPhone(from)
       if (u && user) {
-        if (!user.name) store.renameUser(user.id, u.name.split(/\s+/)[0])
-        if (!store.listHandles(user.person_id).some((h) => h.platform === "x")) store.setHandles(user.person_id, [...store.listHandles(user.person_id), { platform: "x", handle: u.username.toLowerCase() }])
+        if (!user.name) await store.renameUser(user.id, u.name.split(/\s+/)[0])
+        if (!(await store.listHandles(user.person_id)).some((h) => h.platform === "x")) await store.setHandles(user.person_id, [...(await store.listHandles(user.person_id)), { platform: "x", handle: u.username.toLowerCase() }])
       }
     }
     n++
@@ -66,7 +66,7 @@ export async function pollOnce(store: Store, f: typeof fetch = fetch): Promise<n
 // GET /2/dm_events allows 15 requests per 15 minutes per user, so checks are at least
 // X_POLL_MS (70 s) apart, and a 429 waits for X's reset time. For instant replies, use webhooks.
 const g = globalThis as unknown as { __stanosXPoll?: ReturnType<typeof setTimeout> | true }
-export function startXPolling(store: Store): void {
+export function startXPolling(store: LiveStore): void {
   if (g.__stanosXPoll) return
   g.__stanosXPoll = true
   xPollStats.started = true
