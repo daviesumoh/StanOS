@@ -1,0 +1,103 @@
+// Public X data through X API v2 with the app's bearer token (X_BEARER_TOKEN): profiles by
+// username and an account's recent posts. Separate from client.ts, which acts as @StanOS with
+// user tokens for DMs.
+//
+// Every call is a GET, so retrying is safe: a 429 waits for the window X names in
+// x-rate-limit-reset; a 5xx, timeout or dropped connection backs off 1s, 2s, 4s (plus jitter).
+
+import { profilesFromLookup, type XProfile } from "@/lib/ingest/x-posts"
+
+const API = "https://api.x.com/2"
+const USER_FIELDS = "description,public_metrics,protected,affiliation"
+const RETRIES = 3
+// X's windows are 15 minutes; a reset further out than this means a wrong clock or header.
+const MAX_RATE_WAIT_MS = 16 * 60_000
+
+export class XApiError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message)
+  }
+}
+
+export interface XPublicOptions {
+  token: string
+  fetch?: typeof fetch
+  sleep?: (ms: number) => Promise<void>
+  now?: () => number
+  random?: () => number
+  timeoutMs?: number
+}
+
+export function xPublic(o: XPublicOptions) {
+  const f = o.fetch ?? fetch
+  const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
+  const now = o.now ?? Date.now
+  const random = o.random ?? Math.random
+
+  async function get(path: string, params: Record<string, string>): Promise<unknown> {
+    const url = `${API}${path}?${new URLSearchParams(params)}`
+    for (let attempt = 0; ; attempt++) {
+      let res: Response
+      try {
+        res = await f(url, { headers: { Authorization: `Bearer ${o.token}` }, signal: AbortSignal.timeout(o.timeoutMs ?? 15_000) })
+      } catch (e) {
+        if (attempt >= RETRIES) throw e
+        await sleep(1000 * 2 ** attempt + random() * 250)
+        continue
+      }
+      if (res.status === 429 && attempt < RETRIES) {
+        const reset = Number(res.headers.get("x-rate-limit-reset"))
+        const wait = reset ? reset * 1000 - now() + 1000 : 60_000
+        await sleep(Math.min(Math.max(wait, 1000), MAX_RATE_WAIT_MS))
+        continue
+      }
+      if (res.status >= 500 && attempt < RETRIES) {
+        await sleep(1000 * 2 ** attempt + random() * 250)
+        continue
+      }
+      const type = res.headers.get("content-type") ?? ""
+      if (!type.includes("json")) throw new XApiError(res.status, `X ${res.status}: reply is not JSON (${type || "no content type"})`)
+      const body = (await res.json()) as unknown
+      if (!res.ok) {
+        const title = typeof body === "object" && body && "title" in body ? String((body as { title: unknown }).title) : "request refused"
+        throw new XApiError(res.status, `X ${res.status}: ${title}`)
+      }
+      return body
+    }
+  }
+
+  return {
+    /** Profiles for these usernames, 100 per call. missing: usernames X doesn't know or has suspended. */
+    async lookup(usernames: string[]): Promise<{ profiles: XProfile[]; missing: string[] }> {
+      for (const u of usernames) if (!/^\w{1,15}$/.test(u)) throw new Error(`invalid X username: ${JSON.stringify(u)}`)
+      const out = { profiles: [] as XProfile[], missing: [] as string[] }
+      for (let i = 0; i < usernames.length; i += 100) {
+        const batch = profilesFromLookup(await get("/users/by", { usernames: usernames.slice(i, i + 100).join(","), "user.fields": USER_FIELDS }))
+        out.profiles.push(...batch.profiles)
+        out.missing.push(...batch.missing)
+      }
+      return out
+    },
+
+    /** Up to `pages` pages of 100 of the account's latest posts, raw, for engagementsFromTimeline. */
+    async posts(userId: string, pages = 1): Promise<unknown[]> {
+      if (!/^\d+$/.test(userId)) throw new Error(`invalid X user id: ${JSON.stringify(userId)}`)
+      const out: unknown[] = []
+      let token: string | undefined
+      for (let p = 0; p < pages; p++) {
+        const page = await get(`/users/${userId}/tweets`, {
+          max_results: "100",
+          "tweet.fields": "created_at,in_reply_to_user_id,referenced_tweets,entities,author_id",
+          expansions: "referenced_tweets.id.author_id,in_reply_to_user_id,entities.mentions.username",
+          "user.fields": "username",
+          ...(token ? { pagination_token: token } : {}),
+        })
+        out.push(page)
+        const meta = typeof page === "object" && page && "meta" in page ? (page as { meta?: { next_token?: unknown } }).meta : undefined
+        token = typeof meta?.next_token === "string" ? meta.next_token : undefined
+        if (!token) break
+      }
+      return out
+    },
+  }
+}
