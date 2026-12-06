@@ -13,18 +13,23 @@ describe("test account network", () => {
 
     assert.equal(seedTestNetwork(store, row), true)
     assert.equal(seedTestNetwork(store, row), false)
+    assert.equal(seedTestNetwork(store, row), false)
 
     const snap = store.snapshot()
-    const mine = snap.intros.filter((intro) => intro.user_id === row.id)
+    // The last row is a hidden marker that records the second wave was written.
+    const mine = snap.intros.filter((intro) => intro.user_id === row.id && intro.status !== "skipped")
     assert.deepEqual(
       store.listAccounts(row.id).map((account) => account.provider).sort(),
-      ["contacts", "instagram", "linkedin", "stan", "x"],
+      ["contacts", "import:contacts", "import:instagram", "import:linkedin", "instagram", "linkedin", "stan", "x"],
     )
-    assert.equal(mine.length, 9)
-    assert.deepEqual(
-      mine.map((intro) => intro.status).sort(),
-      ["asking_friend", "asking_target", "connected", "declined", "expired", "proposed", "proposed", "proposed", "waiting_target"],
-    )
+    assert.equal(mine.length, 21, "no duplicates after seeding three times")
+    const statuses = new Set(mine.map((intro) => intro.status))
+    for (const status of ["proposed", "reviewing", "approved", "asking_friend", "asking_target", "waiting_target", "connected", "declined", "expired"] as const) {
+      assert.ok(statuses.has(status), `an example of ${status}`)
+    }
+    assert.ok(mine.some((intro) => intro.friend_id === null && intro.channel === "manual"), "one introduction you send yourself")
+    assert.ok(mine.some((intro) => intro.channel === "x_dm"), "one that goes out as an X message")
+    assert.equal(new Set(mine.map((intro) => intro.friend_id).filter(Boolean)).size >= 10, true, "enough connectors to form hubs")
     assert.equal(snap.people.filter((person) => person.name === "Jess Chen" && person.city === "Toronto").length, 1)
     assert.equal(snap.people.filter((person) => person.name === "Lena Park" && person.org === "Cohere").length, 1)
     assert.equal(store.listHandles(row.person_id).some((handle) => handle.platform === "instagram" && handle.handle === "rohang"), true)
