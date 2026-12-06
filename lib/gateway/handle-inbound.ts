@@ -5,6 +5,7 @@ import { SPOT_COMMAND, routeSpot, spotCommand } from "@/lib/intros/spot"
 import { CARD_COMMAND, cardCommand, GROUP_COMMAND, groupCommand, routeCard, routeGroupConsent } from "@/lib/cards/cards"
 import { CONNECT_GOOGLE, startGoogleConnect } from "@/lib/sync/flow"
 import { CONNECT_EVENTBRITE, startEventbriteConnect } from "@/lib/sync/eventbrite"
+import { resetCommand, testingFresh } from "@/lib/onboarding/reset"
 import { DISCONNECT, WEB_LOGIN, WHAT_DO_YOU_KNOW, disconnect, noPathNudge, offerConnections, routeOptin, routeWebLogin, startWebLogin, whatDoYouKnow } from "@/lib/onboarding/optin"
 import { shortReply, parseHandles } from "@/lib/approval"
 import { hashPassword } from "@/lib/auth/password"
@@ -43,8 +44,13 @@ export async function handleInbound(input: {
   if (!store.claimEvent(input.deliveryId)) return { status: "duplicate" }
   if (store.findMessageByLinqId(message.messageId)) return { status: "duplicate" }
 
-  const known = fixtureUserByPhone(message.from)
-  const existing = store.findUserByPhone(message.from) ?? (known ? store.adoptUser({ phone: known.phone ?? message.from, personId: known.personId, name: known.name, userId: known.userId ?? undefined }) : null)
+  // A team phone testing onboarding ("/reset") is a stranger until "/team".
+  const known = testingFresh(message.from) ? null : fixtureUserByPhone(message.from)
+  const found = store.findUserByPhone(message.from)
+  // A known person (the demo team) always gets their own identity, even if an earlier text made a
+  // stranger record for this phone: otherwise they'd be onboarded onto their own card.
+  const stale = Boolean(found && known && found.person_id !== known.personId)
+  const existing = found && !stale ? found : (known ? store.adoptUser({ phone: known.phone ?? message.from, personId: known.personId, name: known.name, userId: known.userId ?? undefined, replace: stale }) : found)
   const created = existing ?? store.createUser({ phone: message.from }).user
   const chat =
     store.findChatByLinqId(message.chatId) ??
@@ -112,6 +118,11 @@ async function decideReply(input: {
   messenger: { send: (to: string, text: string) => Promise<SentMessage>; group: (phones: string[], text: string) => Promise<SentMessage> }
   now: Date
 }): Promise<{ text: string; introId: string | null }> {
+  // Team testing: "/reset" and "/team" (lib/onboarding/reset.ts).
+  const reset = resetCommand(input.store, input.user.phone, input.text)
+  if (reset) return { text: reset, introId: null }
+  // Works at any point, sign-up included.
+  if (WHAT_DO_YOU_KNOW.test(input.text)) return { text: whatDoYouKnow(input.store, input.user), introId: null }
   // StanOS cards (lib/cards): "my card" / "card for @x", and onboarding someone who scanned one.
   if (CARD_COMMAND.test(input.text)) return { text: cardCommand(input.store, input.user, input.text), introId: null }
   if (GROUP_COMMAND.test(input.text)) return { text: await groupCommand(input.store, input.user, input.text, input.messenger), introId: null }
@@ -243,7 +254,6 @@ async function decideReply(input: {
     const opted = await routeOptin(input.store, input.user, input.text, input.now)
     if (opted) return { text: opted, introId: null }
   }
-  if (WHAT_DO_YOU_KNOW.test(input.text)) return { text: whatDoYouKnow(input.store, input.user), introId: null }
   if (DISCONNECT.test(input.text)) return { text: await disconnect(input.store, input.user, input.text), introId: null }
   if (CONNECT_EVENTBRITE.test(input.text)) return { text: await startEventbriteConnect(input.store, input.user, input.now), introId: null }
 

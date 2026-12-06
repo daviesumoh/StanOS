@@ -187,6 +187,8 @@ export type Store = {
   claimEvent(eventId: string): boolean
   releaseEvent(eventId: string): void
   findUserByPhone(phone: string): UserRow | null
+  /** Testing: forget the user on this phone (their row and handles), so they start over. */
+  forgetPhone(phone: string): number
   createUser(input: { phone: string }): { user: UserRow; person: PersonRow }
   findChatByLinqId(linqChatId: string): ChatRow | null
   findDmByUser(userId: string): ChatRow | null
@@ -214,7 +216,9 @@ export type Store = {
   listIntros(): IntroRow[]
   findUserById(id: string): UserRow | null
   findUserByPersonId(personId: string): UserRow | null
-  adoptUser(input: { phone: string; personId: string; name: string | null; userId?: string }): UserRow
+  /** replace: a row for this phone that belongs to someone else (a stranger record made before
+   * the phone was known to be a team member) is dropped for the known identity. */
+  adoptUser(input: { phone: string; personId: string; name: string | null; userId?: string; replace?: boolean }): UserRow
   /** The user's name, e.g. given while onboarding from someone's card. */
   renameUser(userId: string, name: string): UserRow | null
   updateUser(
@@ -284,6 +288,17 @@ export function createMemoryStore(saved?: {
     },
     releaseEvent(eventId) {
       events.delete(eventId)
+    },
+    forgetPhone(phone) {
+      let n = 0
+      for (let i = users.length - 1; i >= 0; i--) {
+        if (users[i].phone !== phone) continue
+        const pid = users[i].person_id
+        for (let j = handles.length - 1; j >= 0; j--) if (handles[j].person_id === pid) handles.splice(j, 1)
+        users.splice(i, 1)
+        n++
+      }
+      return n
     },
     findUserByPhone(phone) {
       return users.find((user) => user.phone === phone) ?? null
@@ -431,6 +446,10 @@ export function createMemoryStore(saved?: {
       return user
     },
     adoptUser(input) {
+      if (input.replace) {
+        const stale = users.findIndex((user) => user.phone === input.phone && user.person_id !== input.personId)
+        if (stale >= 0) users.splice(stale, 1)
+      }
       const existing = users.find((user) => user.phone === input.phone || user.person_id === input.personId)
       if (existing) return existing
       if (!people.some((person) => person.id === input.personId)) {

@@ -170,6 +170,13 @@ export function askDraft(store: Store, intro: IntroRow, requesterName: string): 
  * (lib/intros/brief.ts): who to look for, an opener, and the event if there is one.
  */
 export async function openIntro(input: { store: Store; intro: IntroRow; messenger: Messenger }): Promise<string> {
+  // Never connect someone with themselves (same person, or the same phone under two records).
+  const me = input.store.findUserById(input.intro.user_id)
+  const them = person(input.intro.target_id)
+  if (me && (me.person_id === input.intro.target_id || (them?.phone && them.phone === me.phone))) {
+    input.store.updateIntro(input.intro.id, { status: "declined" })
+    return "That's you! Text me who you'd like to meet."
+  }
   const result = await openIntroCore(input)
   try {
     const intro = input.store.findIntro(input.intro.id) ?? input.intro
