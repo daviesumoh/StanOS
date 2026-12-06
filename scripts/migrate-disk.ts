@@ -6,9 +6,9 @@
 // The folder is a copy of the server's STANOS_DATA_DIR. STANOS_DEMO_TEAM must match the server's,
 // because the server builds the team network from it before replaying network-overlay.json.
 // Everything is saved in one transaction: a failure saves nothing. Only counts are printed.
-// --id-map writes the ids that were saved under other ids ({ people, users }: old -> new), for
-// copying the conversations in store.json, which are not copied here (#66). Web accounts
-// (accounts.json) are not copied either.
+// With --write, --id-map writes the ids saved under other ids ({ people, users }: old -> new)
+// once the transaction commits, for copying the conversations in store.json, which are not
+// copied here (#66). Web accounts (accounts.json) are not copied either.
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
@@ -59,6 +59,7 @@ async function main() {
 
   const sql = db()
   const dryRun = new Error("dry run")
+  let idMap: { people: Record<string, string>; users: Record<string, string> } | null = null
   try {
     await sql.begin(async (tx) => {
       const s = await saveDiskMigration(tx, plan)
@@ -71,9 +72,8 @@ async function main() {
       if (unmerged) console.log(`  ${unmerged} people matched two existing people; each was saved under the first`)
 
       const { people, users } = s.id_map
-      console.log(`Id map: ${Object.keys(people).length} people and ${Object.keys(users).length} users saved under other ids` +
-        (idMapFile ? `, written to ${idMapFile}` : "; pass --id-map=<file> to write it"))
-      if (idMapFile) writeFileSync(idMapFile, JSON.stringify(s.id_map, null, 2) + "\n", { mode: 0o600 })
+      idMap = s.id_map
+      console.log(`Id map: ${Object.keys(people).length} people and ${Object.keys(users).length} users saved under other ids`)
 
       const cache = cacheCopy(savedCache, { ...people, ...users }, Date.now())
       const cacheSaved = await applyCacheOps(tx, cache.ops)
@@ -94,6 +94,11 @@ async function main() {
   } finally {
     await sql.end()
   }
+  // Only after the commit: a dry run's or a failed run's new ids were rolled back.
+  if (write && idMap && idMapFile) {
+    writeFileSync(idMapFile, JSON.stringify(idMap, null, 2) + "\n", { mode: 0o600 })
+    console.log(`Id map written to ${idMapFile}`)
+  } else if (write && idMap) console.log("Id map not written: pass --id-map=<file> to keep it")
 
   const accountsFile = path.join(dir!, "accounts.json")
   if (existsSync(accountsFile)) {
