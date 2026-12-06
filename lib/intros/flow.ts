@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto"
+import { asksToday, DAILY_ASKS } from "@/lib/policy/reach"
 import { randomBytes } from "node:crypto"
 import { publicUrl } from "@/lib/cards/cards"
 import { cacheSet } from "@/lib/cache"
@@ -102,6 +103,11 @@ export async function sendAsk(input: {
 }): Promise<{ waiting: boolean; channel: "imessage" | "x_dm" | "manual"; text: string }> {
   const intro = input.intro
   if (!intro.user_yes_at) throw new Error("send_ask requires the user's YES")
+  // A new ask on the requester's behalf (not one already under way) counts toward their daily cap.
+  const fresh = input.to === "friend" ? !intro.friend_asked_at : !intro.friend_id && !intro.target_asked_at
+  if (fresh && asksToday(intro.user_id, input.now, input.store) >= DAILY_ASKS) {
+    return { waiting: true, channel: "manual", text: `That's ${DAILY_ASKS} asks today, the most I send for one person. I'll be able to send this tomorrow.` }
+  }
   if (input.to === "target" && intro.friend_id && intro.friend_answer !== "yes") {
     throw new Error("send_ask to the target requires the friend's YES")
   }

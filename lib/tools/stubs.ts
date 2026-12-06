@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto"
+import { isPublicPerson, reach } from "@/lib/policy/reach"
 import { network as seed } from "@/lib/tools/network-data"
 import type {
   FindPathsInput,
@@ -84,8 +85,10 @@ function searchPeople(ctx: ToolContext, input: SearchPeopleInput): { people: Per
   const tokens = input.query.toLowerCase().split(/\s+/).filter(Boolean)
   const filters = input.filters
   const friends = new Set(connectionsFor(ctx.userId).map((connection) => connection.person_id))
+  const { map } = reach(ctx.userId)
   const people = seed.people.filter((row) => {
     if (friends.has(row.id)) return false
+    if (!((map.get(row.id) ?? 0) >= 2 || (!map.has(row.id) && isPublicPerson(row.id)))) return false // within reach, or public
     if (filters?.city && row.city?.toLowerCase() !== filters.city.toLowerCase()) return false
     const followers = followerCount(row) ?? 0
     if (filters?.followers_min != null && followers < filters.followers_min) return false
@@ -97,7 +100,8 @@ function searchPeople(ctx: ToolContext, input: SearchPeopleInput): { people: Per
   return { people: people.map(toPerson) }
 }
 
-function lookupPerson(_ctx: ToolContext, input: LookupPersonInput): { people: Person[] } {
+function lookupPerson(ctx: ToolContext, input: LookupPersonInput): { people: Person[] } {
+  const { map, self } = reach(ctx.userId)
   const handle = input.handle?.replace(/^@/, "").toLowerCase()
   const people = seed.people.filter((row) => {
     if (handle) {
@@ -107,9 +111,15 @@ function lookupPerson(_ctx: ToolContext, input: LookupPersonInput): { people: Pe
     if (input.name && !row.name?.toLowerCase().includes(input.name.toLowerCase())) return false
     if (input.org && !row.org?.toLowerCase().includes(input.org.toLowerCase())) return false
     if (input.role && !`${row.role ?? ""} ${row.bio ?? ""}`.toLowerCase().includes(input.role.toLowerCase())) return false
-    return Boolean(handle || input.name || input.org || input.role)
+    if (!(handle || input.name || input.org || input.role)) return false
+    // By name, company or role: only people within reach. By exact @handle: anyone, since a
+    // public account is public, but someone outside reach shows only their public profile.
+    return Boolean(handle) || row.id === self || map.has(row.id) || isPublicPerson(row.id)
   })
-  return { people: people.map(toPerson) }
+  return { people: people.map((row) => {
+    const p = toPerson(row)
+    return row.id === self || map.has(row.id) || isPublicPerson(row.id) ? p : { ...p, bio: null, org: null, role: null, city: null }
+  }) }
 }
 
 export function connectionsFor(userId: string) {

@@ -4,6 +4,7 @@
 // real exports via STANOS_NETWORK) until Davies's lib/network lands; intro history (open asks, answers, past connections) comes from the live
 // store, so availability and yes rates change as the demo runs.
 
+import { directAskAllowed } from "@/lib/policy/reach"
 import { createHash } from "node:crypto"
 import { network as seed } from "@/lib/tools/network-data"
 import type { Store } from "@/lib/db/memory"
@@ -174,5 +175,7 @@ export async function findPathsTool(store: Store, ctx: ToolContext, targetIds: s
   const self = seed.users.find((u) => u.id === ctx.userId)?.person_id ?? store.findUserById(ctx.userId)?.person_id ?? null
   const reached = new Set(direct.map((p) => p.target_id))
   const twoHop = targetIds.filter((t) => !reached.has(t)).flatMap((t) => twoHopPaths(store, ctx.userId, t, self))
-  return { intros: [...direct, ...twoHop] }
+  // No cold asks: StanOS asks someone directly only if they're your own tie or opted in.
+  const allowed = direct.filter((p) => p.friend_id || directAskAllowed(ctx.userId, p.target_id, store))
+  return { intros: [...allowed, ...twoHop] }
 }

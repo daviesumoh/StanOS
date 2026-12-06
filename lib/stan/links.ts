@@ -6,6 +6,7 @@
 // /r/<code>, redirects to the product with ?ref=<code>; a sale from Zapier with that ref is credited
 // back to the intro (lib/stan/stan.ts saleFromZapier → /api/stan/sale).
 
+import { degreeOf } from "@/lib/policy/reach"
 import { cacheGet, cacheSet } from "@/lib/cache"
 import { publicUrl } from "@/lib/cards/cards"
 import type { Store, UserRow } from "@/lib/db/memory"
@@ -71,7 +72,7 @@ function findRecipient(store: Store, me: UserRow, who: string): { personId: stri
     if (pid === me.person_id) continue
     const name = nameOf(pid)
     const hit = pid === viaHandle || (name && (name.toLowerCase() === w || name.split(/\s+/)[0].toLowerCase() === w))
-    const phone = hit ? onStanOS(pid) : null
+    const phone = hit && degreeOf(me.id, pid, store) === 1 ? onStanOS(pid) : null
     if (phone) return { personId: pid, phone, name: name ?? who }
   }
   return null
@@ -96,7 +97,7 @@ export async function sendStanLink(input: { store: Store; user: UserRow; text: s
   const product = pickProduct(s.products, what)
   if (!product) return `Which one?\n${list(s.products)}\nText "send ${who || "Maya"} my <name> link".`
   const to = findRecipient(input.store, input.user, who)
-  if (!to) return `I can only text people who are on StanOS. Here's the link to send ${safeFirstName(who, "them")} yourself: ${product.url}`
+  if (!to) return `I can only text people you're connected with on StanOS. Here's the link to send ${safeFirstName(who, "them")} yourself: ${product.url}`
   const intro = input.store.listIntros().find((i) => i.status === "connected" &&
     ((i.user_id === input.user.id && i.target_id === to.personId) || (i.target_id === input.user.person_id && input.store.findUserById(i.user_id)?.person_id === to.personId)))
   const code = newLinkCode()

@@ -1,0 +1,62 @@
+// The information hierarchy: who you can find, and who StanOS will message for you.
+import assert from "node:assert/strict"
+import { describe, it } from "node:test"
+
+delete process.env.STANOS_NETWORK
+process.env.STANOS_PERSIST = "0"
+
+describe("reach policy", () => {
+  it("degrees: own ties 1, a friend's ties and follows 2, a friend's friend's ties 3, others none", async () => {
+    const { addPerson, addUser, addConnection, addFollow } = await import("@/lib/tools/network-data")
+    const { degreeOf, resetReach, searchable } = await import("@/lib/policy/reach")
+    const { createMemoryStore } = await import("@/lib/db/memory")
+    const store = createMemoryStore()
+    const P = (id: string, handles: { platform: string; handle: string }[] = []) => addPerson({ id, name: id, bio: null, city: null, followers: null, org: null, role: null, refreshed_at: null } as never, handles.map((h) => ({ ...h, person_id: id, url: null })) as never)
+    for (const id of ["rp-me", "rp-f", "rp-ff", "rp-t2", "rp-t3", "rp-stranger", "rp-public", "rp-followed"]) P(id, id === "rp-public" ? [{ platform: "instagram", handle: "rp.public" }] : [])
+    addUser({ id: "ru-me", person_id: "rp-me", phone: "+15550000001", name: "Me" })
+    addUser({ id: "ru-f", person_id: "rp-f", phone: "+15550000002", name: "F" })
+    addUser({ id: "ru-ff", person_id: "rp-ff", phone: "+15550000003", name: "FF" })
+    addConnection({ user_id: "ru-me", person_id: "rp-f", source: "contacts" })
+    addConnection({ user_id: "ru-f", person_id: "rp-t2", source: "gmail", email_count: 3 })
+    addConnection({ user_id: "ru-f", person_id: "rp-ff", source: "contacts" })
+    addConnection({ user_id: "ru-ff", person_id: "rp-t3", source: "calendar", met_count: 1 })
+    addFollow("rp-f", "rp-followed", "instagram")
+    resetReach()
+    assert.equal(degreeOf("ru-me", "rp-me", store), 0)
+    assert.equal(degreeOf("ru-me", "rp-f", store), 1)
+    assert.equal(degreeOf("ru-me", "rp-t2", store), 2)
+    assert.equal(degreeOf("ru-me", "rp-followed", store), 2)
+    assert.equal(degreeOf("ru-me", "rp-t3", store), 3)
+    assert.equal(degreeOf("ru-me", "rp-stranger", store), null)
+    assert.equal(searchable("ru-me", "rp-stranger", store), false, "known only privately, out of reach")
+    assert.equal(searchable("ru-me", "rp-public", store), true, "a public account")
+    assert.equal(searchable("ru-me", "rp-t2", store), true)
+  })
+
+  it("no cold direct asks, unless they opt in", async () => {
+    const { directAskAllowed, setOpenness, resetReach } = await import("@/lib/policy/reach")
+    const { createMemoryStore } = await import("@/lib/db/memory")
+    const store = createMemoryStore()
+    resetReach()
+    assert.equal(directAskAllowed("ru-me", "rp-f", store), true)
+    assert.equal(directAskAllowed("ru-me", "rp-ff", store), false)
+    assert.match(setOpenness("rp-ff", "open to intros"), /can now ask to meet you/)
+    assert.equal(directAskAllowed("ru-me", "rp-ff", store), true)
+    setOpenness("rp-ff", "closed to intros")
+    assert.equal(directAskAllowed("ru-me", "rp-ff", store), false)
+  })
+
+  it("at most 10 new asks a day", async () => {
+    const { createMemoryStore } = await import("@/lib/db/memory")
+    const { blankIntro, sendAsk } = await import("@/lib/intros/flow")
+    const store = createMemoryStore()
+    const { user } = store.createUser({ phone: "+15550000009" })
+    const req = store.insertRequest({ userId: user.id, text: "x" })
+    const now = new Date()
+    for (let i = 0; i < 10; i++) store.insertIntro({ ...blankIntro({ id: `cap-${i}`, userId: user.id, requestId: req.id, path: { intro_id: "", friend_id: `pf-${i}`, target_id: `pt-${i}`, score: 1, reason: "" } }), friend_asked_at: now.toISOString(), user_yes_at: now.toISOString() } as never)
+    const next = store.insertIntro({ ...blankIntro({ id: "cap-11", userId: user.id, requestId: req.id, path: { intro_id: "", friend_id: "pf-x", target_id: "pt-x", score: 1, reason: "" } }), user_yes_at: now.toISOString() } as never)
+    const r = await sendAsk({ store, intro: next, to: "friend", draft: "hi", messenger: { send: async () => ({ messageId: "m", chatId: "c" }), group: async () => ({ messageId: "g", chatId: "g" }) }, now })
+    assert.match(r.text, /10 asks today/)
+    assert.equal(store.findIntro("cap-11")?.friend_asked_at ?? null, null)
+  })
+})

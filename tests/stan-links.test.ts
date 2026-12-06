@@ -55,7 +55,7 @@ describe("Stan links", () => {
     assert.deepEqual(notes, [`${LUKE}: Rohan just opened your 1:1 Coaching link.`])
     // Someone not on StanOS: the link to send yourself, nobody texted.
     const before = out.length
-    assert.match(await say(LUKE, "send Zelda my coaching link"), /only text people who are on StanOS[^]*https:\/\/stan\.store\/lukeb\/p\/coaching/)
+    assert.match(await say(LUKE, "send Zelda my coaching link"), /only text people you're connected with on StanOS[^]*https:\/\/stan\.store\/lukeb\/p\/coaching/)
     assert.ok(out.slice(before).every((l) => l.startsWith(`${LUKE}: `)), "only Luke hears back")
   })
 

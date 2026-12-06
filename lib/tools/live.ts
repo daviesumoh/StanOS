@@ -7,6 +7,7 @@
 //   featured guests into people, and ranks paths to them. STANOS_EVENTS=stub keeps the stub.
 // - get_offerings: the products on the user's saved Stan store page (lib/stan/store-offerings.ts).
 
+import { searchable as canSearch } from "@/lib/policy/reach"
 import { guestsFromImages } from "@/lib/ingest/vision"
 import { createHash } from "node:crypto"
 import type { Store } from "@/lib/db/memory"
@@ -122,7 +123,8 @@ function recordOutcome(store: Store, ctx: ToolContext, input: RecordOutcomeInput
 async function searchPeople(ctx: ToolContext, input: ToolInput["search_people"], embedder: Embedder): Promise<ToolOutput["search_people"]> {
   const friends = new Set(connectionsFor(ctx.userId).map((c) => c.person_id))
   const self = network.users.find((u) => u.id === ctx.userId)?.person_id
-  const pool = network.people.filter((p) => !friends.has(p.id) && p.id !== self).map(toPerson)
+  // Only people within reach (degree 2–3): someone outside anyone's path isn't searchable.
+  const pool = network.people.filter((p) => !friends.has(p.id) && p.id !== self && canSearch(ctx.userId, p.id)).map(toPerson)
   // Follower counts live on handles. The embedding filter still reads a single number.
   const searchable = pool.map((person) => {
     const counts = person.handles.map((handle) => handle.followers).filter((count): count is number => count != null)
