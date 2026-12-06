@@ -1,4 +1,5 @@
-const YES = new Set(["yes", "y", "yeah", "yep", "yup", "sure", "👍", "yes please", "sure thing", "happy to", "of course", "for sure"])
+// Not "ok"/"okay"/"sounds good": they acknowledge anything, and a bare one could approve an older proposal.
+const YES = new Set(["yes", "y", "yeah", "yep", "yup", "sure", "👍", "yes please", "sure thing", "happy to", "of course", "for sure", "do it", "send it", "go ahead", "let's do it", "lets do it", "let’s do it"])
 const NO = new Set(["no", "n", "nah", "nope", "pass", "no thanks", "no thank you", "not interested", "i'll pass", "ill pass", "no thx"])
 
 export function shortReply(text: string): "yes" | "no" | null {

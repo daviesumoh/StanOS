@@ -106,6 +106,18 @@ type OpenAIToolCall = {
 }
 
 const MAX_ROUNDS = 8
+const MODEL_TIMEOUT_MS = 15_000
+
+/**
+ * The parsed goal as the model sees it. needs_clarification is the parser's guess, and the model
+ * reads it as an order to ask "Who are you trying to reach?" again: it decides that itself.
+ */
+export function goalHint(goal: unknown): unknown {
+  if (!goal || typeof goal !== "object" || Array.isArray(goal)) return goal
+  const { needs_clarification: _drop, ...rest } = goal as Record<string, unknown>
+  void _drop
+  return rest
+}
 
 function isModelTool(name: string): name is (typeof MODEL_TOOLS)[number] {
   return (MODEL_TOOLS as readonly string[]).includes(name)
@@ -119,7 +131,7 @@ export function openAIModel(model: string, apiKey: string | undefined, baseUrl =
   return async (input) => {
     if (!apiKey) throw new Error("OPENAI_API_KEY is not set")
     const messages: ChatMessage[] = [
-      { role: "system", content: input.goal === undefined ? input.system : `${input.system}\n\nParsed goal: ${JSON.stringify(input.goal)}` },
+      { role: "system", content: input.goal === undefined ? input.system : `${input.system}\n\nParsed goal: ${JSON.stringify(goalHint(input.goal))}` },
       ...input.messages.map((message) => ({ role: message.role, content: message.content })),
     ]
     const tools = MODEL_TOOLS.map((name) => ({ type: "function", function: { name, description: TOOL_PARAMETERS[name].description, parameters: TOOL_PARAMETERS[name].parameters } }))
@@ -127,6 +139,8 @@ export function openAIModel(model: string, apiKey: string | undefined, baseUrl =
       const response = await fetchImpl(`${baseUrl.replace(/\/$/, "")}/chat/completions`, {
         method: "POST",
         headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+        // A hung provider must not hold the turn (and the Linq webhook) open forever.
+        signal: AbortSignal.timeout(MODEL_TIMEOUT_MS),
         body: JSON.stringify({ model, messages, tools, ...(reasoningEffort ? { reasoning: { effort: reasoningEffort } } : {}) }),
       })
       if (!response.ok) {
@@ -152,7 +166,14 @@ export function openAIModel(model: string, apiKey: string | undefined, baseUrl =
           messages.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify({ error: `unknown tool ${name}` }) })
           continue
         }
-        const output = await input.callTool(name, args as never)
+        // A failing tool is the model's to explain or work around, not a silent dead turn.
+        let output: unknown
+        try {
+          output = await input.callTool(name, args as never)
+        } catch (error) {
+          console.error(`[agent] tool ${name} failed:`, error)
+          output = { error: `${name} failed: ${error instanceof Error ? error.message : String(error)}`.slice(0, 300) }
+        }
         messages.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify(output) })
       }
     }
