@@ -182,4 +182,27 @@ describe("saveDiskMigration", () => {
       assert.deepEqual(ties.map((t) => t.person_id).sort(), [seedPerson(PRIYA), NEW_FRIEND].sort())
     })
   })
+
+  test("the id map has every disk id saved under another id: people matched by handle, people a list created, and users matched by phone", async () => {
+    const STORE_AVA = id(20)
+    await inRollback(async (tx) => {
+      const summary = await saveDiskMigration(tx, planDiskMigration({
+        ...disk,
+        users: [...disk.users, { id: STORE_AVA, person_id: AVA, phone: "+14165550410", name: "Ava" }],
+      }))
+      const [guest] = await tx<{ person_id: string }[]>`select person_id from handles where platform = 'instagram' and handle = 'guest_disk_demo'`
+      assert.notEqual(guest.person_id, GUEST, "the list created the guest under a new id")
+      assert.deepEqual(summary.id_map, {
+        people: { [PRIYA_ON_DISK]: seedPerson(PRIYA), [GUEST]: guest.person_id },
+        users: { [STORE_AVA]: AVA_USER },
+      })
+    })
+  })
+
+  test("with nothing matched elsewhere the id map is empty", async () => {
+    await inRollback(async (tx) => {
+      const summary = await saveDiskMigration(tx, planDiskMigration({ ...disk, follows: [], connections: disk.connections.filter((c) => c.person_id === NEW_FRIEND) }))
+      assert.deepEqual(summary.id_map, { people: {}, users: {} })
+    })
+  })
 })
