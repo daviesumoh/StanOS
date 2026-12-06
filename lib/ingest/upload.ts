@@ -82,11 +82,15 @@ export function importExport(owner: ImportOwner, name: string, bytes: Uint8Array
 
 /** The network person for an imported contact: by handle, email, then phone; else a new one. */
 function personFor(userId: string, m: Merged, now: Date): string {
+  // Public handles match anyone's. An email or phone matches only a StanOS user's own, or this
+  // user's own earlier contacts: never another user's (their private details would attach).
+  const mine = new Set(network.connections.filter((c) => c.user_id === userId).map((c) => c.person_id))
   const known = m.handles.map((h) => personByHandle(h.platform, h.handle)).find(Boolean)
-    ?? m.emails.map((e) => personByHandle("email", e)).find(Boolean)
-  const byPhone = m.phones.map((ph) => network.users.find((u) => u.phone === ph) ?? network.connections.find((c) => c.phone === ph)).find(Boolean)
+    ?? m.emails.map((e) => network.users.find((u) => u.phone?.toLowerCase() === e) ?? network.handles.find((h) => h.platform === "email" && h.handle === e && mine.has(h.person_id))).map((x) => (x ? { id: x.person_id } : null)).find(Boolean)
+  const byPhone = m.phones.map((ph) => network.users.find((u) => u.phone === ph) ?? network.connections.find((c) => c.user_id === userId && c.phone === ph)).find(Boolean)
   // A name-only key identifies nobody outside this import, so it stays scoped to this user.
-  const id = known?.id ?? byPhone?.person_id ?? personId(m.key.startsWith("n:") ? `${userId}|${m.key}` : m.key)
+  // Email, phone and name keys are per user (see above); public handle keys are shared.
+  const id = known?.id ?? byPhone?.person_id ?? personId(/^(n|e|p|email|phone):/.test(m.key) ? `${userId}|${m.key}` : m.key)
   addPerson(
     { id, name: m.name, bio: null, city: null, followers: null, org: m.org, role: m.role, refreshed_at: now.toISOString() } as unknown as NetPerson,
     [
