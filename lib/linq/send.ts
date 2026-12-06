@@ -50,6 +50,9 @@ export async function sendLinqMessage(to: string, text: string): Promise<SentMes
   // An X user ("x:<id>") gets an X DM from @StanOS instead (lib/x).
   if (to.startsWith("x:")) {
     if (!recipientAllowed([to])) return { messageId: `blocked-${crypto.randomUUID()}`, chatId: `blocked-${to}` }
+    // Encrypted X Chat once its keys are set up (X's current DMs); classic DMs otherwise.
+    const { xChatReady, xChatSend } = await import("@/lib/x/chat")
+    if (xChatReady()) return xChatSend(to, text)
     const { xSend } = await import("@/lib/x/client")
     return xSend(to, text)
   }
