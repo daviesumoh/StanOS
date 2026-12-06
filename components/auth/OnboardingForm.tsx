@@ -79,7 +79,7 @@ export function OnboardingForm({ user }: { user: PublicUser }) {
       <QuietAuth
         title="Where should StanOS text you?"
         lede="Your email stays with the account. The phone number is how StanOS reaches you."
-        footer={null}
+        footer={<LogOut />}
       >
         <form onSubmit={savePhone} className="grid gap-4" noValidate>
           <Field id="email" label="Email">
@@ -161,5 +161,21 @@ function Alert({ children, innerRef }: { children: ReactNode; innerRef?: Ref<HTM
     <p ref={innerRef} role="alert" className="text-[13px] text-destructive">
       {children}
     </p>
+  )
+}
+
+/** Onboarding has no app shell, so it needs its own way out (e.g. signed into the wrong account). */
+function LogOut() {
+  return (
+    <button
+      type="button"
+      className="font-medium text-ink"
+      onClick={async () => {
+        await fetch("/api/auth/logout", { method: "POST" }).catch(() => undefined)
+        go("/login")
+      }}
+    >
+      Not you? Log out
+    </button>
   )
 }
