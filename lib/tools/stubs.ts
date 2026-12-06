@@ -136,7 +136,7 @@ export function connectionsFor(userId: string) {
   return seed.connections.filter((connection) => connection.user_id === userId)
 }
 
-function myNetwork(ctx: ToolContext, input: MyNetworkInput): { people: Person[]; total: number } {
+export function myNetwork(ctx: ToolContext, input: MyNetworkInput, cap = 200): { people: Person[]; total: number } {
   // The sender's own ties, with how they know each person (dates, counts, the email's domain):
   // their own data. Other users' contacts never appear here.
   type Tie = NonNullable<Person["tie"]>
@@ -177,7 +177,7 @@ function myNetwork(ctx: ToolContext, input: MyNetworkInput): { people: Person[];
       const ta = ties.get(a.id)!, tb = ties.get(b.id)!
       return input.sort === "strongest" ? strength(tb) - strength(ta) : latest(tb).localeCompare(latest(ta)) || strength(tb) - strength(ta)
     })
-  const limit = Math.min(Math.max(Number.isFinite(Number(input.limit)) ? Number(input.limit) : 40, 1), 200)
+  const limit = Math.min(Math.max(Number.isFinite(Number(input.limit)) ? Number(input.limit) : 40, 1), cap)
   return { people: rows.slice(0, limit).map((row) => ({ ...toPerson(row), tie: ties.get(row.id) })), total: rows.length }
 }
 

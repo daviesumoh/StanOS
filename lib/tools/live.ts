@@ -11,7 +11,7 @@ import { searchable as canSearch } from "@/lib/policy/reach"
 import { guestsFromImages } from "@/lib/ingest/vision"
 import { createHash } from "node:crypto"
 import type { LiveStore, Store } from "@/lib/db/memory"
-import { cached, localEmbedder, type Embedder } from "@/lib/embed/embedder.ts"
+import { cached, cosine, localEmbedder, type Embedder } from "@/lib/embed/embedder.ts"
 import { semanticSearch } from "@/lib/embed/search.ts"
 import { personId } from "@/lib/ingest/merge.ts"
 import { loadEvent, type LoadedEvent } from "@/lib/ingest/load-event.ts"
@@ -25,8 +25,8 @@ import { purposeOf } from "@/lib/intros/wording"
 import { scrapeTargets } from "@/lib/tools/scrape"
 import { findPathsTool } from "@/lib/tools/network"
 import { addPerson, network, personByHandle, type NetHandle, type NetPerson } from "@/lib/tools/network-data"
-import { callStub, connectionsFor, toPerson } from "@/lib/tools/stubs"
-import type { PathIntro, RecordOutcomeInput, ToolContext, ToolInput, ToolName, ToolOutput } from "@/lib/tools/types"
+import { callStub, connectionsFor, myNetwork, toPerson } from "@/lib/tools/stubs"
+import type { MyNetworkInput, PathIntro, Person, RecordOutcomeInput, ToolContext, ToolInput, ToolName, ToolOutput } from "@/lib/tools/types"
 
 type Fetch = Parameters<typeof loadEvent>[1]
 
@@ -65,6 +65,13 @@ export async function runTool<K extends ToolName>(
     } catch (error) {
       // The model is an optional dependency; without it, keyword search still works.
       console.warn(`[search] semantic search unavailable, using keywords: ${String(error).slice(0, 200)}`)
+    }
+  }
+  if (name === "my_network" && (input as MyNetworkInput).about?.trim() && (deps.embedder || process.env.STANOS_SEARCH === "hybrid")) {
+    try {
+      return (await myNetworkByMeaning(ctx, input as MyNetworkInput, embedderFor(deps))) as unknown as ToolOutput[K]
+    } catch (error) {
+      console.warn(`[search] semantic my_network unavailable, using keywords: ${String(error).slice(0, 200)}`)
     }
   }
   if (name === "record_outcome") {
@@ -118,6 +125,33 @@ async function recordOutcome(store: LiveStore, ctx: ToolContext, input: RecordOu
   if (intro.status !== input.outcome) await store.updateIntro(intro.id, { status: input.outcome })
   return { ok: true }
 }
+
+/**
+ * "Who have I talked to about startups?" over the sender's own ties: exact matches first (as the
+ * keyword tool finds them), then ties whose topics, label, bio, role or company mean the same
+ * ("hackathon planning", "founder chat"). Only the sender's own threads: never another user's.
+ */
+export async function myNetworkByMeaning(ctx: ToolContext, input: MyNetworkInput, embedder: Embedder): Promise<{ people: Person[]; total: number }> {
+  const about = input.about!.trim()
+  const limit = Math.min(Math.max(Number.isFinite(Number(input.limit)) ? Number(input.limit) : 40, 1), 200)
+  const exact = myNetwork(ctx, input).people
+  const all = myNetwork(ctx, { ...input, about: undefined }, Number.MAX_SAFE_INTEGER).people
+  // Each topic on its own, best match wins: "seed round" alone is close to "startups"; joined with
+  // "pitch deck feedback. founder friend" it blurs (0.23 → 0.39 with MiniLM on the test ties).
+  const pieces = (p: Person) => [...(p.tie?.topics ?? []), p.tie?.label, p.bio, p.role, p.org].filter((x): x is string => Boolean(x?.trim()))
+  const pool = all.filter((p) => pieces(p).length)
+  const flat = pool.flatMap((p) => pieces(p).map((text) => ({ id: p.id, text })))
+  const [qv, ...vs] = await embedder.embed([about, ...flat.map((x) => x.text)])
+  const best = new Map<string, number>()
+  flat.forEach((x, i) => best.set(x.id, Math.max(best.get(x.id) ?? -1, cosine(qv, vs[i]))))
+  const byId = new Map(pool.map((p) => [p.id, p]))
+  const seen = new Set(exact.map((p) => p.id))
+  const meaning = [...best].filter(([id, score]) => score >= MEANING_MIN && !seen.has(id)).sort((a, b) => b[1] - a[1]).map(([id]) => byId.get(id)!)
+  const people = [...exact, ...meaning].slice(0, limit)
+  return { people, total: people.length }
+}
+/** Cosine a tie's best topic needs to count as about the query (MiniLM: right answers 0.37–0.71 on the test ties). */
+export const MEANING_MIN = 0.35
 
 /** Niche search over people the user doesn't already know. */
 async function searchPeople(ctx: ToolContext, input: ToolInput["search_people"], embedder: Embedder): Promise<ToolOutput["search_people"]> {
