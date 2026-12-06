@@ -15,7 +15,7 @@ import { personId } from "@/lib/ingest/merge.ts"
 import type { Contact } from "@/lib/ingest/types.ts"
 import { e164, normName } from "@/lib/ingest/util.ts"
 import { getStore } from "@/lib/db/memory"
-import { addConnection, addPerson, network, updatePerson, type NetHandle, type NetPerson } from "@/lib/tools/network-data"
+import { addConnection, addPerson, connectionByPhone, connectionOf, handlesFor, network, personById, updatePerson, userByPhone, type NetHandle, type NetPerson } from "@/lib/tools/network-data"
 import { proxyGet, type ComposioOptions } from "./composio"
 
 const GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me"
@@ -149,15 +149,15 @@ export function orgFromEmail(email: string | undefined): string | null {
  * would otherwise attach to this user's person (same rule as #78 for the Postgres import).
  */
 function personFor(c: Contact, userId: string): string {
-  const mine = new Set(network.connections.filter((x) => x.user_id === userId).map((x) => x.person_id))
+  // Indexed lookups: an import calls this once per contact.
   for (const e of c.emails) {
-    const user = network.users.find((u) => u.phone?.toLowerCase() === e)
+    const user = userByPhone(e)
     if (user) return user.person_id
-    const p = network.handles.find((h) => h.platform === "email" && h.handle === e && mine.has(h.person_id))
+    const p = handlesFor("email", e).find((h) => connectionOf(userId, h.person_id))
     if (p) return p.person_id
   }
   for (const ph of c.phones) {
-    const hit = network.users.find((u) => u.phone === ph) ?? network.connections.find((x) => x.user_id === userId && x.phone === ph)
+    const hit = userByPhone(ph) ?? connectionByPhone(userId, ph)
     if (hit) return hit.person_id
   }
   // No matching on name alone: two different Sam Lees would share private email and meeting
@@ -183,7 +183,7 @@ function write(userId: string, self: Set<string>, rows: Contact[], source: strin
     const id = personFor(c, userId)
     // A company from this user's private card or email domain fills only this user's own record
     // of the person, never a StanOS user's own (public) profile. Logged, so restarts keep it.
-    const p = network.people.find((x) => x.id === id) as { org?: string | null } | undefined
+    const p = personById(id) as { org?: string | null } | undefined
     const org = c.org ?? orgFromEmail(c.emails[0])
     if (p && !p.org && org && !network.users.some((u) => u.person_id === id) && !getStore().findUserByPersonId(id)) updatePerson(id, { org })
     addConnection({

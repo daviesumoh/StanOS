@@ -204,21 +204,68 @@ function replay(): void {
   for (const op of saved) { ops.push(op); seenOps.add(JSON.stringify(op)) }
 }
 
+// ---- Indexes. An import adds tens of thousands of records; scanning the lists for each one
+// made it quadratic (a 30,000-row LinkedIn export froze the server for minutes). Maps are kept
+// current by the add* functions, and rebuilt if a list's length changed some other way.
+type Index = {
+  lens: number[]
+  handles: Map<string, NetHandle[]> // "platform:handle" (lowercase)
+  people: Map<string, NetPerson>
+  conns: Map<string, NetConnection> // "user|person"
+  byUser: Map<string, NetConnection[]>
+  byUserPhone: Map<string, NetConnection> // "user|phone"
+  users: Map<string, NetUser> // by id
+  usersByPhone: Map<string, NetUser> // phone or iMessage email, lowercase
+  follows: Set<string> // "follower>followed"
+}
+let idx: Index | null = null
+const lens = () => [network.handles.length, network.people.length, network.connections.length, network.users.length, network.follows.length]
+const hkey = (platform: string, handle: string) => `${platform}:${handle.toLowerCase()}`
+function index(): Index {
+  const now = lens()
+  if (idx && idx.lens.every((v, i) => v === now[i])) return idx
+  const i: Index = { lens: now, handles: new Map(), people: new Map(), conns: new Map(), byUser: new Map(), byUserPhone: new Map(), users: new Map(), usersByPhone: new Map(), follows: new Set() }
+  const push = <K, V>(m: Map<K, V[]>, k: K, v: V) => { const a = m.get(k); if (a) a.push(v); else m.set(k, [v]) }
+  for (const h of network.handles) push(i.handles, hkey(h.platform, h.handle), h)
+  for (const p of network.people) if (!i.people.has(p.id)) i.people.set(p.id, p)
+  for (const c of network.connections) { i.conns.set(`${c.user_id}|${c.person_id}`, c); push(i.byUser, c.user_id, c); if (c.phone && !i.byUserPhone.has(`${c.user_id}|${c.phone}`)) i.byUserPhone.set(`${c.user_id}|${c.phone}`, c) }
+  for (const u of network.users) { i.users.set(u.id, u); if (u.phone) i.usersByPhone.set(String(u.phone).toLowerCase(), u) }
+  for (const f of network.follows) i.follows.add(`${f.follower_id}>${f.followed_id}`)
+  idx = i
+  return i
+}
+/** After an add* pushed to a list it keeps indexed itself. */
+const synced = () => { if (idx) idx.lens = lens() }
+
+export const personById = (id: string): NetPerson | null => index().people.get(id) ?? null
+export const connectionOf = (userId: string, personId: string): NetConnection | null => index().conns.get(`${userId}|${personId}`) ?? null
+export const connectionsOfUser = (userId: string): NetConnection[] => index().byUser.get(userId) ?? []
+export const userByPhone = (phone: string): NetUser | null => index().usersByPhone.get(phone.toLowerCase()) ?? null
+/** This user's tie that carries this phone number (their own contacts only). */
+export const connectionByPhone = (userId: string, phone: string): NetConnection | null => index().byUserPhone.get(`${userId}|${phone}`) ?? null
+export const handlesFor = (platform: string, handle: string): NetHandle[] => index().handles.get(hkey(platform, handle)) ?? []
+
 /** People added at runtime (event guests not in anyone's network yet). */
 export function addPerson(person: NetPerson, personHandles: NetHandle[]): void {
   record(["person", person, personHandles])
-  if (!network.people.some((p) => p.id === person.id)) network.people.push(person)
+  const i = index()
+  if (!i.people.has(person.id)) { network.people.push(person); i.people.set(person.id, person) }
   for (const h of personHandles) {
     // Public handles name one account, so one person each. An email or phone is private to the
     // user whose contacts it came from: each user's person for it keeps its own copy.
     const perPerson = h.platform === "email" || h.platform === "phone"
-    if (!network.handles.some((x) => x.platform === h.platform && x.handle.toLowerCase() === h.handle.toLowerCase() && (!perPerson || x.person_id === h.person_id))) network.handles.push(h)
+    const same = i.handles.get(hkey(h.platform, h.handle)) ?? []
+    if (!same.some((x) => !perPerson || x.person_id === h.person_id)) {
+      network.handles.push(h)
+      if (same.length) same.push(h); else i.handles.set(hkey(h.platform, h.handle), [h])
+    }
   }
+  synced()
 }
 
 export function personByHandle(platform: string, handle: string): NetPerson | null {
-  const h = network.handles.find((x) => x.platform === platform && x.handle.toLowerCase() === handle.toLowerCase())
-  return h ? network.people.find((p) => p.id === h.person_id) ?? null : null
+  const h = handlesFor(platform, handle)[0]
+  return h ? personById(h.person_id) : null
 }
 
 // ---- Writes from scrapes (lib/tools/scrape.ts). In memory until the Postgres write side lands
@@ -248,17 +295,25 @@ export type ConnectionWrite = {
 
 export function addConnection(row: ConnectionWrite): void {
   record(["connection", row])
-  let prev = network.connections.find((c) => c.user_id === row.user_id && c.person_id === row.person_id) as Record<string, unknown> | undefined
+  const i = index()
+  let prev = i.conns.get(`${row.user_id}|${row.person_id}`) as Record<string, unknown> | undefined
   if (!prev) {
     prev = {
       user_id: row.user_id, person_id: row.person_id, i_follow: false, follows_me: false, dm_count: 0, last_dm_at: null, comment_count: 0, like_count: 0,
       phone: null, sources: [], updated_at: new Date().toISOString(), met_count: 0, last_met_at: null, email_count: 0, last_email_at: null,
     }
     network.connections.push(prev as unknown as NetConnection)
+    i.conns.set(`${row.user_id}|${row.person_id}`, prev as unknown as NetConnection)
+    const list = i.byUser.get(row.user_id)
+    if (list) list.push(prev as unknown as NetConnection); else i.byUser.set(row.user_id, [prev as unknown as NetConnection])
+    synced()
   }
   if (row.i_follow) prev.i_follow = true
   if (row.follows_me) prev.follows_me = true
-  if (row.phone && !prev.phone) prev.phone = row.phone
+  if (row.phone && !prev.phone) {
+    prev.phone = row.phone
+    if (!i.byUserPhone.has(`${row.user_id}|${row.phone}`)) i.byUserPhone.set(`${row.user_id}|${row.phone}`, prev as unknown as NetConnection)
+  }
   for (const k of ["email_count", "met_count", "dm_count", "comment_count", "like_count"] as const) if (row[k] != null) prev[k] = Math.max(Number(prev[k] ?? 0), row[k]!)
   for (const k of ["last_email_at", "last_met_at", "last_dm_at"] as const) if (row[k] && (!prev[k] || String(prev[k]) < row[k]!)) prev[k] = row[k]
   if (row.topics?.length) prev.topics = row.topics.slice(0, 6)
@@ -298,7 +353,7 @@ export type PersonPatch = { bio?: string | null; role?: string | null; org?: str
 
 /** Fill in what research found. Only empty fields are set: nothing someone wrote is replaced. */
 export function updatePerson(id: string, patch: PersonPatch): void {
-  const p = network.people.find((x) => x.id === id) as unknown as Record<string, unknown> | undefined
+  const p = personById(id) as unknown as Record<string, unknown> | undefined
   if (!p) return
   record(["update", id, patch])
   for (const [k, v] of Object.entries(patch)) {
@@ -310,9 +365,12 @@ export function updatePerson(id: string, patch: PersonPatch): void {
 /** follower → followed, once. */
 export function addFollow(follower: string, followed: string, platform: string): void {
   if (follower === followed) return
-  if (network.follows.some((f) => f.follower_id === follower && f.followed_id === followed)) return
+  const i = index()
+  if (i.follows.has(`${follower}>${followed}`)) return
   record(["follow", follower, followed, platform])
   network.follows.push({ follower_id: follower, followed_id: followed, platform, seen_at: new Date().toISOString() } as NetFollow)
+  i.follows.add(`${follower}>${followed}`)
+  synced()
 }
 
 export type UserWrite = { id: string; person_id: string; phone: string; name: string | null }
