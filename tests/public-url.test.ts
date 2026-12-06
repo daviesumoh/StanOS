@@ -80,7 +80,7 @@ describe("X callback with an internal request origin", () => {
     const { ResponseCookies } = await import("next/dist/compiled/@edge-runtime/cookies")
     const { GET } = await import("@/app/api/accounts/x/complete/route")
     const store = getStore()
-    const { user } = store.createUser({ phone: "+14165550987" })
+    const { user } = await store.createUser({ phone: "+14165550987" })
     let callback = ""
     let status = "INITIATED"
     const options: ComposioOptions = { apiKey: "test", fetch: async (url, init) => {
@@ -118,7 +118,7 @@ describe("X callback with an internal request origin", () => {
       const success = await complete()
       assert.equal(success.headers.get("location"), `${origin}/connect?saved=x`)
       assert.equal(cookieJar.get(X_CONNECT_COOKIE)?.value, "")
-      assert.equal(store.listAccounts(user.id).find((account) => account.provider === "x")?.external_id, "ca_railway")
+      assert.equal((await store.listAccounts(user.id)).find((account) => account.provider === "x")?.external_id, "ca_railway")
       assert.equal(await completeXConnect(store, attempt.state, attempt.state, "ca_railway", options), false)
     } finally {
       globalThis.fetch = originalFetch
