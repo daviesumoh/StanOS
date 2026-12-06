@@ -33,11 +33,14 @@ delete process.env.STANOS_PERSIST
 
 async function main() {
   const { network } = await import("../lib/tools/network-data.ts")
-  const { planDiskMigration, saveDiskMigration } = await import("../lib/network/disk-import.ts")
+  const { planDiskMigration, saveDiskMigration, withStoreUsers } = await import("../lib/network/disk-import.ts")
   const { db } = await import("../lib/db/client.ts")
 
-  const plan = planDiskMigration(network)
-  console.log(`On disk: ${network.users.length} users, ${network.people.length} people, ${network.handles.length} handles, ` +
+  const storeFile = path.join(dir!, "store.json")
+  const store = existsSync(storeFile) ? JSON.parse(readFileSync(storeFile, "utf8")) as { users?: unknown } : {}
+  const net = withStoreUsers(network, store)
+  const plan = planDiskMigration(net)
+  console.log(`On disk: ${net.users.length} users (${net.users.length - network.users.length} only in store.json), ${network.people.length} people, ${network.handles.length} handles, ` +
     `${network.connections.length} connections, ${network.follows.length} follows`)
   console.log(`Planned: ${plan.imports.length} user imports, ${plan.followingLists.length} partial following lists`)
   for (const [reason, n] of Object.entries(plan.skipped)) if (n) console.log(`  not copied: ${n} ${reason.replaceAll("_", " ")}`)
@@ -63,13 +66,13 @@ async function main() {
     await sql.end()
   }
 
-  for (const [file, what] of [["accounts.json", "web accounts"], ["store.json", "conversations"]] as const) {
-    const p = path.join(dir!, file)
-    if (!existsSync(p)) continue
-    const data = JSON.parse(readFileSync(p, "utf8")) as Record<string, unknown>
-    const n = Array.isArray(data.accounts) ? data.accounts.length : Object.keys(data).length
-    console.log(`Not copied: ${file} (${what}, ${n} ${Array.isArray(data.accounts) ? "accounts" : "top-level keys"})`)
+  const accountsFile = path.join(dir!, "accounts.json")
+  if (existsSync(accountsFile)) {
+    const { accounts } = JSON.parse(readFileSync(accountsFile, "utf8")) as { accounts?: unknown[] }
+    console.log(`Not copied: ${accounts?.length ?? 0} web accounts (accounts.json)`)
   }
+  const messages = (store as { messages?: unknown[] }).messages
+  if (messages) console.log(`Not copied: conversations in store.json (${messages.length} messages), until the Postgres store (#66)`)
 }
 
 main().catch((e) => {
