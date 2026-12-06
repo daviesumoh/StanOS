@@ -28,10 +28,3 @@ export function Phone({ children, shadow }: { children: ReactNode; shadow?: Moti
 
 export const REST_SHADOW =
   "0 22px 40px -16px rgba(27,23,48,0.28), 0 6px 14px -8px rgba(27,23,48,0.16)"
-
-export function liftShadow(t: number) {
-  const y = 22 + t * 36
-  const blur = 40 + t * 48
-  const a = 0.28 + t * 0.08
-  return `0 ${y}px ${blur}px -16px rgba(27,23,48,${a}), 0 ${6 + t * 10}px ${14 + t * 18}px -8px rgba(27,23,48,0.14)`
-}

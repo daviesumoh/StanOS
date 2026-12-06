@@ -28,6 +28,11 @@ export interface FriendTargetSignals {
   // null: unknown, because that following list wasn't scraped completely
   target_follows_friend: boolean | null;
   friend_follows_target: boolean | null;
+  /**
+   * From the friend's own synced data (they're a StanOS user): "well" = they meet or email often,
+   * "some" = an email or two, "contact" = saved in their contacts. Worded only as "knows".
+   */
+  friend_knows_target?: 'well' | 'some' | 'contact' | null;
 }
 
 /** From the friend-availability query in docs/2-data-model.md, counted across all users. */
@@ -109,9 +114,11 @@ export function userFriendTie(s: UserFriendSignals, now: Date): number {
 /** friend → target: the strongest signal. */
 export function friendTargetTie(s: FriendTargetSignals): number {
   if (s.connected_before) return 4;
+  // Talking or meeting (from the friend's own Gmail/Calendar) beats any follow.
+  if (s.friend_knows_target === 'well') return 3.5;
   if (s.target_follows_friend && s.friend_follows_target) return 3;
-  if (s.target_follows_friend) return 2;
-  if (s.friend_follows_target) return 1;
+  if (s.target_follows_friend || s.friend_knows_target === 'some') return 2;
+  if (s.friend_follows_target || s.friend_knows_target === 'contact') return 1;
   return 0;
 }
 
@@ -137,9 +144,13 @@ function whenLast(last: string, now: Date): string {
 
 function friendTargetClause(s: FriendTargetSignals, f: string, t: string): string {
   if (s.connected_before) return `${f} has introduced people to ${t} before`;
+  // Never how (emails, meetings): that's the friend's private data. Only that they know them.
+  if (s.friend_knows_target === 'well') return `${f} knows ${t} well`;
+  if (s.friend_knows_target === 'some' && !s.target_follows_friend) return `${f} knows ${t}`;
   if (s.target_follows_friend && s.friend_follows_target) return `${f} and ${t} follow each other`;
   if (s.target_follows_friend) return `${t} follows ${f}`;
-  return `${f} follows ${t}`;
+  if (s.friend_follows_target) return `${f} follows ${t}`;
+  return `${f} knows ${t}`;
 }
 
 function userFriendClause(s: UserFriendSignals, f: string, now: Date): string | null {

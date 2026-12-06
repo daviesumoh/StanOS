@@ -1,6 +1,6 @@
 "use client"
 
-import Link from "next/link"
+import Link, { useLinkStatus } from "next/link"
 import { useEffect, useState } from "react"
 import { useSession } from "@/components/auth/use-session"
 import { Lockup } from "@/components/brand/Mark"
@@ -59,9 +59,9 @@ export function SiteNav() {
                 className="inline-flex items-center gap-1 rounded-lg px-3 py-2 text-[14px] font-medium text-ink-soft transition-colors duration-150 hover:text-ink"
               >
                 {menu.label}
-                <Chevron />
+                <Chevron open={open === menu.label} />
               </button>
-              {open === menu.label ? <MenuPanel items={menu.items} onPick={() => setOpen(null)} /> : null}
+              <MenuPanel items={menu.items} open={open === menu.label} onPick={() => setOpen(null)} />
             </div>
           ))}
           <span className="mx-3 h-5 w-px bg-line" />
@@ -80,8 +80,8 @@ export function SiteNav() {
             </Link>
           )}
           {session ? (
-            <Link href="/inbox" className="hidden rounded-full border border-line bg-white px-4 py-2 text-[14px] font-medium text-ink transition-colors duration-150 hover:bg-page lg:inline-flex">
-              Open app
+            <Link href="/inbox" className="hidden items-center gap-2 rounded-full border border-line bg-white px-4 py-2 text-[14px] font-medium text-ink transition-[background-color,transform] duration-150 ease-out hover:bg-page active:scale-[0.97] lg:inline-flex">
+              <OpenAppLabel />
             </Link>
           ) : null}
           <a href={LINQ_SMS} className="rounded-full bg-ink px-4 py-2 text-[14px] font-medium text-white transition-transform duration-150 ease-out active:scale-[0.98]">
@@ -102,8 +102,9 @@ export function SiteNav() {
           </button>
         </div>
       </div>
-      {mobile ? (
-        <div className="border-t border-line px-5 py-4 lg:hidden">
+      <div className="dropdown-section lg:hidden" data-open={mobile ? "true" : "false"} inert={mobile ? undefined : true}>
+        <div className="dropdown-section-inner">
+          <div className="border-t border-line px-5 py-4">
           {MENUS.map((menu) => (
             <div key={menu.label} className="py-2">
               <p className="px-1 text-[12px] font-semibold text-faint">{menu.label}</p>
@@ -118,8 +119,8 @@ export function SiteNav() {
           ))}
           <div className="mt-2 flex gap-2">
             {session ? (
-              <Link href="/inbox" onClick={() => setMobile(false)} className="inline-flex rounded-full border border-line px-4 py-2 text-[14px] font-medium">
-                Open app
+              <Link href="/inbox" className="inline-flex items-center gap-2 rounded-full border border-line px-4 py-2 text-[14px] font-medium transition-transform duration-150 ease-out active:scale-[0.97]">
+                <OpenAppLabel />
               </Link>
             ) : (
               <Link href="/login" onClick={() => setMobile(false)} className="inline-flex rounded-full border border-line px-4 py-2 text-[14px] font-medium">
@@ -127,15 +128,22 @@ export function SiteNav() {
               </Link>
             )}
           </div>
+          </div>
         </div>
-      ) : null}
+      </div>
     </header>
   )
 }
 
-function MenuPanel({ items, onPick }: { items: { href: string; label: string; detail: string }[]; onPick: () => void }) {
+/** Shows progress from the moment the link is pressed until the app has loaded. */
+function OpenAppLabel() {
+  const { pending } = useLinkStatus()
+  return <>{pending ? <span className="spinner" aria-hidden /> : null}Open app</>
+}
+
+function MenuPanel({ items, open, onPick }: { items: { href: string; label: string; detail: string }[]; open: boolean; onPick: () => void }) {
   return (
-    <div className="absolute left-0 top-full z-50 w-[280px] pt-2">
+    <div className="dropdown-pop absolute left-0 top-full z-50 w-[280px] pt-2" data-open={open ? "true" : "false"} data-side="bottom" inert={open ? undefined : true}>
       <ul className="rounded-2xl border border-line bg-white p-2 shadow-[0_16px_40px_-24px_rgba(27,23,48,0.45)]">
         {items.map((item) => (
           <li key={item.href}>
@@ -176,9 +184,9 @@ function NavLink({
   )
 }
 
-function Chevron() {
+function Chevron({ open }: { open: boolean }) {
   return (
-    <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden className="text-faint">
+    <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden data-open={open ? "true" : "false"} className="text-faint transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] data-[open=true]:rotate-180">
       <path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   )

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react"
 import Link from "next/link"
-import { Mark } from "@/components/brand/Mark"
+import { Lockup } from "@/components/brand/Mark"
 
 export function QuietAuth({
   title,
@@ -14,18 +14,16 @@ export function QuietAuth({
   footer?: ReactNode
 }) {
   return (
-    <div className="relative flex min-h-dvh flex-col bg-white px-5 py-8 text-ink">
+    <div className="relative flex min-h-dvh flex-col bg-white text-ink">
+      <header className="flex h-16 items-center px-5 md:px-8">
+        <Link href="/" aria-label="StanOS" className="flex shrink-0 items-center">
+          <Lockup size={30} />
+        </Link>
+      </header>
       <Ribbon />
-      <div className="relative z-10 m-auto w-full max-w-[400px]">
-        <div className="rounded-[28px] bg-white px-8 py-8 shadow-[0_28px_70px_-36px_rgba(27,23,48,0.45)]">
-          <Link
-            href="/"
-            aria-label="StanOS"
-            className="mx-auto flex size-11 items-center justify-center rounded-2xl border border-line bg-white"
-          >
-            <Mark size={26} />
-          </Link>
-          <h1 className="mt-5 text-center text-[22px] font-semibold tracking-[-0.03em]">{title}</h1>
+      <div className="relative z-10 m-auto w-full max-w-[400px] px-5 py-8">
+        <div className="pane-in rounded-[28px] bg-white px-8 py-8 shadow-[0_28px_70px_-36px_rgba(27,23,48,0.45)]">
+          <h1 className="text-center text-[22px] font-semibold tracking-[-0.03em]">{title}</h1>
           {lede ? <p className="mx-auto mt-2 max-w-[32ch] text-center text-[13px] leading-5 text-mute">{lede}</p> : null}
           <div className="mt-6">{children}</div>
           {footer ? <div className="mt-4 text-center text-[13px] text-mute">{footer}</div> : null}

@@ -24,7 +24,9 @@ export async function middleware(request: NextRequest) {
   if ((pathname === "/login" || pathname === "/signup") && session && !session.onboarded) {
     return redirect(request, "/onboarding", safeNext(request.nextUrl.searchParams.get("next")))
   }
-  return NextResponse.next()
+  const requestHeaders = new Headers(request.headers)
+  requestHeaders.set("x-pathname", `${pathname}${request.nextUrl.search}`)
+  return NextResponse.next({ request: { headers: requestHeaders } })
 }
 
 function redirect(request: NextRequest, pathname: string, next: string | null) {

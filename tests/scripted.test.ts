@@ -87,7 +87,7 @@ describe("requests across texts (Qodo fixes on #13)", () => {
     const h = harness()
     await h.text("alex@example.com")
     await h.text("correct-horse")
-    await h.text("@alexplans @alexplans_x")
+    await h.text("ig @alexplans x @alexplans_x")
     await h.text("collab with a toronto makeup creator")
     await h.text("only 20k to 100k followers")
     const reqs = h.store.snapshot().requests
@@ -99,7 +99,7 @@ describe("requests across texts (Qodo fixes on #13)", () => {
     const h = harness()
     await h.text("alex@example.com")
     await h.text("correct-horse")
-    await h.text("@alexplans @alexplans_x")
+    await h.text("ig @alexplans x @alexplans_x")
     await h.text("collab with a toronto makeup creator")
     await h.text("get me in front of the head of partnerships at Shopify")
     const reqs = h.store.snapshot().requests

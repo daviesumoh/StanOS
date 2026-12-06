@@ -1,0 +1,29 @@
+import { randomBytes } from "node:crypto"
+import { cacheGet, cacheSet } from "@/lib/cache"
+import type { Store } from "@/lib/db/memory"
+import { accountStatus, connectLink, type ComposioOptions } from "@/lib/sync/composio"
+
+const ATTEMPTS = "x-connect-attempt"
+export const X_CONNECT_COOKIE = "stanos_x_connect"
+export const X_CONNECT_TTL = 10 * 60
+type Attempt = { userId: string; accountId: string }
+
+/** Bind the hosted authorization to a server-resolved owner and a browser nonce. */
+export async function startXConnect(userId: string, origin: string, options: ComposioOptions = {}) {
+  const state = randomBytes(24).toString("base64url")
+  const callback = new URL("/api/accounts/x/complete", origin)
+  callback.searchParams.set("state", state)
+  const connection = await connectLink(userId, "twitter", options, callback.toString())
+  cacheSet(ATTEMPTS, state, { userId, accountId: connection.accountId } satisfies Attempt, X_CONNECT_TTL * 1000)
+  return { state, url: connection.url }
+}
+
+export async function completeXConnect(store: Store, state: string, browserState: string | undefined, accountId: string | null, options: ComposioOptions = {}) {
+  if (!state || state !== browserState) return false
+  const attempt = cacheGet<Attempt | null>(ATTEMPTS, state)
+  if (!attempt || accountId !== attempt.accountId || !store.findUserById(attempt.userId)) return false
+  if (await accountStatus(attempt.accountId, options) !== "ACTIVE") return false
+  store.upsertAccount({ userId: attempt.userId, provider: "x", externalId: attempt.accountId })
+  cacheSet(ATTEMPTS, state, null, 1)
+  return true
+}

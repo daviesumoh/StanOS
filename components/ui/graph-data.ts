@@ -1,114 +1,197 @@
+import type { AccountPerson, AccountThread } from "@/lib/account/activity"
+import { threadStatusLabel, threadTone, type Tone } from "@/lib/account/thread-tone"
+
+export type { Tone }
+
+export const GRAPH_W = 1120
+export const GRAPH_H = 1000
+export const YOU = "you"
+
+export type GraphRole = "you" | "connector" | "target"
+
+export type GraphStep = { id: string; name: string }
+
 export type GraphNode = {
   id: string
   name: string
   line: string
   x: number
   y: number
-  tone: string
+  role: GraphRole
+  /** The most urgent state among the introductions this person is part of. */
+  tone: Tone
+  status: string
   take: string
-  path: string[]
-  strength: string
-  action: string
+  about: string
+  city: string
+  platform: string
+  handle: string
+  audience?: string
+  /** You → connector → this person, so the sheet can show how the route runs. */
+  route: GraphStep[]
+  /** People this connector can introduce you to. */
+  reach: { id: string; name: string; tone: Tone }[]
+  self?: boolean
 }
 
 export type GraphEdge = {
   a: string
   b: string
+  /** "ask" is you → the person you'd ask; "route" is that person → who you want to meet. */
+  kind: "ask" | "route"
   label: string
+  tone: Tone
+  /** Every state present on this edge, so a filter keeps an edge that any matching intro runs through. */
+  tones: Tone[]
 }
 
-export const graphNodes: GraphNode[] = [
-  {
-    id: "rohan",
-    name: "Rohan",
-    line: "You",
-    x: 480,
-    y: 420,
-    tone: "#5B4BFF",
-    take: "This is your graph. Everyone else is someone you already know, or someone they can reach. StanOS only asks a person after you say yes.",
-    path: ["Rohan"],
-    strength: "You",
-    action: "Open your thread",
-  },
-  {
-    id: "priya",
-    name: "Priya",
-    line: "Friend",
-    x: 250,
-    y: 240,
-    tone: "#2E2A6B",
-    take: "You and Priya follow each other, and your Instagram export has a real DM thread. She is the person I would ask first for anyone in Toronto.",
-    path: ["Rohan", "Priya"],
-    strength: "Strong",
-    action: "Open thread",
-  },
-  {
-    id: "jess",
-    name: "Jess",
-    line: "Makeup, 48k",
-    x: 130,
-    y: 110,
-    tone: "#8B7CFF",
-    take: "Priya knows Jess, and Jess follows her back. I would ask Priya before Jess hears your name. The ask is a workshop around your content planner.",
-    path: ["Rohan", "Priya", "Jess"],
-    strength: "One intro away",
-    action: "Ask Priya",
-  },
-  {
-    id: "sam",
-    name: "Sam",
-    line: "Going tonight",
-    x: 730,
-    y: 220,
-    tone: "#6E5CFF",
-    take: "Sam is in your contacts and on tonight's Luma list. He is the friend in the room who can introduce you to Lena.",
-    path: ["Rohan", "Sam"],
-    strength: "Strong",
-    action: "Open thread",
-  },
-  {
-    id: "lena",
-    name: "Lena",
-    line: "Cohere",
-    x: 860,
-    y: 100,
-    tone: "#4C3FD0",
-    take: "Lena is at the event and Sam knows her from Cohere. Nothing has been sent. This still needs your yes.",
-    path: ["Rohan", "Sam", "Lena"],
-    strength: "Needs your yes",
-    action: "Review the ask",
-  },
-  {
-    id: "maya",
-    name: "Maya",
-    line: "On X",
-    x: 700,
-    y: 600,
-    tone: "#3D3858",
-    take: "You and Maya follow each other on X. She follows the creator partnerships lead at Vercel, so a forward from her is the clean path.",
-    path: ["Rohan", "Maya"],
-    strength: "Warm",
-    action: "Open thread",
-  },
-  {
-    id: "vercel",
-    name: "Vercel",
-    line: "Partnerships",
-    x: 860,
-    y: 740,
-    tone: "#1B1730",
-    take: "The partnerships lead is not someone you know. Maya can forward a three-line pitch from your X account, and only after you approve that exact message.",
-    path: ["Rohan", "Maya", "Vercel"],
-    strength: "One intro away",
-    action: "Review the ask",
-  },
-]
+export type GraphModel = {
+  nodes: GraphNode[]
+  edges: GraphEdge[]
+  counts: Record<Tone | "all", number>
+}
 
-export const graphEdges: GraphEdge[] = [
-  { a: "rohan", b: "priya", label: "Follow each other" },
-  { a: "priya", b: "jess", label: "Follows back" },
-  { a: "rohan", b: "sam", label: "In your contacts" },
-  { a: "sam", b: "lena", label: "Knows from Cohere" },
-  { a: "rohan", b: "maya", label: "Follow each other" },
-  { a: "maya", b: "vercel", label: "Follows their lead" },
-]
+const RANK: Record<Tone, number> = { attention: 0, progress: 1, done: 2, closed: 3 }
+const urgent = (a: Tone, b: Tone) => (RANK[a] <= RANK[b] ? a : b)
+
+const CX = GRAPH_W / 2
+const CY = GRAPH_H / 2
+const R_CONNECTOR = 175
+const R_TARGET = 340
+const STAGGER = 46
+
+/** Where the two guide rings sit: the connectors, and the middle of the staggered outer band. */
+export const RINGS = [R_CONNECTOR, R_TARGET + STAGGER / 2] as const
+
+type Sector = { connector?: string; targets: string[]; weight: number }
+
+/**
+ * The map is read outward: you in the middle, the people you would ask on an inner ring, and the people you want to
+ * meet on an outer ring, each sitting in the same wedge as the person who reaches them.
+ */
+export function buildGraph(threads: AccountThread[], people: AccountPerson[], selfName: string): GraphModel {
+  const intros = threads.filter((thread) => thread.personId)
+  const known = new Map(people.map((person) => [person.id, person]))
+  const connectors = new Set(intros.flatMap((thread) => (thread.friendId ? [thread.friendId] : [])))
+
+  const edges = new Map<string, GraphEdge>()
+  const touch = (a: string, b: string, kind: GraphEdge["kind"], thread: AccountThread) => {
+    const key = `${a}>${b}`
+    const tone = threadTone(thread)
+    const label = threadStatusLabel(thread)
+    const edge = edges.get(key)
+    if (!edge) {
+      edges.set(key, { a, b, kind, label, tone, tones: [tone] })
+      return
+    }
+    if (RANK[tone] < RANK[edge.tone]) {
+      edge.tone = tone
+      edge.label = label
+    }
+    if (!edge.tones.includes(tone)) edge.tones.push(tone)
+  }
+  for (const thread of intros) {
+    const target = thread.personId as string
+    if (thread.friendId) {
+      touch(YOU, thread.friendId, "ask", thread)
+      touch(thread.friendId, target, "route", thread)
+    } else touch(YOU, target, "ask", thread)
+  }
+
+  // Wedges: one per connector (with the targets only they reach), one per person you'd ask directly.
+  const placed = new Set<string>()
+  const sectors: Sector[] = []
+  for (const connector of connectors) {
+    const targets: string[] = []
+    for (const thread of intros) {
+      const target = thread.personId as string
+      if (thread.friendId !== connector || connectors.has(target) || placed.has(target) || targets.includes(target)) continue
+      targets.push(target)
+    }
+    targets.forEach((id) => placed.add(id))
+    sectors.push({ connector, targets, weight: Math.max(1, targets.length) + 0.5 })
+  }
+  for (const thread of intros) {
+    const target = thread.personId as string
+    if (connectors.has(target) || placed.has(target)) continue
+    placed.add(target)
+    sectors.push({ targets: [target], weight: 1 })
+  }
+
+  // Alternate big and small wedges so crowded ones aren't neighbours.
+  const bySize = [...sectors].sort((a, b) => b.weight - a.weight)
+  const ordered: Sector[] = []
+  while (bySize.length) {
+    const big = bySize.shift()
+    if (big) ordered.push(big)
+    const small = bySize.pop()
+    if (small) ordered.push(small)
+  }
+
+  const position = new Map<string, { x: number; y: number }>()
+  const total = ordered.reduce((sum, sector) => sum + sector.weight, 0) || 1
+  const at = (angle: number, radius: number) => ({ x: CX + Math.cos(angle) * radius, y: CY + Math.sin(angle) * radius })
+  let cursor = -Math.PI / 2
+  let outer = 0
+  for (const sector of ordered) {
+    const span = (sector.weight / total) * Math.PI * 2
+    const center = cursor + span / 2
+    cursor += span
+    if (sector.connector) position.set(sector.connector, at(center, R_CONNECTOR))
+    const step = (span * 0.92) / Math.max(sector.targets.length, 1)
+    sector.targets.forEach((id, index) => {
+      const angle = center + (index - (sector.targets.length - 1) / 2) * step
+      position.set(id, at(angle, R_TARGET + (outer++ % 2 ? STAGGER : 0)))
+    })
+  }
+
+  const info = (id: string) => known.get(id)
+  const threadsOf = (id: string) => intros.filter((thread) => thread.personId === id)
+  const selfRoute: GraphStep = { id: YOU, name: selfName || "You" }
+
+  const nodes: GraphNode[] = [{
+    id: YOU, name: selfName || "You", line: "You", x: CX, y: CY, role: "you", tone: "progress", status: "", take: "", about: "Your introduction map",
+    city: "", platform: "", handle: "", route: [], reach: [], self: true,
+  }]
+  for (const [id, point] of position) {
+    const person = info(id)
+    if (!person) continue
+    const asTarget = threadsOf(id)
+    const lead = [...asTarget].sort((a, b) => RANK[threadTone(a)] - RANK[threadTone(b)])[0]
+    const through = intros.filter((thread) => thread.friendId === id)
+    const isConnector = connectors.has(id)
+    const tones = [...asTarget, ...through].map(threadTone)
+    const tone = tones.reduce<Tone>(urgent, "closed")
+    const friend = lead?.friendId ? info(lead.friendId) : undefined
+    const route: GraphStep[] = [selfRoute]
+    if (friend && lead?.friendId) route.push({ id: lead.friendId, name: friend.name })
+    route.push({ id, name: person.name })
+    const reach = through.flatMap((thread) => {
+      const target = info(thread.personId as string)
+      return target ? [{ id: target.id, name: target.name, tone: threadTone(thread) }] : []
+    })
+    nodes.push({
+      id,
+      name: person.name,
+      line: person.line,
+      x: point.x,
+      y: point.y,
+      role: isConnector ? "connector" : "target",
+      tone,
+      status: lead ? threadStatusLabel(lead) : through.length ? `Can introduce you to ${through.length === 1 ? "1 person" : `${through.length} people`}` : "",
+      take: lead?.path || person.tie,
+      about: person.line,
+      city: person.city,
+      platform: person.platform,
+      handle: person.handle,
+      audience: person.audience,
+      route: isConnector && !lead ? [selfRoute, { id, name: person.name }] : route,
+      reach,
+    })
+  }
+
+  const counts: GraphModel["counts"] = { all: intros.length, attention: 0, progress: 0, done: 0, closed: 0 }
+  for (const thread of intros) counts[threadTone(thread)] += 1
+  const present = new Set(nodes.map((node) => node.id))
+  return { nodes, edges: [...edges.values()].filter((edge) => present.has(edge.a) && present.has(edge.b)), counts }
+}

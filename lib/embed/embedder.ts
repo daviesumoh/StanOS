@@ -26,7 +26,7 @@ export function localEmbedder(model = DEFAULT_MODEL, cacheDir = join(homedir(), 
     extractor ??= (async () => {
       // A variable specifier keeps bundlers from pulling onnxruntime into the app.
       const pkg = "@huggingface/transformers"
-      const t = (await import(pkg)) as {
+      const t = (await import(/* webpackIgnore: true */ pkg)) as {
         env: { cacheDir: string }
         pipeline: (task: string, model: string, opts: { dtype: string }) => Promise<Extractor>
       }

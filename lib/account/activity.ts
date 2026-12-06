@@ -1,10 +1,15 @@
+import { cache } from "react"
 import { redirect } from "next/navigation"
 import { accountCredential } from "@/lib/auth/store"
 import { currentUser } from "@/lib/auth/cookie"
 import type { PublicUser } from "@/lib/auth/types"
 import { formatPhone, normalizePhone } from "@/lib/auth/validate"
+import { fillTestProfile, isTestAccountEmail, seedTestNetwork } from "@/lib/account/test-network"
 import { fixturePerson } from "@/lib/directory"
-import { getStore, type IntroStatus, type PersonRow } from "@/lib/db/memory"
+import { getStore, type IntroRow, type PersonRow, type RequestRow } from "@/lib/db/memory"
+import { relevantAudience, requesterDraft, requesterIntroStatus } from "@/lib/account/intro-view"
+import type { Goal } from "@/lib/ranking/parse-request.ts"
+import { profileLink } from "@/lib/account/profile-link"
 
 const TONES = ["#6E5CFF", "#5B4BFF", "#2E2A6B", "#3D3858", "#8B7CFF"]
 
@@ -27,7 +32,13 @@ export type AccountThread = {
   path: string
   channel: string
   ask: string
+  messageSent?: boolean
   needsYes: boolean
+  reviewing: boolean
+  recipient: string
+  personId: string | null
+  friendId: string | null
+  audience?: string
   messages: AccountMessage[]
 }
 
@@ -41,6 +52,8 @@ export type AccountPerson = {
   platform: string
   tie: string
   source: string
+  profileUrl: string | null
+  audience?: string
 }
 
 export type AccountActivity = {
@@ -49,23 +62,23 @@ export type AccountActivity = {
   counts: { all: number; needsYou: number }
 }
 
-const STATUS: Record<IntroStatus, string> = {
-  proposed: "Needs your yes",
-  reviewing: "Needs your yes",
-  approved: "Sending",
-  asking_friend: "Waiting on them",
-  waiting_target: "Waiting",
-  asking_target: "Waiting on them",
-  connected: "Connected",
-  declined: "Passed",
-  expired: "Went quiet",
-  skipped: "Skipped",
-}
+const readSignedIn = cache(async () => {
+  const signedIn = await currentUser()
+  if (!signedIn) return null
+  // The design test account is only filled with sample people on a developer machine, never in production.
+  const seeded = process.env.NODE_ENV !== "production" && isTestAccountEmail(signedIn.email)
+  const user = seeded ? await fillTestProfile(signedIn) : signedIn
+  if (seeded) {
+    const row = await linkMessagingAccount(user)
+    if (row) seedTestNetwork(getStore(), row)
+  }
+  return { user, activity: accountActivity(user), phone: formatPhone(user.profile.phone) || user.profile.phone }
+})
 
 export async function loadSignedInActivity(next: string) {
-  const user = await currentUser()
-  if (!user) redirect(`/login?next=${encodeURIComponent(next)}`)
-  return { user, activity: accountActivity(user), phone: formatPhone(user.profile.phone) || user.profile.phone }
+  const loaded = await readSignedIn()
+  if (!loaded) redirect(`/login?next=${encodeURIComponent(next)}`)
+  return loaded
 }
 
 export function accountActivity(user: PublicUser): AccountActivity {
@@ -81,7 +94,8 @@ export function accountActivity(user: PublicUser): AccountActivity {
 
   if (messages.length) {
     const ordered = [...messages].sort((a, b) => a.created_at.localeCompare(b.created_at))
-    const last = ordered[ordered.length - 1]
+    const thread = ordered.some((message) => !message.intro_id) ? ordered.filter((message) => !message.intro_id) : ordered
+    const last = thread[thread.length - 1]
     threads.push({
       id: `chat:${chats[0]?.id ?? messaging.id}`,
       name: "StanOS",
@@ -95,7 +109,11 @@ export function accountActivity(user: PublicUser): AccountActivity {
       channel: "iMessage",
       ask: "",
       needsYes: false,
-      messages: ordered.map((message) => ({
+      reviewing: false,
+      recipient: "StanOS",
+      personId: null,
+      friendId: null,
+      messages: thread.map((message) => ({
         id: message.id,
         from: message.direction === "in" ? "you" : "stan",
         text: message.body,
@@ -119,12 +137,18 @@ export function accountActivity(user: PublicUser): AccountActivity {
       preview: clip(preview),
       time: formatWhen(body[body.length - 1]?.created_at ?? intro.user_yes_at ?? messaging.created_at),
       tone: tone(intro.id),
-      status: STATUS[intro.status],
+      status: requesterIntroStatus(intro, friend?.name),
       city: target?.city ?? "",
       path: intro.reason,
-      channel: intro.channel === "x_dm" ? "X" : "iMessage",
-      ask: intro.draft ?? "",
+      channel: intro.friend_id && intro.friend_answer === "yes" ? "" : intro.channel === "x_dm" ? "X · send yourself" : intro.channel === "manual" ? "Send yourself" : intro.channel === "imessage" ? "iMessage" : "",
+      ask: requesterDraft(intro),
+      messageSent: intro.channel === "imessage" && Boolean(intro.friend_id ? intro.friend_asked_at : intro.target_asked_at),
       needsYes: intro.status === "proposed" || intro.status === "reviewing",
+      reviewing: intro.status === "reviewing",
+      recipient: friend?.name || target?.name || "the recipient",
+      personId: intro.target_id,
+      friendId: intro.friend_id,
+      audience: relevantAudience(snap.requests.find((request) => request.id === intro.request_id)?.goal as Partial<Goal> | null, snap.handles.filter((handle) => handle.person_id === intro.target_id)),
       messages: body.map((message) => ({
         id: message.id,
         from: message.direction === "in" ? "you" : "stan",
@@ -134,7 +158,7 @@ export function accountActivity(user: PublicUser): AccountActivity {
     })
   }
 
-  const people = peopleFor(messaging.person_id, snap.people, snap.handles, snap.intros.filter((intro) => intro.user_id === messaging.id))
+  const people = peopleFor(messaging.person_id, snap.people, snap.handles, snap.intros.filter((intro) => intro.user_id === messaging.id), snap.requests.filter((request) => request.user_id === messaging.id))
   const needsYou = threads.filter((thread) => thread.needsYes).length
   return { threads, people, counts: { all: threads.length, needsYou } }
 }
@@ -175,6 +199,8 @@ function lookupPerson(
   return {
     name,
     city: row?.city ?? "",
+    org: row?.org ?? "",
+    role: row?.role ?? "",
     handle: handle?.handle || knownHandle?.handle || "",
     platform: handle?.platform || knownHandle?.platform || "iMessage",
   }
@@ -183,8 +209,9 @@ function lookupPerson(
 function peopleFor(
   selfId: string,
   people: PersonRow[],
-  handles: { person_id: string; platform: string; handle: string }[],
-  intros: { friend_id: string | null; target_id: string; reason: string }[],
+  handles: { person_id: string; platform: string; handle: string; followers: number | null }[],
+  intros: IntroRow[],
+  requests: RequestRow[],
 ): AccountPerson[] {
   const ids = new Set<string>()
   for (const intro of intros) {
@@ -195,18 +222,30 @@ function peopleFor(
     const person = lookupPerson(id, people, handles)
     if (!person?.name) return []
     const intro = intros.find((row) => row.target_id === id || row.friend_id === id)
+    const roleLine = [person.role, person.org || (person.handle ? `@${person.handle}` : "")].filter(Boolean).join(" · ")
     return [{
       id,
       name: person.name,
-      line: person.handle ? `${person.platform} · @${person.handle}` : "In an intro",
+      line: roleLine || "In an intro",
       tone: tone(id),
       city: person.city,
       handle: person.handle ? `@${person.handle}` : "",
-      platform: person.platform,
+      platform: labelPlatform(person.platform),
       tie: intro?.reason ?? "",
-      source: "Your messages",
+      source: "",
+      profileUrl: profileLink(person.platform, person.handle),
+      audience: intros.filter((row) => row.target_id === id).map((row) => relevantAudience(requests.find((request) => request.id === row.request_id)?.goal as Partial<Goal> | null, handles.filter((handle) => handle.person_id === id))).find(Boolean) || "",
     }]
   })
+}
+
+function labelPlatform(platform: string) {
+  if (platform === "x") return "X"
+  if (platform === "instagram") return "Instagram"
+  if (platform === "linkedin") return "LinkedIn"
+  if (platform === "luma") return "Luma"
+  if (platform === "contacts") return "Contacts"
+  return platform
 }
 
 function tone(id: string) {

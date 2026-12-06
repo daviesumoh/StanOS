@@ -37,10 +37,9 @@ async function toJess() {
   const h = harness()
   await h.text(ALEX, "alex@example.com")
   await h.text(ALEX, "correct-horse")
-  await h.text(ALEX, "@alexplans @alexplans_x")
+  await h.text(ALEX, "ig @alexplans x @alexplans_x")
   await h.text(ALEX, "Collab with a Toronto makeup creator, 20K to 100K")
   await h.text(ALEX, "yes")
-  await h.text(ALEX, "send")
   const priyaReply = await h.text(PRIYA, "yes")
   return { h, priyaReply }
 }
@@ -99,7 +98,7 @@ describe("one hop at a time", () => {
     const h = harness()
     await h.text(ALEX, "alex@example.com")
   await h.text(ALEX, "correct-horse")
-  await h.text(ALEX, "@alexplans @alexplans_x")
+  await h.text(ALEX, "ig @alexplans x @alexplans_x")
     const r = await h.text(ALEX, "tell him")
     assert.doesNotMatch(r, /Done\. I told/)
   })

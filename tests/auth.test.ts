@@ -86,7 +86,7 @@ describe("signup over text", () => {
     assert.equal(email.done, false)
     if (email.done) return
     assert.equal(email.email, "alex@example.com")
-    assert.match(email.reply, /LinkedIn, X, Instagram/)
+    assert.match(email.reply, /Which accounts do you have\?/)
     assert.doesNotMatch(email.reply, /password/i)
   })
 
@@ -109,5 +109,18 @@ describe("session cookie", () => {
     assert.equal(await openSession(`${token}x`, "secret"), null)
     const expired = await sealSession({ sub: "user-1", onboarded: true, exp: Math.floor(Date.now() / 1000) - 10 }, "secret")
     assert.equal(await openSession(expired, "secret"), null)
+  })
+})
+
+describe("handles with their apps", () => {
+  it("reads labels, links and 'my x is'; never guesses a bare handle", async () => {
+    const { parseSocials, bareHandles } = await import("@/lib/auth/signup-turn")
+    assert.deepEqual(parseSocials("ig @maya.c\nx @mayac"), [{ platform: "instagram", handle: "maya.c" }, { platform: "x", handle: "mayac" }])
+    assert.deepEqual(parseSocials("my twitter is @jo_p"), [{ platform: "x", handle: "jo_p" }])
+    assert.deepEqual(parseSocials("tiktok: jodances"), [{ platform: "tiktok", handle: "jodances" }])
+    assert.deepEqual(parseSocials("https://www.instagram.com/sam.r/ and linkedin.com/in/sam-rivera"), [{ platform: "instagram", handle: "sam.r" }, { platform: "linkedin", handle: "sam-rivera" }])
+    assert.deepEqual(parseSocials("@kim on x"), [{ platform: "x", handle: "kim" }])
+    assert.deepEqual(parseSocials("@onlyone"), [])
+    assert.deepEqual(bareHandles("ig @a @b"), ["b"])
   })
 })

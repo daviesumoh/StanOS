@@ -53,19 +53,21 @@ export function PhoneField({
           aria-expanded={open}
           aria-controls={listId}
           aria-label="Country code"
-          className="flex h-11 items-center gap-1.5 rounded-xl border border-input bg-card px-3 text-sm text-foreground outline-none transition-colors focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
+          className="pressable flex h-11 items-center gap-1.5 rounded-xl border border-input bg-card px-3 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30"
           onClick={() => setOpen((current) => !current)}
         >
           <span aria-hidden>{countryFlag(country.iso)}</span>
           <span>+{country.dial}</span>
-          <ChevronDown className={cn("size-4 text-mute transition-transform", open && "rotate-180")} />
+          <ChevronDown className={cn("size-4 text-mute transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)]", open && "rotate-180")} />
         </button>
-        {open ? (
-          <ul
+        <ul
             id={listId}
             role="listbox"
             aria-label="Country code"
-            className="absolute bottom-12 left-0 z-20 max-h-64 w-64 overflow-auto rounded-xl border border-line bg-card py-1 shadow-lg"
+            data-open={open ? "true" : "false"}
+            data-side="top"
+            inert={open ? undefined : true}
+            className="dropdown-pop absolute bottom-12 left-0 z-20 max-h-64 w-64 overflow-auto rounded-xl border border-line bg-card py-1 shadow-lg"
           >
             {COUNTRY_CODES.map((item) => {
               const selected = item.iso === iso
@@ -91,7 +93,6 @@ export function PhoneField({
               )
             })}
           </ul>
-        ) : null}
       </div>
       <Input
         id={id}
