@@ -266,7 +266,11 @@ async function decideReply(input: {
   )
   if (!signup.done && signup.askApp) cacheSet("ask-app", input.user.id, signup.askApp, 3_600_000)
   if (!signup.done && signup.emailSkipped) cacheSet("email-skipped", input.user.id, true, null)
-  if (!signup.done) {
+  if (!signup.done && signup.passThrough) {
+    // Mid sign-up, but this is a real message: skip the optional steps and let the agent answer.
+    if (signup.emailSkipped) cacheSet("email-skipped", input.user.id, true, null)
+    if (signup.socialsSkipped) await input.store.updateUser(input.user.id, { socialsSkipped: true })
+  } else if (!signup.done) {
     // Someone answering an ask, or deciding on a relay, is never sent into sign-up.
     if (await openAskFor(input.store, input.user.person_id)) return { text: "Just reply YES or NO.", introId: null }
     const relay = (await pendingRelays(input.store, input.user.person_id))[0]

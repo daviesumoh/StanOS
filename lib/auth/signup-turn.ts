@@ -29,6 +29,11 @@ export type SignupAdvance =
       handles?: SignupHandle[]
       socialsSkipped?: boolean
       emailSkipped?: boolean
+      /**
+       * A real message (a request, a YES/NO) arrived mid sign-up: skip the optional steps and let the
+       * agent answer it. Email and socials can always be sent later.
+       */
+      passThrough?: boolean
       /** A handle sent without its app: the reply asks which app; the next text answers. */
       askApp?: string
     }
@@ -50,6 +55,10 @@ export function continueSignup(state: SignupState, text: string): SignupAdvance 
       return { done: false, reply: SOCIAL_ASK, email }
     }
     if (SKIP.test(message)) return { done: false, reply: `No problem. ${SOCIAL_ASK}`, emailSkipped: true }
+    // Handles sent instead of an email: keep them and move on (the email is optional).
+    const early = parseSocials(message)
+    if (early.length) return { done: false, reply: savedHandles(early), handles: early, emailSkipped: true }
+    if (isRealMessage(message)) return { done: false, reply: "", passThrough: true, emailSkipped: true, socialsSkipped: true }
     if (GREETING.test(message)) return { done: false, reply: "What's your email? It's just for logging in on the web, where you can see your network. Or reply SKIP." }
     // Not an email: answer a question, steer anything else (a photo, a joke), never just repeat.
     if (/\?|^(why|what for|how come|do i have to|is it needed)/i.test(message)) {
@@ -60,6 +69,9 @@ export function continueSignup(state: SignupState, text: string): SignupAdvance 
 
   if (SKIP.test(message)) {
     return { done: false, reply: "You're set. Text me who you want to meet.", socialsSkipped: true }
+  }
+  if (!parseSocials(message).length && !bareHandles(message).length && isRealMessage(message)) {
+    return { done: false, reply: "", passThrough: true, socialsSkipped: true }
   }
   const handles = parseSocials(message)
   const bare = bareHandles(message)
@@ -83,6 +95,17 @@ export function savedHandles(handles: SignupHandle[]): string {
 export function appAnswer(text: string): SignupHandle["platform"] | null {
   const m = text.trim().toLowerCase().match(/^(?:it'?s\s+|that'?s\s+|on\s+)?(?:my\s+)?(instagram|insta|ig|x|twitter|tiktok|tt|linkedin|li)[.!]?$/)
   return m ? platformOf(m[1]) : null
+}
+
+/**
+ * A message that's clearly for the agent, not an answer to a sign-up question: a YES/NO (to an ask),
+ * or a request of a few words that isn't a question about the sign-up itself.
+ */
+function isRealMessage(value: string): boolean {
+  const t = value.trim()
+  if (/^(y|yes|yeah|yep|sure|ok|okay|n|no|nope|nah)[.!]*$/i.test(t)) return true
+  if (/\b(email|why|what for|how come)\b/i.test(t)) return false
+  return t.split(/\s+/).length >= 4
 }
 
 function isName(value: string) {

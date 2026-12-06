@@ -179,3 +179,18 @@ describe("the email step steers instead of repeating", () => {
     assert.ok(!next.done && next.handles?.[0]?.handle === "noah")
   })
 })
+
+describe("sign-up never traps a real message", () => {
+  it("handles on the email step are kept; a request or a YES passes through", async () => {
+    const { continueSignup } = await import("@/lib/auth/signup-turn")
+    const s = { name: "Luke", email: null, hasPassword: false, handles: [] }
+    const h = continueSignup(s, "ig @luke.stanos x @luke_x")
+    assert.ok(!h.done && h.handles?.length === 2 && h.emailSkipped)
+    const req = continueSignup(s, "I need a makeup artist in Toronto")
+    assert.ok(!req.done && req.passThrough && req.emailSkipped && req.socialsSkipped)
+    const yes = continueSignup(s, "yes")
+    assert.ok(!yes.done && yes.passThrough)
+    const why = continueSignup(s, "why do you need my email")
+    assert.ok(!why.done && !why.passThrough && /^Only so you can log in/.test(why.reply))
+  })
+})
