@@ -78,7 +78,27 @@ describe("WriteQueue", () => {
     const b = queue.flush()
     release()
     await Promise.all([a, b])
-    await queue.flush()
     assert.deepEqual(saved, [1, 2])
+  })
+
+  test("one flush also saves changes made while it was saving, as at shutdown", async () => {
+    const batches: number[][] = []
+    let release!: () => void
+    const gate = new Promise<void>((r) => { release = r })
+    const queue = new WriteQueue<number>(async (b) => { await gate; batches.push(b) }, { delayMs: 1000 })
+    queue.push(1)
+    const flushed = queue.flush()
+    queue.push(2)
+    release()
+    await flushed
+    assert.deepEqual([batches, queue.pending], [[[1], [2]], 0])
+  })
+
+  test("a flush that fails returns after one try, without retrying in a loop", async () => {
+    let calls = 0
+    const queue = new WriteQueue<number>(async () => { calls++; throw new Error("down") }, { delayMs: 1000 })
+    queue.push(1)
+    await queue.flush()
+    assert.deepEqual([calls, queue.pending], [1, 1])
   })
 })
