@@ -31,7 +31,14 @@ export function usesPostgres(env: Record<string, string | undefined> = process.e
 /** Where saved data lives: STANOS_DATA_DIR (a Railway volume, say), else ./data. */
 export const dataDir = () => process.env.STANOS_DATA_DIR || path.join(process.cwd(), "data")
 const file = () => path.join(dataDir(), "cache.json")
-const g = globalThis as unknown as { __stanosCache?: Map<string, Entry>; __stanosCacheTimer?: ReturnType<typeof setTimeout> | null }
+// On globalThis: Next.js bundles instrumentation.ts apart from the routes, so one process can
+// load this module twice, and both copies must share the cache, its queue and shutdown hooks.
+const g = globalThis as unknown as {
+  __stanosCache?: Map<string, Entry>
+  __stanosCacheTimer?: ReturnType<typeof setTimeout> | null
+  __stanosCacheWrites?: WriteQueue<CacheOp>
+  __stanosShutdown?: Set<() => void | Promise<unknown>>
+}
 
 function entries(): Map<string, Entry> {
   if (g.__stanosCache) return g.__stanosCache
@@ -55,16 +62,14 @@ function saveNow(): void {
   renameSync(tmp, file()) // never leave a half-written cache
 }
 
-let writes: WriteQueue<CacheOp> | null = null
-
 /** Saves a change: queued for Postgres, or the whole file a second later. */
 function changed(op: CacheOp): void {
   if (usesPostgres()) {
-    if (!writes) {
-      writes = postgresWrites<CacheOp>("cache", applyCacheOps)
-      onShutdown(() => writes?.flush())
+    if (!g.__stanosCacheWrites) {
+      const writes = (g.__stanosCacheWrites = postgresWrites<CacheOp>("cache", applyCacheOps))
+      onShutdown(() => writes.flush())
     }
-    writes.push(op)
+    g.__stanosCacheWrites.push(op)
     return
   }
   scheduleSave()
@@ -77,7 +82,7 @@ export async function loadCacheFromDatabase(): Promise<void> {
 }
 
 /** For /api/health: cache changes not saved yet. */
-export const cacheStoreStatus = () => ({ pending_writes: writes?.pending ?? 0, write_error: writes?.lastError ?? null })
+export const cacheStoreStatus = () => ({ pending_writes: g.__stanosCacheWrites?.pending ?? 0, write_error: g.__stanosCacheWrites?.lastError ?? null })
 
 function scheduleSave(): void {
   if (!persistent() || g.__stanosCacheTimer) return
@@ -90,12 +95,9 @@ function scheduleSave(): void {
 // flushed first, so a job marked done never loses the data it produced. A flush may be async
 // (the network's Postgres writes): the exit waits for it, up to 5 seconds. If another handler
 // (Next.js) exits the process first, changes from the last second can be lost.
-const flushers = new Set<() => void | Promise<unknown>>()
-let hooked = false
 export function onShutdown(flush: () => void | Promise<unknown>): void {
-  flushers.add(flush)
-  if (hooked) return
-  hooked = true
+  if (g.__stanosShutdown) { g.__stanosShutdown.add(flush); return }
+  const flushers = (g.__stanosShutdown = new Set([flush]))
   let flushing: Promise<unknown> | null = null
   const run = () => (flushing ??= Promise.allSettled([...flushers].map(async (f) => f()))
     .finally(() => { flushing = null }))

@@ -158,7 +158,26 @@ function load(): Network {
   return mergeNetworks(parts)
 }
 
-export const network: Network = load()
+// Next.js bundles instrumentation.ts apart from the routes, so one process can load this module
+// twice. Everything that changes lives here, on globalThis, so both copies share the network the
+// startup load filled, its index, and the queue of unsaved changes.
+type NetworkState = {
+  network: Network
+  ops: Op[]
+  seenOps: Set<string> // a re-sync repeats identical writes; log each once
+  replaying: boolean
+  saveTimer: ReturnType<typeof setTimeout> | null
+  writes: WriteQueue<NetworkOp> | null
+  idx: Index | null
+  // Forgetting and loading change rows in place, which the lengths can miss.
+  rewrites: number
+}
+const shared = globalThis as unknown as { __stanosNetwork?: NetworkState }
+const firstCopy = !shared.__stanosNetwork
+const state: NetworkState = (shared.__stanosNetwork ??= {
+  network: load(), ops: [], seenOps: new Set(), replaying: false, saveTimer: null, writes: null, idx: null, rewrites: 0,
+})
+export const network: Network = state.network
 
 type Rows = Pick<Network, "people" | "handles" | "follows" | "users" | "connections">
 
@@ -170,8 +189,8 @@ export function fillNetwork(net: Network, rows: Rows): void {
     for (const row of rows[k] as unknown[]) into.push(row)
   }
   // The index notices only a change in a list's length.
-  idx = null
-  rewrites++
+  state.idx = null
+  state.rewrites++
 }
 
 /** Loads the network from Postgres, before the server takes requests (instrumentation-node.ts). */
@@ -187,10 +206,6 @@ export async function loadNetworkFromDatabase(): Promise<void> {
 
 type Op = ["person", NetPerson, NetHandle[]] | ["connection", ConnectionWrite] | ["follow", string, string, string] | ["user", UserWrite] | ["forget", string, string[]] | ["update", string, PersonPatch]
 const overlayFile = () => path.join(dataDir(), "network-overlay.json")
-const ops: Op[] = []
-const seenOps = new Set<string>() // a re-sync repeats identical writes; log each once
-let replaying = false
-let saveTimer: ReturnType<typeof setTimeout> | null = null
 
 /**
  * A change as Postgres saves it: a connection carries its person's private email and phone
@@ -204,40 +219,39 @@ export function toDatabaseOp(op: Op, handles: Network["handles"] = network.handl
   return ["connection", own.length ? { ...op[1], private: own } : op[1]]
 }
 
-let writes: WriteQueue<NetworkOp> | null = null
 function databaseWrites(): WriteQueue<NetworkOp> {
-  if (writes) return writes
-  writes = postgresWrites<NetworkOp>("network", applyNetworkOps)
-  onShutdown(() => writes?.flush())
+  if (state.writes) return state.writes
+  const writes = (state.writes = postgresWrites<NetworkOp>("network", applyNetworkOps))
+  onShutdown(() => writes.flush())
   return writes
 }
 
 /** For /api/health: where the network is saved, and changes not saved yet. */
 export function networkStoreStatus() {
-  return { store: usesPostgres() ? "postgres" : "files", pending_writes: writes?.pending ?? 0, write_error: writes?.lastError ?? null }
+  return { store: usesPostgres() ? "postgres" : "files", pending_writes: state.writes?.pending ?? 0, write_error: state.writes?.lastError ?? null }
 }
 
 function record(op: Op): void {
-  if (replaying) return
+  if (state.replaying) return
   const key = JSON.stringify(op[0] === "connection" ? ["connection", { ...op[1], updated_at: undefined }] : op)
-  if (seenOps.has(key)) return
-  seenOps.add(key)
+  if (state.seenOps.has(key)) return
+  state.seenOps.add(key)
   if (usesPostgres()) {
     databaseWrites().push(toDatabaseOp(op))
     return
   }
-  ops.push(op)
-  if (!persistent() || saveTimer) return
-  saveTimer = setTimeout(saveOverlay, 1000)
-  saveTimer.unref?.()
+  state.ops.push(op)
+  if (!persistent() || state.saveTimer) return
+  state.saveTimer = setTimeout(saveOverlay, 1000)
+  state.saveTimer.unref?.()
   onShutdown(saveOverlay)
 }
 
 function saveOverlay(): void {
-  if (saveTimer) { clearTimeout(saveTimer); saveTimer = null }
-  if (!persistent() || !ops.length) return
+  if (state.saveTimer) { clearTimeout(state.saveTimer); state.saveTimer = null }
+  if (!persistent() || !state.ops.length) return
   mkdirSync(path.dirname(overlayFile()), { recursive: true })
-  writeFileSync(`${overlayFile()}.tmp`, JSON.stringify(ops))
+  writeFileSync(`${overlayFile()}.tmp`, JSON.stringify(state.ops))
   renameSync(`${overlayFile()}.tmp`, overlayFile())
 }
 
@@ -245,7 +259,7 @@ function replay(): void {
   if (!persistent() || usesPostgres() || !existsSync(overlayFile())) return
   let saved: Op[] = []
   try { saved = JSON.parse(readFileSync(overlayFile(), "utf8")) as Op[] } catch { return }
-  replaying = true
+  state.replaying = true
   try {
     for (const op of saved) {
       if (op[0] === "person") addPerson(op[1], op[2])
@@ -256,9 +270,9 @@ function replay(): void {
       else addFollow(op[1], op[2], op[3])
     }
   } finally {
-    replaying = false
+    state.replaying = false
   }
-  for (const op of saved) { ops.push(op); seenOps.add(JSON.stringify(op)) }
+  for (const op of saved) { state.ops.push(op); state.seenOps.add(JSON.stringify(op)) }
 }
 
 // ---- Indexes. An import adds tens of thousands of records; scanning the lists for each one
@@ -275,12 +289,11 @@ type Index = {
   usersByPhone: Map<string, NetUser> // phone or iMessage email, lowercase
   follows: Set<string> // "follower>followed"
 }
-let idx: Index | null = null
 const lens = () => [network.handles.length, network.people.length, network.connections.length, network.users.length, network.follows.length]
 const hkey = (platform: string, handle: string) => `${platform}:${handle.toLowerCase()}`
 function index(): Index {
   const now = lens()
-  if (idx && idx.lens.every((v, i) => v === now[i])) return idx
+  if (state.idx && state.idx.lens.every((v, i) => v === now[i])) return state.idx
   const i: Index = { lens: now, handles: new Map(), people: new Map(), conns: new Map(), byUser: new Map(), byUserPhone: new Map(), users: new Map(), usersByPhone: new Map(), follows: new Set() }
   const push = <K, V>(m: Map<K, V[]>, k: K, v: V) => { const a = m.get(k); if (a) a.push(v); else m.set(k, [v]) }
   for (const h of network.handles) push(i.handles, hkey(h.platform, h.handle), h)
@@ -289,16 +302,14 @@ function index(): Index {
   // First match wins, as users.find did.
   for (const u of network.users) { i.users.set(u.id, u); const k = String(u.phone ?? "").toLowerCase(); if (k && !i.usersByPhone.has(k)) i.usersByPhone.set(k, u) }
   for (const f of network.follows) i.follows.add(`${f.follower_id}>${f.followed_id}`)
-  idx = i
+  state.idx = i
   return i
 }
 /** After an add* pushed to a list it keeps indexed itself. */
-const synced = () => { if (idx) idx.lens = lens() }
+const synced = () => { if (state.idx) state.idx.lens = lens() }
 
-// Forgetting and loading change rows in place, which the lengths can miss.
-let rewrites = 0
 /** Changes whenever the network does: lets caches of derived data (reach) notice. */
-export const networkVersion = () => `${lens().join(".")}.${rewrites}`
+export const networkVersion = () => `${lens().join(".")}.${state.rewrites}`
 
 export const personById = (id: string): NetPerson | null => index().people.get(id) ?? null
 export const connectionOf = (userId: string, personId: string): NetConnection | null => index().conns.get(`${userId}|${personId}`) ?? null
@@ -391,9 +402,9 @@ export function addConnection(row: ConnectionWrite): void {
  */
 export function forgetSources(userId: string, sources: string[]): number {
   record(["forget", userId, sources])
-  rewrites++
+  state.rewrites++
   // A later re-sync would log identical writes again; let them through.
-  for (const k of [...seenOps]) if (k.startsWith('["connection"') && k.includes(`"user_id":${JSON.stringify(userId)}`)) seenOps.delete(k)
+  for (const k of [...state.seenOps]) if (k.startsWith('["connection"') && k.includes(`"user_id":${JSON.stringify(userId)}`)) state.seenOps.delete(k)
   const drop = new Set(sources)
   let n = 0
   // In place: other modules hold this array.
@@ -453,4 +464,5 @@ export function addUser(u: UserWrite): void {
   network.users.push({ id: u.id, person_id: u.person_id, phone: u.phone, name: u.name, city: null, created_at: new Date().toISOString() } as unknown as NetUser)
 }
 
-replay()
+// Once per process: a second copy shares the network the first one replayed into.
+if (firstCopy) replay()

@@ -22,15 +22,16 @@ export type FeedbackEntry = { at: string; user_id: string; rating: Rating | null
 const file = () => path.join(dataDir(), "feedback.jsonl")
 const RATING: Record<string, Rating> = { like: "good", love: "good", emphasize: "good", dislike: "bad", question: "unclear", laugh: "funny" }
 
-let writes: WriteQueue<FeedbackOp> | null = null
+// On globalThis, like the cache's: one queue however many copies of this module are loaded.
+const g = globalThis as unknown as { __stanosFeedbackWrites?: WriteQueue<FeedbackOp> }
 
 export function logFeedback(e: FeedbackEntry): void {
   if (usesPostgres()) {
-    if (!writes) {
-      writes = postgresWrites<FeedbackOp>("feedback", applyFeedbackOps)
-      onShutdown(() => writes?.flush())
+    if (!g.__stanosFeedbackWrites) {
+      const writes = (g.__stanosFeedbackWrites = postgresWrites<FeedbackOp>("feedback", applyFeedbackOps))
+      onShutdown(() => writes.flush())
     }
-    writes.push(["feedback", e])
+    g.__stanosFeedbackWrites.push(["feedback", e])
     return
   }
   try {
@@ -42,7 +43,7 @@ export function logFeedback(e: FeedbackEntry): void {
 /** The newest `limit` entries, oldest first. */
 export async function readFeedback(limit = 500): Promise<FeedbackEntry[]> {
   if (usesPostgres()) {
-    await writes?.flush() // include entries still queued
+    await g.__stanosFeedbackWrites?.flush() // include entries still queued
     return readFeedbackRows(db(), limit)
   }
   if (!existsSync(file())) return []
