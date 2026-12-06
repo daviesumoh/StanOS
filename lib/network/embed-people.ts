@@ -48,7 +48,7 @@ export async function peopleToEmbed(sql: postgres.Sql | postgres.TransactionSql,
  * before it stay saved, and a rerun picks up from there because their hashes now match.
  */
 export async function embedPeople(
-  sql: postgres.Sql,
+  sql: postgres.Sql | postgres.TransactionSql,
   embedder: Embedder,
   o: { write: boolean; limit?: number },
 ): Promise<EmbedPeopleSummary> {
