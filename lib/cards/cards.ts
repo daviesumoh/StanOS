@@ -59,6 +59,23 @@ export function findCard(code: string): Card | null {
   return owner ? { code: c, owner: owner.id, introTo: null } : null
 }
 
+/**
+ * The fixed QR (Lock Screen, printouts): /q/<plain code> opens whichever card the owner made last
+ * ("my card", "my card for Davies", or a group card once the other person says yes). So the
+ * printed code never changes, and the owner switches where it leads by texting StanOS.
+ */
+export const setLiveCard = (ownerId: string, code: string) => cacheSet("live-card", ownerId, code, null)
+export function liveCard(plainCode: string): Card | null {
+  const plain = findCard(plainCode.toUpperCase())
+  if (!plain || plain.introTo || plain.kind === "group") return null
+  const code = cacheGet<string>("live-card", plain.owner)
+  const live = code ? findCard(code) : null
+  // An unarmed group card can't be scanned yet; fall back to the plain card.
+  if (!live || live.owner !== plain.owner || (live.kind === "group" && !live.armed)) return plain
+  return live
+}
+export const liveQrUrl = (ownerId: string) => `${publicUrl()}/q/${codeFor(ownerId, null)}`
+
 /** A network user's plain card code, without texting StanOS (for printing or the demo). */
 export const plainCardCode = (userId: string) => codeFor(userId, null)
 
@@ -143,6 +160,7 @@ export async function routeGroupConsent(input: { store: LiveStore; user: UserRow
     return { text: "No problem. I won't share your number.", introId: null }
   }
   cacheSet("card", card.code, { ...card, armed: true }, null)
+  setLiveCard(owner.id, card.code)
   await input.messenger.send(owner.phone, `${safeFirstName(input.user.name)} is in. Show this QR code to the person you're with: ${cardUrl(card)}`).catch(() => undefined)
   return { text: `Thanks! When they scan ${safeFirstName(owner.name)}'s code, I'll put the three of you in a group.`, introId: null }
 }
@@ -186,8 +204,9 @@ export async function cardCommand(store: LiveStore, owner: UserRow, text: string
     if (!introTo || !network.users.some((u) => u.person_id === introTo)) return `I can only make an intro card for someone you or a friend know on StanOS. Try "my card" for a plain card.`
   }
   const card = makeCard(store, owner, introTo)
+  setLiveCard(owner.id, card.code)
   const about = introTo ? `Whoever scans it gets offered a chat with ${first(introTo)}, and I'll ask ${first(introTo)} first.` : "Whoever scans it gets offered a chat with you."
-  return `Your StanOS card: ${cardUrl(card)}\nShow the QR code to someone you meet. ${about}`
+  return `Your StanOS card: ${cardUrl(card)}\nShow the QR code to someone you meet. ${about}\nYour fixed QR (${liveQrUrl(owner.id)}) now opens this card too.`
 }
 
 const state = (userId: string) => cacheGet<Onboarding>("card-onboard", userId)
@@ -217,6 +236,7 @@ export async function routeCard(input: { store: LiveStore; user: UserRow; text: 
     if (ownsCard(card, user)) return { text: "That's your own card. Show it to someone you meet!", introId: null }
     if (card.kind === "group" && !card.armed) return { text: `${first(card.introTo)} hasn't said yes yet. Try again in a minute.`, introId: null }
     setState(user.id, { code: card.code, step: user.name ? "offer" : "name" })
+    linkScan(user, card, now) // the referral edge exists from the scan, before any answer
     const owner = first(cardOwner(card)?.personId ?? null, "A friend")
     if (!user.name) return { text: card.kind === "group" ? `Hey! ${owner} wants to put you in a group chat with ${first(card.introTo)}. What's your first name?` : `Hey! ${owner} shared their StanOS card with you. What's your first name?`, introId: null }
     if (card.kind === "group") {
@@ -224,6 +244,7 @@ export async function routeCard(input: { store: LiveStore; user: UserRow; text: 
       const link = g.created ? null : groupLink(card, user.name)
       return { text: link ? `${g.text}\n${link}` : g.text, introId: null }
     }
+    if (!card.introTo) return await chatNow(store, user, card, now, messenger)
     return { text: offer(store, user, card, now), introId: null }
   }
 
@@ -243,6 +264,7 @@ export async function routeCard(input: { store: LiveStore; user: UserRow; text: 
       const link = g.created ? null : groupLink(saved, name)
       return { text: link ? `${g.text}\n${link}` : g.text, introId: null }
     }
+    if (!saved.introTo) return await chatNow(store, { ...user, name }, saved, now, messenger)
     return { text: offer(store, { ...user, name }, saved, now), introId: null }
   }
 
@@ -302,17 +324,35 @@ export async function acceptCard(input: { store: LiveStore; user: UserRow; card:
   return { text: result.waiting ? result.text : `Asking ${first(card.introTo)}. I'll put you in a chat if they say yes.`, introId: id }
 }
 
+/**
+ * The scan is a referral: the newcomer and the card's owner are linked at once, both ways, as people
+ * who met in person (a strong tie for ranking), labelled with the card, and the referral is kept.
+ */
+export function linkScan(user: UserRow, card: Card, now: Date): void {
+  const owner = network.users.find((u) => u.id === card.owner)
+  addUser({ id: user.id, person_id: user.person_id, phone: user.phone, name: user.name })
+  if (!owner) return
+  const met = { source: "manual", met_count: 1, last_met_at: now.toISOString(), i_follow: true, follows_me: true }
+  addConnection({ user_id: user.id, person_id: owner.person_id, ...met, label: `met via ${safeFirstName(owner.name, "their")}'s StanOS card` })
+  addConnection({ user_id: owner.id, person_id: user.person_id, ...met, label: "scanned your StanOS card" })
+  addFollow(user.person_id, owner.person_id, "manual")
+  addFollow(owner.person_id, user.person_id, "manual")
+  if (!cacheGet("referred-by", user.id)) cacheSet("referred-by", user.id, { owner: owner.id, code: card.code, at: now.toISOString() }, null)
+}
+
+/** First degree: the scan and the owner's card are both agreement, so the chat opens now; sign-up follows. */
+async function chatNow(store: LiveStore, user: UserRow, card: Card, now: Date, messenger: Messenger): Promise<{ text: string; introId: string | null }> {
+  linkScan(user, card, now)
+  setState(user.id, null)
+  const hi = user.name && !NOT_A_NAME.test(user.name.trim()) ? `Nice to meet you, ${user.name}! ` : ""
+  const r = await acceptCard({ store, user, card, now, messenger })
+  return { text: `${hi}${r.text} Want me to find more people for you? Text me your Instagram and X handles, like @name and @name.`, introId: r.introId }
+}
+
 /** The newcomer joins the network (met the owner in person, both ways); then the offer. */
 export function offer(store: LiveStore, user: UserRow, card: Card, now: Date): string {
   const owner = network.users.find((u) => u.id === card.owner)
-  addUser({ id: user.id, person_id: user.person_id, phone: user.phone, name: user.name })
-  if (owner) {
-    const met = { source: "manual", met_count: 1, last_met_at: now.toISOString(), i_follow: true, follows_me: true }
-    addConnection({ user_id: user.id, person_id: owner.person_id, ...met })
-    addConnection({ user_id: owner.id, person_id: user.person_id, ...met })
-    addFollow(user.person_id, owner.person_id, "manual")
-    addFollow(owner.person_id, user.person_id, "manual")
-  }
+  linkScan(user, card, now)
   setState(user.id, { code: card.code, step: "offer" })
   const o = first(owner?.person_id ?? null, "Your friend")
   const hi = user.name && !NOT_A_NAME.test(user.name.trim()) ? `Nice to meet you, ${user.name}.` : "Nice to meet you!"
