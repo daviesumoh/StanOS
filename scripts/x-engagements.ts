@@ -55,7 +55,7 @@ async function main() {
       totals.with_bio += profiles.filter((p) => p.bio).length
       totals.with_badge += profiles.filter((p) => p.affiliation).length
 
-      const activity: XActivity = { profiles, engagements: [] }
+      const activity: XActivity = { source: "x_api", profiles, engagements: [] }
       const readable = [...profiles.filter((p) => !p.protected), ...known.slice(i, i + BATCH)].filter((p) => postsWanted.has(p.username))
       totals.protected += profiles.filter((p) => p.protected).length
       await pool(readable, CONCURRENCY, async (p) => {

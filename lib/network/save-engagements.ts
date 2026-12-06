@@ -3,8 +3,13 @@ import { limitStatements } from "@/lib/db/client"
 import type { XEngagement, XEngagementKind, XProfile } from "@/lib/ingest/x-posts"
 import { lockPeople } from "@/lib/network/save-import"
 
+/** Where an XActivity came from: recorded on every row and field it fills. */
+export type XSource = "x_api" | "socialcrawl" | "apify"
+const SOURCES: XSource[] = ["x_api", "socialcrawl", "apify"]
+
 /** X profiles from one lookup, and the engagement read from each account's recent posts. */
 export type XActivity = {
+  source: XSource
   profiles: XProfile[]
   /** Keyed by the author's X user id. Only accounts whose posts were read: their old rows are replaced. */
   engagements: Array<{ from_user_id: string; posts: number; rows: XEngagement[] }>
@@ -30,8 +35,8 @@ const MAX_ROWS = 50_000
 
 /**
  * Saves what X says about accounts we already have. Profiles fill each handle's X id and
- * follower count, and the person's bio and name where they have none; the affiliate badge
- * replaces the person's earlier X affiliation. Engagement is saved only between two known people,
+ * follower count, and the person's bio and name where they have none, recording the source in
+ * people.field_sources; the affiliate badge replaces the person's earlier one from the same source. Engagement is saved only between two known people,
  * and replaces what was saved from that author before: count is what the latest posts read show.
  * Takes the people lock and statement timeout, like saveImport.
  */
@@ -42,6 +47,7 @@ export async function saveXActivity(sql: postgres.Sql | postgres.TransactionSql,
 }
 
 function validate(a: XActivity) {
+  if (!SOURCES.includes(a.source)) throw new Error(`invalid X activity: source must be one of ${SOURCES.join(", ")}`)
   if (a.profiles.length > MAX_PROFILES) throw new Error(`invalid X activity: profiles has more than ${MAX_PROFILES} entries`)
   a.profiles.forEach((p, i) => {
     if (!/^\d+$/.test(p.id)) throw new Error(`invalid X activity: profiles[${i}].id must be an X user id`)
@@ -92,31 +98,32 @@ async function save(tx: postgres.TransactionSql, a: XActivity): Promise<XActivit
     update handles h set followers = coalesce(p.followers, h.followers), profile_read_at = now()
     from jsonb_to_recordset(${tx.json(profiles)}) as p (id text, followers int)
     where h.platform = 'x' and h.platform_user_id = p.id`
+  const filled = (field: string) => tx`field_sources || jsonb_build_object(${field}::text, jsonb_build_object('source', ${a.source}::text, 'at', now()))`
   const bios = await tx`
-    update people pe set bio = p.bio
+    update people pe set bio = p.bio, field_sources = ${filled("bio")}
     from jsonb_to_recordset(${tx.json(profiles)}) as p (id text, bio text)
     join handles h on h.platform = 'x' and h.platform_user_id = p.id
     where pe.id = h.person_id and coalesce(pe.bio, '') = '' and p.bio is not null
     returning pe.id`
   await tx`
-    update people pe set name = p.name
+    update people pe set name = p.name, field_sources = ${filled("name")}
     from jsonb_to_recordset(${tx.json(profiles)}) as p (id text, name text)
     join handles h on h.platform = 'x' and h.platform_user_id = p.id
     where pe.id = h.person_id and pe.name is null and p.name is not null`
 
   const personOf = new Map(matched.map((m) => [m.x_id, m.person_id]))
   const badges = a.profiles.flatMap((p) => (p.affiliation && personOf.has(p.id)
-    ? [{ person_id: personOf.get(p.id)!, name: p.affiliation.name, key: `x:${p.affiliation.org_user_id}` }]
+    ? [{ person_id: personOf.get(p.id)!, name: p.affiliation.name, key: p.affiliation.key }]
     : []))
   const people = [...new Set(a.profiles.flatMap((p) => (personOf.has(p.id) ? [personOf.get(p.id)!] : [])))]
   await tx`
     delete from affiliations a
-    where a.source = 'x_api' and a.user_id is null and a.person_id = any(${people}::uuid[])
+    where a.source = ${a.source} and a.user_id is null and a.person_id = any(${people}::uuid[])
       and not exists (select 1 from jsonb_to_recordset(${tx.json(badges)}) as b (person_id uuid, key text) where b.person_id = a.person_id and b.key = a.key)`
   if (badges.length) {
     await tx`
       insert into affiliations (person_id, kind, name, key, source)
-      select person_id, 'organization', name, key, 'x_api' from jsonb_to_recordset(${tx.json(badges)}) as b (person_id uuid, name text, key text)
+      select person_id, 'organization', name, key, ${a.source} from jsonb_to_recordset(${tx.json(badges)}) as b (person_id uuid, name text, key text)
       on conflict (person_id, kind, key, source) where user_id is null do update set name = excluded.name, updated_at = now()`
   }
 
@@ -156,13 +163,13 @@ async function save(tx: postgres.TransactionSql, a: XActivity): Promise<XActivit
   const saved = [...rows.values()]
   await tx`
     delete from engagements g
-    where g.platform = 'x' and g.source = 'x_api' and g.from_person_id = any(${authors}::uuid[])
+    where g.platform = 'x' and g.source = ${a.source} and g.from_person_id = any(${authors}::uuid[])
       and not exists (select 1 from jsonb_to_recordset(${tx.json(saved)}) as r ("from" uuid, "to" uuid, kind text)
                       where r."from" = g.from_person_id and r."to" = g.to_person_id and r.kind = g.kind)`
   if (saved.length) {
     await tx`
       insert into engagements (from_person_id, to_person_id, platform, kind, count, first_at, last_at, source)
-      select "from", "to", 'x', kind, count, first_at, last_at, 'x_api'
+      select "from", "to", 'x', kind, count, first_at, last_at, ${a.source}
       from jsonb_to_recordset(${tx.json(saved)}) as r ("from" uuid, "to" uuid, kind text, count int, first_at timestamptz, last_at timestamptz)
       on conflict (from_person_id, to_person_id, platform, kind) do update
         set count = excluded.count, first_at = excluded.first_at, last_at = excluded.last_at, source = excluded.source, fetched_at = now()`
@@ -170,9 +177,9 @@ async function save(tx: postgres.TransactionSql, a: XActivity): Promise<XActivit
 
   if (reads.length) {
     await tx`
-      insert into post_scrapes (person_id, platform, scraped_at, posts)
-      select person_id, 'x', now(), max(posts) from jsonb_to_recordset(${tx.json(reads)}) as r (person_id uuid, posts int) group by person_id
-      on conflict (person_id, platform) do update set scraped_at = excluded.scraped_at, posts = excluded.posts`
+      insert into post_scrapes (person_id, platform, scraped_at, posts, source)
+      select person_id, 'x', now(), max(posts), ${a.source} from jsonb_to_recordset(${tx.json(reads)}) as r (person_id uuid, posts int) group by person_id
+      on conflict (person_id, platform) do update set scraped_at = excluded.scraped_at, posts = excluded.posts, source = excluded.source`
   }
 
   return {
@@ -215,4 +222,39 @@ export async function staleXHandles(sql: postgres.Sql | postgres.TransactionSql,
     order by (h.profile_read_at is null or s.scraped_at is null) desc, least(h.profile_read_at, s.scraped_at), h.handle
     limit ${limit}`
   return [...rows]
+}
+
+/**
+ * X ids already known from elsewhere (a cached following list) for handles that have none. Only
+ * the id: the profile still counts as unread. A handle whose id is set already is left as it is,
+ * and an id another handle holds is never given to a second one.
+ */
+export async function saveXIds(sql: postgres.Sql | postgres.TransactionSql, ids: Array<{ handle: string; x_id: string }>): Promise<{ set: number; already: number; conflicting: number; unknown: number }> {
+  if (ids.length > 10_000) throw new Error("invalid X ids: more than 10000 entries")
+  ids.forEach((r, i) => {
+    if (typeof r.handle !== "string" || !/^\w{1,15}$/.test(r.handle) || r.handle !== r.handle.toLowerCase()) throw new Error(`invalid X ids: ids[${i}].handle must be a lowercase X username`)
+    if (typeof r.x_id !== "string" || !/^\d+$/.test(r.x_id)) throw new Error(`invalid X ids: ids[${i}].x_id must be an X user id`)
+  })
+  const run = async (tx: postgres.TransactionSql) => {
+    await limitStatements(tx)
+    await lockPeople(tx)
+    const [counts] = await tx<{ set: number; already: number; conflicting: number; unknown: number }[]>`
+      with r as (
+        select distinct on (handle) handle, x_id from jsonb_to_recordset(${tx.json(ids)}) as r (handle text, x_id text)
+      ), known as (
+        select r.handle, r.x_id, h.platform_user_id from r join handles h on h.platform = 'x' and h.handle = r.handle
+      ), updated as (
+        update handles h set platform_user_id = k.x_id, updated_at = now()
+        from known k
+        where h.platform = 'x' and h.handle = k.handle and k.platform_user_id is null
+          and not exists (select 1 from handles o where o.platform = 'x' and o.platform_user_id = k.x_id)
+        returning h.handle
+      )
+      select (select count(*)::int from updated) as set,
+             (select count(*)::int from known where platform_user_id is not null) as already,
+             (select count(*)::int from known where platform_user_id is null) - (select count(*)::int from updated) as conflicting,
+             (select count(*)::int from r) - (select count(*)::int from known) as unknown`
+    return counts
+  }
+  return "savepoint" in sql ? sql.savepoint(run) : sql.begin(run)
 }
