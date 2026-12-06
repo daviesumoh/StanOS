@@ -14,6 +14,7 @@ import { OPEN_COMMAND, setOpenness } from "@/lib/policy/reach"
 import { CONTACTS_ASK, CONTACTS_HOW, importContactFiles } from "@/lib/onboarding/contacts"
 import { SYNC_X, syncX } from "@/lib/onboarding/sync-x"
 import { DISCONNECT, WEB_LOGIN, WHAT_DO_YOU_KNOW, disconnect, noPathNudge, offerConnections, routeOptin, routeWebLogin, startWebLogin, whatDoYouKnow } from "@/lib/onboarding/optin"
+import { ABOUT_COMMAND, SHARE_COMMAND, aboutCommand, shareCommand } from "@/lib/account/about-me"
 import { shortReply, parseHandles } from "@/lib/approval"
 import { hashPassword } from "@/lib/auth/password"
 import { EmailTakenError, PhoneInvalidError, createAccount, updateProfile } from "@/lib/auth/store"
@@ -156,6 +157,9 @@ async function decideReply(input: {
   if (reset) return { text: reset, introId: null }
   // Works at any point, sign-up included.
   if (WHAT_DO_YOU_KNOW.test(input.text)) return { text: await whatDoYouKnow(input.store, input.user), introId: null }
+  // What StanOS says about you in intros, and how much (lib/account/about-me.ts).
+  if (ABOUT_COMMAND.test(input.text)) return { text: aboutCommand(input.user, input.text), introId: null }
+  if (SHARE_COMMAND.test(input.text)) return { text: shareCommand(input.user.id, input.text), introId: null }
   if (CONTACTS_ASK.test(input.text)) return { text: CONTACTS_HOW, introId: null }
   if (OPEN_COMMAND.test(input.text)) return { text: setOpenness(input.user.person_id, input.text), introId: null }
   if (RESEARCH_COMMAND.test(input.text)) {

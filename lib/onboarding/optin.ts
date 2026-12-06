@@ -8,6 +8,7 @@
 // - "web login": the web app's email and password, set on request instead of during sign-up.
 // docs/7-onboarding.md has the plan for sources still to come.
 
+import { SHARE_LEVELS, aboutMe, shareLevel } from "@/lib/account/about-me"
 import { CONTACTS_HOW } from "@/lib/onboarding/contacts"
 import { cacheGet, cacheSet } from "@/lib/cache"
 import type { LiveStore, UserRow } from "@/lib/db/memory"
@@ -96,6 +97,7 @@ export async function whatDoYouKnow(store: LiveStore, user: UserRow): Promise<st
   const accounts = new Set((await store.listAccounts(user.id)).filter((a) => !cacheGet("sync-off", `${user.id}:${SOURCES.find((s) => s.providers.includes(family(a.provider)))?.key}`)).map((a) => family(a.provider)))
   const lines = [
     `Name: ${user.name ?? "not set"}${handles.length ? `. Handles: ${handles.join(", ")}` : ""}.`,
+    `About you: ${aboutMe(user.person_id) ? `"${aboutMe(user.person_id)}"` : "not set"}. Sharing in intros: ${SHARE_LEVELS[shareLevel(user.id)].label.toLowerCase()}. Text "about me" to change it.`,
     accounts.has("gmail") || accounts.has("google_calendar")
       ? `Google: connected. ${by("gmail")} people you email, ${by("calendar")} you've met, ${by("contacts")} contacts. Text "disconnect google" to remove it.`
       : "Google: not connected. Text \"connect google\" to add it.",

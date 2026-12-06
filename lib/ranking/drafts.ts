@@ -30,6 +30,7 @@ export interface DraftContext {
   purpose: string; // short phrase: "a workshop collab", "creator partnerships at Vercel"
   offer?: { title: string; url?: string };
   user_blurb?: string; // one line about the user: "Toronto content creator, 40K on Instagram"
+  user_tie?: string; // how the user knows the friend, when they share it: "Luke and Rohan have met"
   link?: string; // tracked link for the offer
   alternatives?: number; // other paths available after this one
   tie?: Tie; // required for askFriend
@@ -48,6 +49,7 @@ function clean(c: DraftContext): DraftContext {
     purpose: safePhrase(c.purpose, 60),
     offer: c.offer ? { ...c.offer, title: safePhrase(c.offer.title, 60) } : undefined,
     user_blurb: c.user_blurb === undefined ? undefined : safePhrase(c.user_blurb, 60),
+    user_tie: c.user_tie === undefined ? undefined : safePhrase(c.user_tie, 60),
   };
 }
 const offerPhrase = (c: DraftContext) => (c.offer ? ` around ${c.offer.title}` : '');
@@ -87,7 +89,8 @@ export function askTarget(raw: DraftContext): string {
   const c = clean(raw);
   const who = c.user_blurb ? `${c.user} (${c.user_blurb})` : c.user;
   const via = c.friend ? `${c.friend} wants to introduce you to ${who}` : `${who} would like to connect with you`;
-  return trim(`Hi ${c.target}, ${via}${about(c)}${offerPhrase(c)}. Want me to put you in a group chat? YES or NO.`);
+  const tie = c.user_tie && c.friend ? ` ${c.user_tie}.` : '';
+  return trim(`Hi ${c.target}, ${via}${about(c)}${offerPhrase(c)}.${tie} Want me to put you in a group chat? YES or NO.`);
 }
 
 /** Forward blurb the friend sends wherever they already talk to the target. */

@@ -1,4 +1,4 @@
-const GATED = ["/network", "/inbox", "/people", "/graph", "/connect"]
+const GATED = ["/network", "/inbox", "/people", "/graph", "/connect", "/you"]
 const HOME = "/inbox"
 
 export function isGatedPath(pathname: string) {
@@ -19,6 +19,7 @@ export function gateCopy(pathname: string) {
   if (pathname.startsWith("/graph")) return "Your graph opens after you log in."
   if (pathname.startsWith("/people")) return "People opens after you log in."
   if (pathname.startsWith("/connect")) return "Connect opens after you log in."
+  if (pathname.startsWith("/you")) return "Log in to edit what StanOS says about you."
   return "Log in to pick up where you left off."
 }
 
@@ -27,5 +28,6 @@ export function destinationLabel(pathname: string) {
   if (pathname.startsWith("/graph")) return "Open graph"
   if (pathname.startsWith("/people")) return "Open People"
   if (pathname.startsWith("/connect")) return "Open Connect"
+  if (pathname.startsWith("/you")) return "Open About you"
   return "Open inbox"
 }
