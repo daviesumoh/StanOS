@@ -3,7 +3,7 @@
 import assert from "node:assert/strict"
 import { describe, test } from "node:test"
 import { usesPostgres } from "@/lib/cache"
-import { addPerson, fillNetwork, network, networkVersion, personById, privateOwnersOf, toDatabaseOp, type Network } from "@/lib/tools/network-data"
+import { addConnection, addPerson, fillNetwork, network, networkVersion, ownsPrivateHandle, personById, privateOwnersOf, toDatabaseOp, type Network } from "@/lib/tools/network-data"
 
 describe("usesPostgres", () => {
   const live = { DATABASE_URL: "postgres://db", npm_lifecycle_event: "start" }
@@ -87,5 +87,29 @@ describe("fillNetwork", () => {
     const before = networkVersion()
     fillNetwork(network, rows("two"))
     assert.notEqual(networkVersion(), before)
+  })
+})
+
+describe("ownsPrivateHandle", () => {
+  const email = (person_id: string, handle: string) => ({ platform: "email", handle, person_id })
+
+  test("a handle added for a user is theirs and no one else's", () => {
+    addPerson({ id: "own-1" } as never, [{ ...email("own-1", "own1@example.com"), url: null }] as never, "u1")
+    assert.equal(ownsPrivateHandle("u1", email("own-1", "own1@example.com")), true)
+    assert.equal(ownsPrivateHandle("u2", email("own-1", "own1@example.com")), false)
+  })
+
+  test("with no recorded owner, it is the user's only if theirs is the one tie to the person from a contact source", () => {
+    addPerson({ id: "own-2" } as never, [{ ...email("own-2", "own2@example.com"), url: null }] as never)
+    addConnection({ user_id: "u3", person_id: "own-2", source: "ig_scrape", i_follow: true })
+    assert.equal(ownsPrivateHandle("u3", email("own-2", "own2@example.com")), false, "a follow can't have brought it")
+    addConnection({ user_id: "u4", person_id: "own-2", source: "gmail" })
+    assert.equal(ownsPrivateHandle("u4", email("own-2", "own2@example.com")), true)
+    addConnection({ user_id: "u5", person_id: "own-2", source: "contacts" })
+    assert.equal(ownsPrivateHandle("u4", email("own-2", "own2@example.com")), false, "two users' contacts could have brought it")
+  })
+
+  test("a public handle belongs to everyone", () => {
+    assert.equal(ownsPrivateHandle("anyone", { platform: "instagram", handle: "public", person_id: "own-1" }), true)
   })
 })
