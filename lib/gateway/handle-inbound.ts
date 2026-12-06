@@ -158,7 +158,7 @@ async function decideReply(input: {
   if (CONTACTS_ASK.test(input.text)) return { text: CONTACTS_HOW, introId: null }
   if (OPEN_COMMAND.test(input.text)) return { text: setOpenness(input.user.person_id, input.text), introId: null }
   if (RESEARCH_COMMAND.test(input.text)) {
-    return { text: queueResearch(input.store, input.user.id, input.now) ? "On it: I'm looking up the people you know best. I'll text you what I find in a minute or two." : "Research isn't switched on for this StanOS yet.", introId: null }
+    return { text: (await queueResearch(input.store, input.user.id, input.now)) ? "On it: I'm looking up the people you know best. I'll text you what I find in a minute or two." : "Research isn't switched on for this StanOS yet.", introId: null }
   }
   // Stan payment links (lib/stan/links.ts).
   if (MY_STAN.test(input.text)) return { text: myStan(input.user), introId: null }

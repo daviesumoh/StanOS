@@ -15,7 +15,8 @@ export async function POST(request: Request) {
   if (!link) return Response.redirect(appUrl("/connect/apple?error=That+doesn%27t+look+like+a+calendar+link.+It+starts+with+webcal%3A%2F%2F+or+https%3A%2F%2F.", request), 303)
   try {
     const r = await syncCalendarLink(getStore(), owner.id, link, new Date(), fetch, [session.email, owner.email].filter((e): e is string => Boolean(e)))
-    await queueCalendarLink(getStore(), owner.id, link, new Date())
+    // The calendar is already read and saved; a failed resync schedule should not say otherwise.
+    await queueCalendarLink(getStore(), owner.id, link, new Date()).catch(() => undefined)
     return Response.redirect(appUrl(`/connect?saved=ics&events=${r.events}&met=${r.met}`, request), 303)
   } catch {
     return Response.redirect(appUrl("/connect/apple?error=Couldn%27t+read+that+calendar.+Check+it%27s+shared+as+a+public+calendar.", request), 303)

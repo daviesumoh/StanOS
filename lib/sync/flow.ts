@@ -81,7 +81,7 @@ export async function runGoogleJob(store: LiveStore, user: UserRow, job: GoogleJ
       const parts = [gmailOk && `${people(r.emailed)} you've emailed`, gmailOk && `${r.contacts} contact${r.contacts === 1 ? "" : "s"}`, calOk && `${people(r.met)} you've met`].filter(Boolean)
       await send(r.errors.length && !parts.length ? "I connected Google, but couldn't read it yet. I'll try again shortly." : `Google is synced: ${parts.join(", ")}. I'll keep it up to date.`)
       // Now there's a network to learn about: research the strongest ties.
-      if (parts.length) queueResearch(store, user.id, now)
+      if (parts.length) await queueResearch(store, user.id, now).catch(() => false)
     }
     // An event page coming up: read it and say who's there, once per event.
     for (const ev of r.upcoming.filter((e) => !told.has(e.url)).slice(0, 1)) {
