@@ -300,8 +300,9 @@ async function openIntroCore(input: {
     }
     // Two hops: the friend-of-a-friend doesn't know the requester, so say whose friend they are.
     const voucherId = voucherOf(intro.id)
-    const voucher = voucherId ? safeFirstName(network.people.find((p) => p.id === voucherId)?.name ?? null, "") : ""
-    const who = voucher ? `${voucher}'s friend ${r}` : `My friend ${r}`
+    const voucherName = voucherId ? (network.people.find((p) => p.id === voucherId)?.name ?? fixturePerson(voucherId)?.name ?? null) : null
+    const voucher = voucherName ? safeFirstName(voucherName, "") : ""
+    const who = voucherId ? (voucher ? `${voucher}'s friend ${r}` : `A friend of a friend, ${r},`) : `My friend ${r}`
     const note = `Hey ${t}! ${who} would love to chat with you${about ? ` about ${about}` : ""}, and I thought of you. Mind if I put you two in touch?`
     await input.messenger.send(friend.phone, `${t} isn't on StanOS yet, so here's an intro you can send. Copy and paste:\n\n${note}\n\nIf ${t} is keen, start a group chat with ${r}: ${requester.phone}`)
     await input.store.updateIntro(intro.id, { status: "connected", channel: "manual" })
