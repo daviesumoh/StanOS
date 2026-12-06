@@ -9,8 +9,9 @@ export const dynamic = "force-dynamic"
 
 export default async function NetworkPage() {
   const { user, activity } = await loadSignedInActivity("/network")
-  const messaging = getStore().findUserByPhone(normalizePhone(user.profile.phone) || user.profile.phone)
-  const rows = connectionRows(user, messaging ? getStore().listAccounts(messaging.id) : [])
+  const store = getStore()
+  const messaging = await store.findUserByPhone(normalizePhone(user.profile.phone) || user.profile.phone)
+  const rows = connectionRows(user, messaging ? await store.listAccounts(messaging.id) : [])
   const connected = hasConnectedNetwork(rows)
   const model = connected
     ? graphFromNetwork(user.profile.name, activity.people, activity.threads, connectedSourceNames(rows))
