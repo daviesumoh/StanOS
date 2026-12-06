@@ -138,7 +138,7 @@ export async function routeWebLogin(store: Store, user: UserRow, text: string, f
   if (!cacheGet("pw-ask", user.id)) return null
   const t = text.trim()
   if (!user.email) {
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t)) return "That doesn't look like an email. What email should the web login use?"
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(t) || /@signin\.stanos$/i.test(t)) return "That doesn't look like an email. What email should the web login use?"
     store.updateUser(user.id, { email: t.toLowerCase() })
     return `Now reply with a password for ${t.toLowerCase()} (8+ characters). Delete the message after.`
   }
