@@ -298,7 +298,7 @@ Partial index on `run_at` for unfinished jobs, so finding due work stays cheap.
 | asked | text, null | The user's message that reply answered |
 | comment | text, null | Why, at most 500 characters |
 
-It quotes the user's conversation, so it is private to them like `messages`. Feedback from a user who isn't in `users` is refused and logged; until the store moves to Postgres (#66), a user only `store.json` knows is one. Indexes on `(user_id, at)` and `at`.
+It quotes the user's conversation, so it is private to them like `messages`. Saving an entry identical to one already saved adds nothing, so a retried save keeps one row. Feedback from a user who isn't in `users` is refused and logged; until the store moves to Postgres (#66), a user only `store.json` knows is one. Indexes on `(user_id, at)` and `at`.
 
 **`cache_entries`**: the app's key-value cache (`lib/cache.ts`), with an optional expiry. Besides real caches it holds state that must survive a restart: cards, intro hand-offs, opt-ins, sign-in attempts, and @StanOS's own X access and refresh tokens (`x-auth`), which only the server can read like every table here. With `DATABASE_URL` set the server loads every live entry at startup and saves each change a moment later. Primary key `(namespace, key)`; a namespace is a lowercase name with at most one colon part (`gmail:headers`); `value` is jsonb and never null, since a cleared key is deleted. Partial index on `expires_at` for removing expired rows.
 
