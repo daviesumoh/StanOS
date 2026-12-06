@@ -292,6 +292,39 @@ describe("saveFollowingList and the owner's connections", () => {
     })
   })
 
+  test("an unfollow on Instagram keeps the connection while the user still follows them on LinkedIn, which adds no source", async () => {
+    await inRollback(async (tx) => {
+      await tx`insert into handles (platform, handle, person_id) values ('linkedin', 'noor-haddad-demo', ${person(NOOR)})`
+      await saveFollowingList(tx, { owner_id: person(AVERY), platform: "linkedin", complete: true, accounts: [{ handle: "noor-haddad-demo", name: null }] })
+      await saveFollowingList(tx, list(all.filter((h) => h !== "noor_haddad_demo")))
+      const noor = (await connectionsOf(tx)).get(person(NOOR))
+      assert.equal(noor?.i_follow, true, "Avery still follows Noor on LinkedIn")
+    })
+  })
+
+  // Jess is not in Avery's connections. Her complete Instagram list in the seed is Priya and Omar.
+  const jessAddsAvery = (tx: postgres.TransactionSql) => saveFollowingList(tx, {
+    owner_id: person(JESS), platform: "instagram", complete: true,
+    accounts: ["priya_shah_demo", "omar_diallo_demo", "avery_lin_demo"].map((handle) => ({ handle, name: null })),
+  })
+
+  test("a new connection to someone whose list already has the user starts as a mutual follow", async () => {
+    await inRollback(async (tx) => {
+      await jessAddsAvery(tx)
+      await saveFollowingList(tx, list([...all, "jess_moreau_demo"]))
+      const jess = (await connectionsOf(tx)).get(person(JESS))
+      assert.deepEqual([jess?.i_follow, jess?.follows_me], [true, true])
+    })
+  })
+
+  test("a list that adds the user marks the user's existing connection to its owner as following them", async () => {
+    await inRollback(async (tx) => {
+      await saveFollowingList(tx, list([...all, "jess_moreau_demo"]))
+      await jessAddsAvery(tx)
+      assert.equal((await connectionsOf(tx)).get(person(JESS))?.follows_me, true)
+    })
+  })
+
   test("an unfollowed phone contact stays a contact", async () => {
     await inRollback(async (tx) => {
       await tx`insert into handles (platform, handle, person_id) values ('instagram', 'mia_demo', ${person(MIA)})`
