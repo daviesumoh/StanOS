@@ -4,6 +4,7 @@ import { Eye, EyeOff } from "lucide-react"
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { useEffect, useState, type FormEvent } from "react"
+import { SocialButtons } from "@/components/auth/SocialButtons"
 import { QuietAuth } from "@/components/auth/QuietAuth"
 import { go, sendJson, type SessionResponse } from "@/components/auth/api"
 import { Button } from "@/components/ui/button"
@@ -18,7 +19,7 @@ export function LoginForm() {
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
   const [showPassword, setShowPassword] = useState(false)
-  const [error, setError] = useState("")
+  const [error, setError] = useState(params.get("error") ?? "") // from a provider sign-in that failed
   const [pending, setPending] = useState(false)
   const lede = isGatedPath(next) ? gateCopy(next) : undefined
 
@@ -54,6 +55,7 @@ export function LoginForm() {
         </>
       }
     >
+      <SocialButtons next={next} />
       <form onSubmit={onSubmit} className="grid gap-4" noValidate>
         <div className="grid gap-1.5">
           <Label htmlFor="email">Email</Label>

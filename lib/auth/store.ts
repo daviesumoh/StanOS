@@ -8,6 +8,8 @@ import { normalizeHandle, normalizePhone } from "@/lib/auth/validate"
 type StoredAccount = PublicUser & {
   password: { salt: string; hash: string }
   createdAt: string
+  /** Sign-in providers linked to this account: "google:<sub>", "github:<id>", "x:<id>". */
+  identities?: string[]
 }
 
 export class EmailTakenError extends Error {
@@ -99,6 +101,41 @@ export async function authenticate(email: string, password: string, dir = defaul
 export async function loginProblem(email: string, dir = defaultDataDir()): Promise<"no_account" | "wrong_password"> {
   const accounts = await readAccounts(dir)
   return accounts.some((item) => item.email === email.toLowerCase()) ? "wrong_password" : "no_account"
+}
+
+/**
+ * "Continue with Google / GitHub / X": the account linked to that identity; else, for a
+ * provider-verified email, the account with that email (now linked); else a new account with
+ * an unusable password (they sign in with the provider, or set one with "web login").
+ */
+export async function oauthAccount(id: { provider: string; subject: string; email: string | null; name: string | null; handle: string | null }, dir = defaultDataDir()): Promise<{ user: PublicUser; created: boolean }> {
+  const key = `${id.provider}:${id.subject}`
+  const password = await hashPassword(crypto.randomUUID() + crypto.randomUUID())
+  return locked(async () => {
+    const accounts = await readAccounts(dir)
+    const linked = accounts.find((a) => a.identities?.includes(key))
+    if (linked) return { user: toPublic(linked), created: false }
+    const byEmail = id.email ? accounts.find((a) => a.email === id.email) : undefined
+    if (byEmail) {
+      byEmail.identities = [...(byEmail.identities ?? []), key]
+      await writeAccounts(dir, accounts)
+      return { user: toPublic(byEmail), created: false }
+    }
+    const profile = emptyProfile((id.name ?? id.handle ?? "").trim().slice(0, 80))
+    if (id.provider === "x" && id.handle) profile.socials = { ...profile.socials, x: normalizeHandle(id.handle) }
+    const account: StoredAccount = {
+      id: crypto.randomUUID(),
+      // X shares no email: a placeholder until onboarding asks for theirs.
+      email: id.email ?? `${id.provider}-${id.subject}@signin.stanos`,
+      password,
+      profile,
+      createdAt: new Date().toISOString(),
+      identities: [key],
+    }
+    accounts.push(account)
+    await writeAccounts(dir, accounts)
+    return { user: toPublic(account), created: true }
+  })
 }
 
 export async function findAccount(id: string, dir = defaultDataDir()) {

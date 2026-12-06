@@ -4,6 +4,7 @@ import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react"
 import { PhoneField } from "@/components/auth/PhoneField"
+import { SocialButtons } from "@/components/auth/SocialButtons"
 import { QuietAuth } from "@/components/auth/QuietAuth"
 import { go, sendJson } from "@/components/auth/api"
 import { Button } from "@/components/ui/button"
@@ -64,6 +65,7 @@ export function SignupForm() {
         </>
       }
     >
+      <SocialButtons next={next} />
       <form onSubmit={onSubmit} className="grid gap-4" noValidate>
         <Field id="name" label="Name">
           <Input id="name" autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} required />
