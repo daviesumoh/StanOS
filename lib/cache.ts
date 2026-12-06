@@ -124,10 +124,15 @@ export function cacheGet<T>(ns: string, key: string): T | undefined {
 }
 
 export function cacheSet(ns: string, key: string, value: unknown, ttlMs: number | null): void {
+  // Callers clear a key by setting null (or undefined): it is deleted, here as in Postgres.
+  if (value == null) {
+    entries().delete(k(ns, key))
+    changed(["delete", ns, key])
+    return
+  }
   const exp = ttlMs == null ? null : Date.now() + ttlMs
   entries().set(k(ns, key), { v: value, exp })
-  // Callers clear a key by setting null (or undefined) with a short expiry.
-  changed(value == null ? ["delete", ns, key] : ["set", ns, key, value, exp == null ? null : new Date(exp).toISOString()])
+  changed(["set", ns, key, value, exp == null ? null : new Date(exp).toISOString()])
 }
 
 const inflight = new Map<string, Promise<unknown>>()
