@@ -394,7 +394,7 @@ function handleEditText(text: string, userId: string): string | null {
   if (cacheGet<string>("ask-app", userId) && HANDLE_EDIT.test(text)) return text
   return null
 }
-const OWN_HANDLE_EDIT = /^\s*(?:(?:change|update|set|fix)\s+)?my\s+(instagram|insta|ig|x|twitter|tiktok|tt|linkedin|li)(?:\s+(?:handle|username|account|profile))?(?:\s*(?:is(?:\s+now)?|:|=|to)?\s*@([\w.-]+)|\s*(?:is(?:\s+now)?|:|=|to)?\s*((?:https?:\/\/)?(?:www\.)?(?:instagram|x|twitter|tiktok|linkedin)\.com\/\S+)|(?:\s*[:=]\s*|\s+to\s+)([\w.-]+))\s*[.!]?\s*$/i
+const OWN_HANDLE_EDIT = /^(?!.*\b(?:to|is)\s+(?:private|public)\b)\s*(?:(?:change|update|set|fix)\s+)?my\s+(instagram|insta|ig|x|twitter|tiktok|tt|linkedin|li)(?:\s+(?:handle|username|account|profile))?(?:\s*(?:is(?:\s+now)?|:|=|to)?\s*@([\w.-]+)|\s*(?:is(?:\s+now)?|:|=|to)?\s*((?:https?:\/\/)?(?:www\.)?(?:instagram|x|twitter|tiktok|linkedin)\.com\/\S+)|(?:\s*[:=]\s*|\s+to\s+)([\w.-]+))\s*[.!]?\s*$/i
 
 /** "x @name" or a profile link, with nothing saying whose: only as the answer to a which-app question. */
 const HANDLE_EDIT = /^\s*(?:my\s+)?(?:instagram|insta|ig|x|twitter|tiktok|tt|linkedin|li)\b\s*(?:is|:|=)?\s*@?[\w.-]+\s*$|^\s*(?:https?:\/\/)?(?:www\.)?(?:instagram|x|twitter|tiktok|linkedin)\.com\/\S+\s*$/i

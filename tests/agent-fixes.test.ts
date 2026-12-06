@@ -146,7 +146,9 @@ describe("audit fixes: agent logic", { concurrency: 1 }, () => {
   })
 
   it("more ways to say yes, as whole messages only", () => {
-    for (const yes of ["ok", "Okay!", "do it", "send it", "go ahead", "sounds good", "yes please", "let's do it", "👍"]) assert.equal(shortReply(yes), "yes", yes)
+    for (const yes of ["do it", "send it", "go ahead", "yes please", "let's do it", "👍"]) assert.equal(shortReply(yes), "yes", yes)
+    // Bare acknowledgements never approve: they could answer an older proposal.
+    for (const ack of ["ok", "Okay!", "sounds good"]) assert.notEqual(shortReply(ack), "yes", ack)
     for (const other of ["ok but not priya", "go ahead and find someone else", "sounds good, who else?"]) assert.equal(shortReply(other), null, other)
   })
 })
