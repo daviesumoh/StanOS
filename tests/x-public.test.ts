@@ -87,6 +87,12 @@ describe("xPublic", () => {
     assert.equal(urls.length, 1)
   })
 
+  test("running out of credits says so, and is not retried", async () => {
+    const { x, urls } = fakeX([{ status: 402, body: { title: "Payment Required", detail: "credits depleted", type: "https://api.x.com/2/problems/credits-depleted" } }])
+    await assert.rejects(() => x.posts("42"), (e) => e instanceof XApiError && e.status === 402 && /credits depleted/.test(e.message))
+    assert.equal(urls.length, 1)
+  })
+
   test("a reply that isn't JSON is an error", async () => {
     const { x } = fakeX([{ status: 200, body: "<html>", headers: { "content-type": "text/html" } }])
     await assert.rejects(() => x.lookup(["a"]), /not JSON/)
