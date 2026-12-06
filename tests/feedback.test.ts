@@ -49,3 +49,41 @@ describe("feedback", () => {
     assert.equal(readFeedback().at(-1)?.comment, "love the short replies")
   })
 })
+
+describe("feedback review fixes", () => {
+  it("a password, a YES or a command after a 👎 is never saved as feedback", async () => {
+    const { createMemoryStore } = await import("@/lib/db/memory")
+    const { onReaction, feedbackText, readFeedback } = await import("@/lib/feedback")
+    const { cacheSet } = await import("@/lib/cache")
+    const store = createMemoryStore()
+    const { user } = store.createUser({ phone: "+14165559911" })
+    const chat = store.createChat({ linqChatId: "dm-9911", kind: "dm", userId: user.id })
+    store.insertMessage({ chatId: chat.id, senderId: null, direction: "out", body: "Reply with a password", linqMessageId: "o-9911" })
+    const before = readFeedback().length
+    onReaction(store, { user, chatLinqId: "dm-9911", messageLinqId: "o-9911", type: "question", now: new Date() })
+    cacheSet("pw-ask", user.id, true, 60_000)
+    assert.equal(feedbackText(store, user, "hunter2-secret", new Date()), null)
+    cacheSet("pw-ask", user.id, null, 1)
+    assert.equal(feedbackText(store, user, "YES", new Date()), null)
+    assert.equal(feedbackText(store, user, "/reset", new Date()), null)
+    assert.equal(readFeedback().length, before)
+  })
+
+  it("a reaction in a group, on someone else's message, is ignored", async () => {
+    const { createMemoryStore } = await import("@/lib/db/memory")
+    const { onReaction } = await import("@/lib/feedback")
+    const store = createMemoryStore()
+    const { user } = store.createUser({ phone: "+14165559912" })
+    store.createChat({ linqChatId: "group-1", kind: "group", userId: user.id })
+    assert.equal(onReaction(store, { user, chatLinqId: "group-1", messageLinqId: "friend-msg", type: "dislike", now: new Date() }), null)
+    assert.equal(onReaction(store, { user, chatLinqId: "unknown-chat", messageLinqId: "x", type: "dislike", now: new Date() }), null)
+  })
+
+  it("a corrupt line doesn't break the log", async () => {
+    const { appendFileSync } = await import("node:fs")
+    const { readFeedback, logFeedback } = await import("@/lib/feedback")
+    appendFileSync(`${process.env.STANOS_DATA_DIR}/feedback.jsonl`, '{"at":"2026-12-06","user_id":"u","rat\n')
+    logFeedback({ at: "2026-12-06T09:00:00Z", user_id: "u2", rating: "good", reaction: "like", reply: "r", asked: "a", comment: null })
+    assert.equal(readFeedback().at(-1)?.user_id, "u2")
+  })
+})

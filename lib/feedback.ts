@@ -9,6 +9,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs"
 import path from "node:path"
 import { cacheGet, cacheSet, dataDir } from "@/lib/cache"
 import type { MessageRow, Store, UserRow } from "@/lib/db/memory"
+import { openAskFor } from "@/lib/intros/flow"
 
 export type Rating = "good" | "bad" | "unclear" | "funny"
 export type FeedbackEntry = { at: string; user_id: string; rating: Rating | null; reaction: string | null; reply: string | null; asked: string | null; comment: string | null }
@@ -25,7 +26,11 @@ export function logFeedback(e: FeedbackEntry): void {
 
 export function readFeedback(limit = 500): FeedbackEntry[] {
   if (!existsSync(file())) return []
-  return readFileSync(file(), "utf8").trim().split("\n").filter(Boolean).slice(-limit).map((l) => JSON.parse(l) as FeedbackEntry)
+  const out: FeedbackEntry[] = []
+  for (const l of readFileSync(file(), "utf8").trim().split("\n").filter(Boolean).slice(-limit)) {
+    try { out.push(JSON.parse(l) as FeedbackEntry) } catch { /* a partly written line */ }
+  }
+  return out
 }
 
 /** The StanOS reply a reaction is on, and the text it answered. */
@@ -45,6 +50,12 @@ function context(store: Store, chatLinqId: string, reacted: MessageRow | null): 
 export function onReaction(store: Store, input: { user: UserRow; chatLinqId: string; messageLinqId: string; type: string; now: Date }): string | null {
   const reacted = store.findMessageByLinqId(input.messageLinqId)
   if (reacted && reacted.direction !== "out") return null
+  // An unknown message is only StanOS's if it's in the user's own thread with StanOS (an earlier
+  // bubble of a split reply). In a group it's someone else's message: not feedback on StanOS.
+  if (!reacted) {
+    const chat = store.findChatByLinqId(input.chatLinqId)
+    if (!chat || chat.kind !== "dm" || chat.user_id !== input.user.id) return null
+  }
   const rating = RATING[input.type] ?? null
   const ctx = context(store, input.chatLinqId, reacted)
   const entry: FeedbackEntry = { at: input.now.toISOString(), user_id: input.user.id, rating, reaction: input.type, reply: ctx.reply, asked: ctx.asked, comment: null }
@@ -58,6 +69,10 @@ export function onReaction(store: Store, input: { user: UserRow; chatLinqId: str
 
 /** The reply to "What should I have said?", or "feedback: …". Null if the text is neither. */
 export function feedbackText(store: Store, user: UserRow, text: string, now: Date): string | null {
+  // Never take a password, an answer to an ask, or a command as feedback: those go on to their
+  // own handlers, and a pending "why" quietly expires.
+  if (cacheGet("pw-ask", user.id) || /^\s*(\/\w+|y|yes|yeah|yep|n|no|nope|ok|okay|sure|tell|don'?t tell|send|cancel|skip|\d{1,2})\s*[.!]*\s*$/i.test(text)) return null
+  if (openAskFor(store, user.person_id)) return null
   const explicit = text.match(/^\s*(?:feedback|note to stanos|stanos feedback)\s*[:\-]\s*([^]+)$/i)?.[1]
   const pending = cacheGet<FeedbackEntry>("feedback-why", user.id)
   if (!explicit && !pending) return null
@@ -79,3 +94,5 @@ function remember(userId: string, comment: string): void {
   cacheSet("feedback-notes", userId, notes, 90 * 86_400_000)
 }
 export const feedbackNotes = (userId: string) => cacheGet<string[]>("feedback-notes", userId) ?? []
+/** "/reset": a fresh start forgets style notes too. */
+export function forgetFeedback(userId: string): void { cacheSet("feedback-notes", userId, null, 1); cacheSet("feedback-why", userId, null, 1) }

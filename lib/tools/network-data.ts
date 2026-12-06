@@ -296,14 +296,14 @@ export function forgetSources(userId: string, sources: string[]): number {
 
 export type PersonPatch = { bio?: string | null; role?: string | null; org?: string | null; city?: string | null; refreshed_at?: string }
 
-/** Fill in what research found. Only empty fields are set, except bio, which research owns. */
+/** Fill in what research found. Only empty fields are set: nothing someone wrote is replaced. */
 export function updatePerson(id: string, patch: PersonPatch): void {
   const p = network.people.find((x) => x.id === id) as unknown as Record<string, unknown> | undefined
   if (!p) return
   record(["update", id, patch])
   for (const [k, v] of Object.entries(patch)) {
     if (v == null || v === "") continue
-    if (k === "bio" || k === "refreshed_at" || !p[k]) p[k] = v
+    if (k === "refreshed_at" || !p[k]) p[k] = v
   }
 }
 

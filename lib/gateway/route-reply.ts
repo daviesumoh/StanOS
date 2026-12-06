@@ -38,7 +38,7 @@ export async function routeShortReply(input: {
       const requester = store.findUserById(ask.user_id)
       const viaName = fixturePerson(via)?.name?.split(/\s+/)[0] ?? "them"
       const sent = await sendAsk({ store, intro: moved, to: "friend", draft: askDraft(store, moved, requester?.name ?? "a friend"), messenger, now })
-      if (requester) await tellUser(store, requester.id, `${user.name ?? "Your friend"} is in. I'm asking ${viaName} now.`, null, messenger)
+      if (requester) await tellUser(store, requester.id, sent.waiting ? `${user.name ?? "Your friend"} is in. I'll pass it on as soon as I can.` : `${user.name ?? "Your friend"} is in. I'm asking the person they know now.`, null, messenger)
       return { reply: sent.waiting ? `Thanks! ${viaName} has another ask open, so I'll ask when it clears.` : `Thanks! I'll ask ${viaName} and say you suggested it.`, introId: null }
     }
     store.updateIntro(ask.id, { friend_answer: "yes" })

@@ -59,20 +59,26 @@ export function normalizeHandle(input: string) {
   const trimmed = input.trim()
   if (!trimmed) return ""
   const withoutAt = trimmed.replace(/^@+/, "")
-  // A link (instagram.com/name, https://x.com/name, linkedin.com/in/name): its last path part.
-  // A dot alone doesn't make a link: "mike.jones" is an Instagram username.
-  const looksLikeLink = withoutAt.includes("://") || /^(www\.)?[a-z0-9-]+\.(com|ca|co|net|org|io|me|tv)(\.[a-z]{2})?\//i.test(withoutAt)
+  // A link: anything with :// or a host followed by a path. A dot alone isn't one:
+  // "mike.jones" is an Instagram username.
+  const looksLikeLink = withoutAt.includes("://") || /^([a-z0-9-]+\.)+[a-z]{2,}(\/|$)/i.test(withoutAt) && /\.(com|ca|co|net|org|io|me|tv|uk|app)(\/|$)/i.test(withoutAt.split("?")[0])
+  if (!looksLikeLink) return withoutAt.replace(/\s+/g, "").slice(0, 80)
   try {
-    if (!looksLikeLink) throw new Error("not a link")
     const url = new URL(withoutAt.includes("://") ? withoutAt : `https://${withoutAt}`)
-    if (url.hostname.includes(".")) {
-      const parts = url.pathname.split("/").filter(Boolean)
-      return (parts.at(-1) ?? "").replace(/^@+/, "").slice(0, 80)
+    const host = url.hostname.toLowerCase()
+    const parts = url.pathname.split("/").filter(Boolean).map((p) => decodeURIComponent(p))
+    const clean = (s: string | undefined) => (s ?? "").replace(/^@+/, "").slice(0, 80)
+    // The handle is a known segment on each site, wherever the link goes after it.
+    if (/(^|\.)linkedin\.com$/.test(host)) return clean(parts[0] === "in" || parts[0] === "pub" ? parts[1] : "")
+    if (/(^|\.)(x|twitter|instagram|threads\.net|tiktok)\.com$/.test(host) || /(^|\.)threads\.net$/.test(host)) {
+      const first = parts[0] ?? ""
+      // vm.tiktok.com/<code> short links don't name the account.
+      return /^vm\.|^vt\./.test(host) ? "" : clean(first)
     }
+    return clean(parts.at(-1))
   } catch {
-    // A plain handle, not a URL.
+    return withoutAt.replace(/\s+/g, "").slice(0, 80)
   }
-  return withoutAt.replace(/\s+/g, "").slice(0, 80)
 }
 
 export function formatPhone(phone: string) {
