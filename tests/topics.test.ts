@@ -26,7 +26,7 @@ describe("admin ties import", () => {
     const r = await POST(new Request("http://x/api/admin/ties", { method: "POST", headers: { "x-admin-key": "admin-test" }, body: JSON.stringify({ owner: LUKE, vcf, ties }) }))
     assert.deepEqual(await r.json(), { ok: true, user: network.users.find((u) => u.phone === LUKE)!.id.slice(0, 8), contacts: 1, ties: 2 })
     const luke = network.users.find((u) => u.phone === LUKE)!
-    const out = callStub("my_network", { userId: luke.id, now: new Date() }, { about: "hockey" }) as unknown as { people: { name: string; tie?: { topics?: string[]; label?: string | null; dm_count?: number } }[] }
+    const out = await callStub("my_network", { userId: luke.id, now: new Date() }, { about: "hockey" }) as unknown as { people: { name: string; tie?: { topics?: string[]; label?: string | null; dm_count?: number } }[] }
     assert.deepEqual(out.people.map((p) => p.name), ["Jo Park"])
     assert.deepEqual(out.people[0].tie?.topics, ["hockey analytics", "Big Data Cup"])
     assert.equal(out.people[0].tie?.label, "close friend")
@@ -35,7 +35,7 @@ describe("admin ties import", () => {
     assert.equal(network.connections.filter((c) => c.user_id === luke.id && network.people.find((p) => p.id === c.person_id)?.name === "Jo Park").length, 1)
     // Nobody else sees Luke's topics.
     const rohan = network.users.find((u) => u.phone === ROHAN)!
-    const theirs = callStub("my_network", { userId: rohan.id, now: new Date() }, { about: "Big Data Cup" }) as unknown as { people: unknown[] }
+    const theirs = await callStub("my_network", { userId: rohan.id, now: new Date() }, { about: "Big Data Cup" }) as unknown as { people: unknown[] }
     assert.equal(theirs.people.length, 0)
   })
 })
@@ -47,9 +47,9 @@ describe("review fixes: data", () => {
     addPerson({ id: "p-ai", name: "Ai Person", bio: "Builds AI agents", city: null, followers: null, org: null, role: null, refreshed_at: null } as never, [])
     addPerson({ id: "p-st", name: "Startup Person", bio: "Startup founder", city: null, followers: null, org: null, role: null, refreshed_at: null } as never, [])
     for (const id of ["p-ai", "p-st"]) addConnection({ user_id: "u-filter", person_id: id, source: "contacts" })
-    const names = (about: string) => (callStub("my_network", { userId: "u-filter", now: new Date() }, { about }) as unknown as { people: { name: string }[] }).people.map((p) => p.name)
-    assert.deepEqual(names("AI"), ["Ai Person"])
-    assert.deepEqual(names("art"), [])
+    const names = async (about: string) => (await callStub("my_network", { userId: "u-filter", now: new Date() }, { about }) as unknown as { people: { name: string }[] }).people.map((p) => p.name)
+    assert.deepEqual(await names("AI"), ["Ai Person"])
+    assert.deepEqual(await names("art"), [])
     assert.ok(network.people.length > 0)
   })
 

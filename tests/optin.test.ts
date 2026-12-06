@@ -94,8 +94,8 @@ describe("opt-in onboarding", () => {
     const { createMemoryStore } = await import("@/lib/db/memory")
     const store = createMemoryStore()
     const user = { id: "u-nudge", person_id: "p-nudge", phone: "+1", name: "N" } as never
-    assert.match(noPathNudge(store, user, "I found @x, and nobody in your network is connected to them yet.") ?? "", /connect google/)
-    assert.equal(noPathNudge(store, user, "I found @y, and nobody in your network is connected to them yet."), null)
+    assert.match((await noPathNudge(store, user, "I found @x, and nobody in your network is connected to them yet.")) ?? "", /connect google/)
+    assert.equal(await noPathNudge(store, user, "I found @y, and nobody in your network is connected to them yet."), null)
   })
 })
 

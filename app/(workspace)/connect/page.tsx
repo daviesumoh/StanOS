@@ -15,8 +15,8 @@ const DISCONNECTED: Record<string, string> = { x: "X", instagram: "Instagram", l
 export default async function ConnectPage({ searchParams }: { searchParams: Promise<Params> }) {
   const { user } = await loadSignedInActivity("/connect")
   const params = await searchParams
-  const messaging = getStore().findUserByPhone(normalizePhone(user.profile.phone) || user.profile.phone)
-  return <ConnectView accounts={connectionRows(user, messaging ? getStore().listAccounts(messaging.id) : [])} saved={savedMessage(params)} error={params.error} xReady={composioOn()} welcome={params.welcome === "1"} />
+  const messaging = await getStore().findUserByPhone(normalizePhone(user.profile.phone) || user.profile.phone)
+  return <ConnectView accounts={connectionRows(user, messaging ? await getStore().listAccounts(messaging.id) : [])} saved={savedMessage(params)} error={params.error} xReady={composioOn()} welcome={params.welcome === "1"} />
 }
 
 function savedMessage({ saved, people, from, offerings }: Params) {

@@ -4,13 +4,13 @@ import { isTestAccountEmail, seedTestNetwork } from "@/lib/account/test-network"
 import { createMemoryStore } from "@/lib/db/memory"
 
 describe("test account network", () => {
-  it("never seeds anyone but the developer account", () => {
+  it("never seeds anyone but the developer account", async () => {
     const store = createMemoryStore()
     const { user } = store.createUser({ phone: "+14165550123" })
     store.updateUser(user.id, { name: "Someone Else", email: "someone.else@gmail.com" })
     const row = store.findUserByPhone("+14165550123")
     assert.ok(row)
-    assert.equal(seedTestNetwork(store, row), false)
+    assert.equal(await seedTestNetwork(store, row), false)
     assert.equal(store.snapshot().intros.length, 0)
     assert.equal(store.listAccounts(row.id).length, 0)
     assert.equal(isTestAccountEmail("someone.else@gmail.com"), false)
@@ -18,16 +18,16 @@ describe("test account network", () => {
     assert.equal(isTestAccountEmail("  Rohan.Gottipati@Gmail.com "), true)
   })
 
-  it("fills connections, people, and intro threads once", () => {
+  it("fills connections, people, and intro threads once", async () => {
     const store = createMemoryStore()
     const { user } = store.createUser({ phone: "+19057515666" })
     store.updateUser(user.id, { name: "Rohan Gottipati", email: "rohan.gottipati@gmail.com" })
     const row = store.findUserByPhone("+19057515666")
     assert.ok(row)
 
-    assert.equal(seedTestNetwork(store, row), true)
-    assert.equal(seedTestNetwork(store, row), false)
-    assert.equal(seedTestNetwork(store, row), false)
+    assert.equal(await seedTestNetwork(store, row), true)
+    assert.equal(await seedTestNetwork(store, row), false)
+    assert.equal(await seedTestNetwork(store, row), false)
 
     const snap = store.snapshot()
     // The last row is a hidden marker that records the second wave was written.

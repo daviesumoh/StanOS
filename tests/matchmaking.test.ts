@@ -79,12 +79,12 @@ describe("review fixes: intros", () => {
   it("purposes are activities only, never roles, people or private matters", async () => {
     const { purposeFor } = await import("@/lib/intros/wording")
     const store = { findRequest: (id: string) => ({ text: id }) } as never
-    const p = (text: string) => purposeFor(store, { request_id: text } as never)
-    assert.equal(p("I need a makeup artist for a brand shoot next week"), "a brand shoot")
-    assert.equal(p("find me a designer for my startup"), "their startup")
-    assert.equal(p("looking for a photographer"), "")
-    assert.equal(p("Who can intro me to Maya? Asking for a friend"), "")
-    assert.equal(p("looking for a lawyer to discuss my divorce"), "")
+    const p = async (text: string) => purposeFor(store, { request_id: text } as never)
+    assert.equal(await p("I need a makeup artist for a brand shoot next week"), "a brand shoot")
+    assert.equal(await p("find me a designer for my startup"), "their startup")
+    assert.equal(await p("looking for a photographer"), "")
+    assert.equal(await p("Who can intro me to Maya? Asking for a friend"), "")
+    assert.equal(await p("looking for a lawyer to discuss my divorce"), "")
   })
 })
 
@@ -96,7 +96,7 @@ describe("review fixes: two-hop rows and stray yes", () => {
     const store = createMemoryStore()
     const { user } = store.createUser({ phone: "+14165553999" })
     const req = store.insertRequest({ userId: user.id, text: "meet Maya" })
-    saveProposed(store, user.id, req.id, [
+    await saveProposed(store, user.id, req.id, [
       { intro_id: "a", friend_id: "p-ben", via_id: "p-cleo", target_id: "p-maya", score: 2, reason: "x" },
       { intro_id: "b", friend_id: "p-ben", via_id: "p-dan", target_id: "p-maya", score: 1, reason: "y" },
     ])

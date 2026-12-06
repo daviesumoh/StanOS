@@ -20,7 +20,7 @@ import { EmailTakenError, PhoneInvalidError, createAccount, updateProfile } from
 import { appAnswer, continueSignup, parseSocials, savedHandles } from "@/lib/auth/signup-turn"
 import { cacheGet, cacheSet } from "@/lib/cache"
 import { fixtureUserByPhone } from "@/lib/directory"
-import type { Store, UserRow } from "@/lib/db/memory"
+import type { LiveStore, Store, UserRow } from "@/lib/db/memory"
 import { runDue } from "@/lib/jobs/runner"
 import { routeRelay, routeReview, routeShortReply } from "@/lib/gateway/route-reply"
 import { openAskFor } from "@/lib/intros/flow"
@@ -34,7 +34,7 @@ export type HandleResult =
   | { status: "replied"; userId: string; createdUser: boolean; reply: string }
 
 export async function handleInbound(input: {
-  store: Store
+  store: LiveStore
   deliveryId: string
   message: InboundMessage
   send?: (to: string, text: string) => Promise<SentMessage>
@@ -51,22 +51,22 @@ export async function handleInbound(input: {
   const send = input.send ?? sendLinqMessage
   const messenger = { send, group: input.group ?? createLinqGroup }
   if (message.isGroup) return { status: "ignored" }
-  if (!store.claimEvent(input.deliveryId)) return { status: "duplicate" }
-  if (store.findMessageByLinqId(message.messageId)) return { status: "duplicate" }
+  if (!await store.claimEvent(input.deliveryId)) return { status: "duplicate" }
+  if (await store.findMessageByLinqId(message.messageId)) return { status: "duplicate" }
 
   // A team phone testing onboarding ("/reset") is a stranger until "/team".
   const known = testingFresh(message.from) ? null : fixtureUserByPhone(message.from)
-  const found = store.findUserByPhone(message.from)
+  const found = await store.findUserByPhone(message.from)
   // A known person (the demo team) always gets their own identity, even if an earlier text made a
   // stranger record for this phone: otherwise they'd be onboarded onto their own card.
   const stale = Boolean(found && known && found.person_id !== known.personId)
-  const existing = found && !stale ? found : (known ? store.adoptUser({ phone: known.phone ?? message.from, personId: known.personId, name: known.name, userId: known.userId ?? undefined, replace: stale }) : found)
-  const created = existing ?? store.createUser({ phone: message.from }).user
+  const existing = found && !stale ? found : (known ? await store.adoptUser({ phone: known.phone ?? message.from, personId: known.personId, name: known.name, userId: known.userId ?? undefined, replace: stale }) : found)
+  const created = existing ?? (await store.createUser({ phone: message.from })).user
   const chat =
-    store.findChatByLinqId(message.chatId) ??
-    store.createChat({ linqChatId: message.chatId, kind: "dm", userId: created.id })
+    await store.findChatByLinqId(message.chatId) ??
+    await store.createChat({ linqChatId: message.chatId, kind: "dm", userId: created.id })
 
-  store.insertMessage({
+  await store.insertMessage({
     chatId: chat.id,
     senderId: created.person_id,
     direction: "in",
@@ -88,7 +88,7 @@ export async function handleInbound(input: {
     const reply = contactsReply ? { text: contactsReply, introId: null } : await decideReply({ store, user: created, chatId: chat.id, text: message.text, messenger, now, introId: input.introId })
     const sent = await send(message.from, reply.text)
     acknowledged = true
-    store.insertMessage({
+    await store.insertMessage({
       chatId: chat.id,
       senderId: null,
       direction: "out",
@@ -105,7 +105,7 @@ export async function handleInbound(input: {
   } catch (error) {
     if (!acknowledged && input.keepOnError) {
       const fallback = "I couldn't answer that just now. Your message is here. Send it again in a moment."
-      store.insertMessage({
+      await store.insertMessage({
         chatId: chat.id,
         senderId: null,
         direction: "out",
@@ -116,15 +116,15 @@ export async function handleInbound(input: {
       return { status: "replied", userId: created.id, createdUser: !existing, reply: fallback }
     }
     if (!acknowledged) {
-      store.deleteMessageByLinqId(message.messageId)
-      store.releaseEvent(input.deliveryId)
+      await store.deleteMessageByLinqId(message.messageId)
+      await store.releaseEvent(input.deliveryId)
     }
     throw error
   }
 }
 
 async function decideReply(input: {
-  store: Store
+  store: LiveStore
   user: UserRow
   chatId: string
   text: string
@@ -133,7 +133,7 @@ async function decideReply(input: {
   introId?: string
 }): Promise<{ text: string; introId: string | null }> {
   if (input.introId) {
-    const intro = input.store.findIntro(input.introId)
+    const intro = await input.store.findIntro(input.introId)
     if (!intro || intro.user_id !== input.user.id) throw new Error("Introduction not found")
     const reviewed = await routeReview({ ...input, introId: intro.id })
     if (reviewed) return { text: reviewed.reply, introId: reviewed.introId }
@@ -144,17 +144,17 @@ async function decideReply(input: {
       if (routed) return { text: routed.reply, introId: routed.introId }
     }
     // A new request ends the review (routeReview skips the intro): answer it as a new ask instead of dropping it.
-    const status = input.store.findIntro(intro.id)?.status
+    const status = (await input.store.findIntro(intro.id))?.status
     if (status === "proposed" || status === "reviewing") return { text: "Open your StanOS thread to start a new request.", introId: intro.id }
   }
   // Feedback (lib/feedback.ts): the answer to "What should I have said?", or "feedback: …".
-  const fb = feedbackText(input.store, input.user, input.text, input.now)
+  const fb = await feedbackText(input.store, input.user, input.text, input.now)
   if (fb) return { text: fb, introId: null }
   // Team testing: "/reset" and "/team" (lib/onboarding/reset.ts).
-  const reset = resetCommand(input.store, input.user.phone, input.text)
+  const reset = await resetCommand(input.store, input.user.phone, input.text)
   if (reset) return { text: reset, introId: null }
   // Works at any point, sign-up included.
-  if (WHAT_DO_YOU_KNOW.test(input.text)) return { text: whatDoYouKnow(input.store, input.user), introId: null }
+  if (WHAT_DO_YOU_KNOW.test(input.text)) return { text: await whatDoYouKnow(input.store, input.user), introId: null }
   if (CONTACTS_ASK.test(input.text)) return { text: CONTACTS_HOW, introId: null }
   if (OPEN_COMMAND.test(input.text)) return { text: setOpenness(input.user.person_id, input.text), introId: null }
   if (RESEARCH_COMMAND.test(input.text)) {
@@ -164,23 +164,23 @@ async function decideReply(input: {
   if (MY_STAN.test(input.text)) return { text: myStan(input.user), introId: null }
   if (CONNECT_STAN.test(input.text)) return { text: await connectStan(input.user, input.text, input.now, input.store), introId: null }
   if (SEND_LINK.test(input.text)) return { text: await sendStanLink({ store: input.store, user: input.user, text: input.text, messenger: input.messenger, now: input.now }), introId: null }
-  if (HANDLE_EDIT.test(input.text) && !continueSignupPending(input)) {
+  if (HANDLE_EDIT.test(input.text) && !await continueSignupPending(input)) {
     const edits = parseSocials(input.text)
     if (edits.length) {
-      const kept = input.store.listHandles(input.user.person_id).filter((h) => !edits.some((e) => e.platform === h.platform))
-      input.store.setHandles(input.user.person_id, [...kept.map((h) => ({ platform: h.platform, handle: h.handle })), ...edits])
+      const kept = (await input.store.listHandles(input.user.person_id)).filter((h) => !edits.some((e) => e.platform === h.platform))
+      await input.store.setHandles(input.user.person_id, [...kept.map((h) => ({ platform: h.platform, handle: h.handle })), ...edits])
       const ig = edits.find((e) => e.platform === "instagram")?.handle, x = edits.find((e) => e.platform === "x")?.handle
-      if (ig || x) input.store.enqueueJob({ kind: "scrape", userId: input.user.id, runAt: input.now.toISOString(), payload: { ...(ig ? { instagram: ig } : {}), ...(x ? { x } : {}) } })
+      if (ig || x) await input.store.enqueueJob({ kind: "scrape", userId: input.user.id, runAt: input.now.toISOString(), payload: { ...(ig ? { instagram: ig } : {}), ...(x ? { x } : {}) } })
       return { text: savedHandles(edits).replace(" To fix or add one later, text it with its app, like \"x @name\".", ""), introId: null }
     }
   }
-  if (SYNC_X.test(input.text)) return { text: syncX(input.store, input.user, input.now), introId: null }
+  if (SYNC_X.test(input.text)) return { text: await syncX(input.store, input.user, input.now), introId: null }
   // StanOS cards (lib/cards): "my card" / "card for @x", and onboarding someone who scanned one.
-  if (CARD_COMMAND.test(input.text)) return { text: cardCommand(input.store, input.user, input.text), introId: null }
+  if (CARD_COMMAND.test(input.text)) return { text: await cardCommand(input.store, input.user, input.text), introId: null }
   if (GROUP_COMMAND.test(input.text)) return { text: await groupCommand(input.store, input.user, input.text, input.messenger), introId: null }
   if (SPOT_COMMAND.test(input.text)) return { text: await spotCommand(input.user, input.text, input.messenger), introId: null }
   // A YES or NO to "OK to share your number for Luke's group?", unless an intro ask is open.
-  if (!openAskFor(input.store, input.user.person_id)) {
+  if (!await openAskFor(input.store, input.user.person_id)) {
     const consent = await routeGroupConsent({ store: input.store, user: input.user, text: input.text, messenger: input.messenger })
     if (consent) return consent
     const spot = await routeSpot({ store: input.store, user: input.user, text: input.text, messenger: input.messenger, now: input.now })
@@ -211,21 +211,21 @@ async function decideReply(input: {
     if (routed) return { text: routed.reply, introId: routed.introId }
   }
 
-  const handles = input.store.listHandles(input.user.person_id)
+  const handles = await input.store.listHandles(input.user.person_id)
   // X already knows who this is. The first DM asks for handles, the same as before account signup.
   if (input.user.phone.startsWith("x:")) {
     const ready = handles.some((handle) => handle.platform === "instagram") && handles.some((handle) => handle.platform === "x")
     if (!ready) {
-      if (openAskFor(input.store, input.user.person_id)) return { text: "Just reply YES or NO.", introId: null }
-      const relay = pendingRelays(input.store, input.user.person_id)[0]
+      if (await openAskFor(input.store, input.user.person_id)) return { text: "Just reply YES or NO.", introId: null }
+      const relay = (await pendingRelays(input.store, input.user.person_id))[0]
       const parsed = parseHandles(input.text)
-      if (relay && !parsed) return { text: relayReminder(input.store, relay), introId: null }
+      if (relay && !parsed) return { text: await relayReminder(input.store, relay), introId: null }
       if (!parsed) return { text: "Text me your Instagram and X handles, like @name and @name.", introId: null }
-      input.store.setHandles(input.user.person_id, [
+      await input.store.setHandles(input.user.person_id, [
         { platform: "instagram", handle: parsed.instagram },
         { platform: "x", handle: parsed.x },
       ])
-      input.store.enqueueJob({
+      await input.store.enqueueJob({
         kind: "scrape",
         userId: input.user.id,
         runAt: input.now.toISOString(),
@@ -259,12 +259,12 @@ async function decideReply(input: {
   if (!signup.done && signup.askApp) cacheSet("ask-app", input.user.id, signup.askApp, 3_600_000)
   if (!signup.done) {
     // Someone answering an ask, or deciding on a relay, is never sent into sign-up.
-    if (openAskFor(input.store, input.user.person_id)) return { text: "Just reply YES or NO.", introId: null }
-    const relay = pendingRelays(input.store, input.user.person_id)[0]
+    if (await openAskFor(input.store, input.user.person_id)) return { text: "Just reply YES or NO.", introId: null }
+    const relay = (await pendingRelays(input.store, input.user.person_id))[0]
     const advancing = Boolean(signup.name || signup.email || signup.password || signup.handles?.length || signup.socialsSkipped)
-    if (relay && !advancing) return { text: relayReminder(input.store, relay), introId: null }
+    if (relay && !advancing) return { text: await relayReminder(input.store, relay), introId: null }
     if (signup.name || signup.email || signup.password || signup.socialsSkipped) {
-      input.store.updateUser(input.user.id, {
+      await input.store.updateUser(input.user.id, {
         name: signup.name,
         email: signup.email,
         password: signup.password ? await hashPassword(signup.password) : undefined,
@@ -281,12 +281,11 @@ async function decideReply(input: {
       }
     }
     if (signup.handles?.length) {
-      input.store.setHandles(input.user.person_id, signup.handles)
+      await input.store.setHandles(input.user.person_id, signup.handles)
       const instagram = signup.handles.find((handle) => handle.platform === "instagram")?.handle
       const x = signup.handles.find((handle) => handle.platform === "x")?.handle
-      // Either one is enough to read who they follow (X also gives mutuals).
       if (instagram || x) {
-        input.store.enqueueJob({
+        await input.store.enqueueJob({
           kind: "scrape",
           userId: input.user.id,
           runAt: input.now.toISOString(),
@@ -301,8 +300,8 @@ async function decideReply(input: {
 
   // Opting in (lib/onboarding/optin.ts): the reply to the offer, "web login", what StanOS knows.
   const webLogin = await routeWebLogin(input.store, input.user, input.text, async (password) => {
-    const user = input.store.findUserById(input.user.id) ?? input.user
-    input.store.updateUser(user.id, { password: await hashPassword(password) })
+    const user = (await input.store.findUserById(input.user.id)) ?? input.user
+    await input.store.updateUser(user.id, { password: await hashPassword(password) })
     try {
       const account = await createAccount({ name: user.name ?? "StanOS user", email: user.email ?? "", password, phone: user.phone })
       await updateProfile(account.id, { phone: user.phone })
@@ -312,7 +311,7 @@ async function decideReply(input: {
   })
   if (webLogin) return { text: webLogin, introId: null }
   if (WEB_LOGIN.test(input.text)) return { text: startWebLogin(input.user), introId: null }
-  if (!openAskFor(input.store, input.user.person_id)) {
+  if (!await openAskFor(input.store, input.user.person_id)) {
     const opted = await routeOptin(input.store, input.user, input.text, input.now)
     if (opted) return { text: opted, introId: null }
   }
@@ -327,24 +326,24 @@ async function decideReply(input: {
   // If StanOS's last message asked a question, it's the answer: the agent takes it. Otherwise
   // it's stray, and a new request would make no sense.
   if (/^\s*(yes|yeah|yep|yup|no|nope|nah)\s*[.!]*\s*$/i.test(input.text)
-    && !input.store.listOpenIntros(input.user.id).length
-    && !input.store.listIntros().some((i) => (i.friend_id === input.user.person_id || i.target_id === input.user.person_id) && !["connected", "declined", "expired", "skipped"].includes(i.status))) {
-    const last = input.store.snapshot().messages.filter((m) => m.chat_id === input.chatId && m.direction === "out").sort((a, b) => a.created_at.localeCompare(b.created_at)).at(-1)
+    && !(await input.store.listOpenIntros(input.user.id)).length
+    && !(await input.store.listIntros()).some((i) => (i.friend_id === input.user.person_id || i.target_id === input.user.person_id) && !["connected", "declined", "expired", "skipped"].includes(i.status))) {
+    const last = (await input.store.snapshot()).messages.filter((m) => m.chat_id === input.chatId && m.direction === "out").sort((a, b) => a.created_at.localeCompare(b.created_at)).at(-1)
     if (last && !/\?|YES or NO|reply|text "/i.test(last.body ?? "")) return { text: "Nothing's waiting on you right now. Who do you want to meet?", introId: null }
   }
   if (input.text.trim()) {
     // A new ask closes the open request; a follow-up ("make it 50k+") refines it.
     const parsed = parseRules(input.text)
-    const open = input.store.listOpenRequests(input.user.id)[0]
+    const open = (await input.store.listOpenRequests(input.user.id))[0]
     if (open && !isNewAsk(parsed)) {
-      input.store.updateRequest(open.id, { text: `${open.text}\n${input.text}`, goal: mergeGoal(open.goal as Partial<Goal> | null, parsed) })
+      await input.store.updateRequest(open.id, { text: `${open.text}\n${input.text}`, goal: mergeGoal(open.goal as Partial<Goal> | null, parsed) })
     } else {
-      if (open) input.store.updateRequest(open.id, { status: "done" })
-      input.store.insertRequest({ userId: input.user.id, text: input.text, goal: parsed })
+      if (open) await input.store.updateRequest(open.id, { status: "done" })
+      await input.store.insertRequest({ userId: input.user.id, text: input.text, goal: parsed })
     }
   }
   const turned = await runAgent({ store: input.store, userId: input.user.id, chatId: input.chatId, now: input.now })
-  const nudge = noPathNudge(input.store, input.user, turned.reply)
+  const nudge = await noPathNudge(input.store, input.user, turned.reply)
   return { text: nudge ? `${turned.reply}\n\n${nudge}` : turned.reply, introId: turned.introId }
 }
 
@@ -352,7 +351,7 @@ async function decideReply(input: {
 const HANDLE_EDIT = /^\s*(?:my\s+)?(?:instagram|insta|ig|x|twitter|tiktok|tt|linkedin|li)\b\s*(?:is|:|=)?\s*@?[\w.-]+\s*$|^\s*(?:https?:\/\/)?(?:www\.)?(?:instagram|x|twitter|tiktok|linkedin)\.com\/\S+\s*$/i
 
 /** Still mid-sign-up: the sign-up step owns handle texts then. */
-function continueSignupPending(input: { store: Store; user: UserRow }): boolean {
-  const handles = input.store.listHandles(input.user.person_id)
+async function continueSignupPending(input: { store: LiveStore; user: UserRow }): Promise<boolean> {
+  const handles = await input.store.listHandles(input.user.person_id)
   return handles.length === 0 && !input.user.socials_skipped
 }

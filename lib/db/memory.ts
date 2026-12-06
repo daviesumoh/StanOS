@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto"
+import { postgresStore } from "@/lib/db/postgres-store"
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import type { IntroSignals } from "@/lib/tools/types"
@@ -48,6 +49,14 @@ export class OpenAskConflict extends Error {
   constructor(personId: string) {
     super(`person ${personId} already has an open ask`)
     this.name = "OpenAskConflict"
+  }
+}
+
+/** The intro's status or relay changed between read and write, so this caller lost the claim. */
+export class IntroChanged extends Error {
+  constructor(id: string) {
+    super(`intro ${id} was updated by someone else`)
+    this.name = "IntroChanged"
   }
 }
 
@@ -212,7 +221,10 @@ export type Store = {
   insertRequest(input: { userId: string; text: string; goal?: unknown }): RequestRow
   listOpenIntros(userId: string): IntroRow[]
   insertIntro(row: IntroRow): IntroRow
-  updateIntro(id: string, patch: Partial<IntroRow>): IntroRow
+  updateIntro(id: string, patch: Partial<IntroRow>, expected?: { status: IntroStatus; relay?: IntroRow["relay"] }): IntroRow
+  /** Exclusive claim so two crons don't both text about this intro. False if another claim holds it. */
+  leaseIntro(id: string): boolean
+  releaseIntro(id: string): void
   findIntro(id: string): IntroRow | null
   listIntros(): IntroRow[]
   findUserById(id: string): UserRow | null
@@ -252,9 +264,14 @@ export type Store = {
   }
 }
 
+/** Same methods as Store. The Postgres store returns promises; the memory store returns values. */
+export type LiveStore = {
+  [K in keyof Store]: Store[K] extends (...args: infer A) => infer R ? (...args: A) => R | Promise<R> : Store[K]
+}
+
 /**
- * Process-local stand-in for Supabase. Row shapes match docs/2-data-model.md.
- * Swap this for Davies's client once his migration is applied.
+ * Process-local stand-in for Postgres. Row shapes match docs/2-data-model.md.
+ * getStore() uses lib/db/postgres-store.ts when DATABASE_URL is set.
  */
 export function createMemoryStore(saved?: {
   people?: PersonRow[]
@@ -283,6 +300,7 @@ export function createMemoryStore(saved?: {
   const accounts: AccountRow[] = [...(saved?.accounts ?? [])]
   const jobs: JobRow[] = (saved?.jobs ?? []).map((job) => ({ ...job, created_at: job.created_at ?? job.run_at }))
   const events = new Set<string>(saved?.claimed ?? [])
+  const introLeases = new Map<string, number>()
 
   return {
     claimEvent(eventId) {
@@ -421,13 +439,23 @@ export function createMemoryStore(saved?: {
       intros.push(row)
       return row
     },
-    updateIntro(id, patch) {
+    updateIntro(id, patch, expected) {
       const intro = intros.find((row) => row.id === id)
       if (!intro) throw new Error(`missing intro ${id}`)
+      if (expected && (intro.status !== expected.status || (intro.relay ?? null) !== (expected.relay ?? null))) throw new IntroChanged(id)
       const next = { ...intro, ...patch, id: intro.id }
       assertIntro(next, requests, chats, intros, intro.id)
       Object.assign(intro, next)
       return intro
+    },
+    leaseIntro(id) {
+      const until = introLeases.get(id) ?? 0
+      if (until > Date.now()) return false
+      introLeases.set(id, Date.now() + 30 * 60_000)
+      return true
+    },
+    releaseIntro(id) {
+      introLeases.delete(id)
     },
     findIntro(id) {
       return intros.find((intro) => intro.id === id) ?? null
@@ -627,7 +655,13 @@ function persist(store: Store): Store {
   })
 }
 
-export function getStore(): Store {
+function usePostgres(): boolean {
+  // Tests keep the memory store. `STANOS_STORE=memory` forces it even when a database is configured.
+  return Boolean(process.env.DATABASE_URL) && process.env.npm_lifecycle_event !== "test" && process.env.STANOS_STORE !== "memory"
+}
+
+export function getStore(): LiveStore {
+  if (usePostgres()) return postgresStore()
   // A dev server keeps this object across hot reloads. Rebuild it when a new method is missing.
   if (globalStore.__stanosStore && typeof globalStore.__stanosStore.updateUser === "function" && typeof globalStore.__stanosStore.upsertPerson === "function") {
     return globalStore.__stanosStore

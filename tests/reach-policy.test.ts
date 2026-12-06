@@ -22,15 +22,15 @@ describe("reach policy", () => {
     addConnection({ user_id: "ru-ff", person_id: "rp-t3", source: "calendar", met_count: 1 })
     addFollow("rp-f", "rp-followed", "instagram")
     resetReach()
-    assert.equal(degreeOf("ru-me", "rp-me", store), 0)
-    assert.equal(degreeOf("ru-me", "rp-f", store), 1)
-    assert.equal(degreeOf("ru-me", "rp-t2", store), 2)
-    assert.equal(degreeOf("ru-me", "rp-followed", store), 2)
-    assert.equal(degreeOf("ru-me", "rp-t3", store), 3)
-    assert.equal(degreeOf("ru-me", "rp-stranger", store), null)
-    assert.equal(searchable("ru-me", "rp-stranger", store), false, "known only privately, out of reach")
-    assert.equal(searchable("ru-me", "rp-public", store), true, "a public account")
-    assert.equal(searchable("ru-me", "rp-t2", store), true)
+    assert.equal(await degreeOf("ru-me", "rp-me", store), 0)
+    assert.equal(await degreeOf("ru-me", "rp-f", store), 1)
+    assert.equal(await degreeOf("ru-me", "rp-t2", store), 2)
+    assert.equal(await degreeOf("ru-me", "rp-followed", store), 2)
+    assert.equal(await degreeOf("ru-me", "rp-t3", store), 3)
+    assert.equal(await degreeOf("ru-me", "rp-stranger", store), null)
+    assert.equal(await searchable("ru-me", "rp-stranger", store), false, "known only privately, out of reach")
+    assert.equal(await searchable("ru-me", "rp-public", store), true, "a public account")
+    assert.equal(await searchable("ru-me", "rp-t2", store), true)
   })
 
   it("no cold direct asks, unless they opt in", async () => {
@@ -38,12 +38,12 @@ describe("reach policy", () => {
     const { createMemoryStore } = await import("@/lib/db/memory")
     const store = createMemoryStore()
     resetReach()
-    assert.equal(directAskAllowed("ru-me", "rp-f", store), true)
-    assert.equal(directAskAllowed("ru-me", "rp-ff", store), false)
+    assert.equal(await directAskAllowed("ru-me", "rp-f", store), true)
+    assert.equal(await directAskAllowed("ru-me", "rp-ff", store), false)
     assert.match(setOpenness("rp-ff", "open to intros"), /can now ask to meet you/)
-    assert.equal(directAskAllowed("ru-me", "rp-ff", store), true)
+    assert.equal(await directAskAllowed("ru-me", "rp-ff", store), true)
     setOpenness("rp-ff", "closed to intros")
-    assert.equal(directAskAllowed("ru-me", "rp-ff", store), false)
+    assert.equal(await directAskAllowed("ru-me", "rp-ff", store), false)
   })
 
   it("at most 10 new asks a day", async () => {
@@ -70,10 +70,10 @@ describe("reach policy, review bypasses", () => {
     addConnection({ user_id: "ru-ff", person_id: "rp-secret", source: "gmail", email_count: 2 })
     resetReach()
     for (const q of [{ handle: "maya@secretco.com" }, { handle: "maya@secretco.com", org: "Secret" }, { name: "Maya Secret" }, { org: "Secretco" }]) {
-      const r = callStub("lookup_person", { userId: "ru-stranger", now: new Date() }, q as never) as { people: unknown[] }
+      const r = await callStub("lookup_person", { userId: "ru-stranger", now: new Date() }, q as never) as { people: unknown[] }
       assert.equal(r.people.length, 0, JSON.stringify(q))
     }
-    const pub = callStub("lookup_person", { userId: "ru-stranger", now: new Date() }, { handle: "@rp.public" } as never) as { people: unknown[] }
+    const pub = await callStub("lookup_person", { userId: "ru-stranger", now: new Date() }, { handle: "@rp.public" } as never) as { people: unknown[] }
     assert.equal(pub.people.length, 1, "a public account is still findable by its handle")
   })
 
@@ -86,8 +86,8 @@ describe("reach policy, review bypasses", () => {
     const stranger = { id: "ru-lonely", person_id: "rp-lonely", phone: "+15550000099", name: "Lonely" } as never
     const sent: string[] = []
     const messenger = { send: async (to: string, t: string) => { sent.push(`${to}: ${t}`); return { messageId: "m", chatId: "c" } }, group: async () => ({ messageId: "g", chatId: "g" }) }
-    assert.match(cardCommand(store, stranger, "card for @rp.public"), /only make an intro card for someone you or a friend know/)
-    assert.match(cardCommand(store, stranger, "card for Maya Secret"), /only make an intro card for someone you or a friend know/, "no 'isn't on StanOS yet' leak")
+    assert.match(await cardCommand(store, stranger, "card for @rp.public"), /only make an intro card for someone you or a friend know/)
+    assert.match(await cardCommand(store, stranger, "card for Maya Secret"), /only make an intro card for someone you or a friend know/, "no 'isn't on StanOS yet' leak")
     assert.match(await groupCommand(store, stranger, "group with FF", messenger), /only start a group with someone you or a friend know/)
     assert.equal(sent.length, 0)
   })
@@ -108,11 +108,11 @@ describe("reach policy, second review", () => {
     const { resetReach } = await import("@/lib/policy/reach")
     addConnection({ user_id: "ru-me", person_id: "rp-ff", source: "contacts" }) // ru-ff's contacts (rp-secret) are now degree 2 for ru-me
     resetReach()
-    const byEmail = callStub("lookup_person", { userId: "ru-me", now: new Date() }, { handle: "MAYA@secretco.com" } as never) as { people: unknown[] }
+    const byEmail = await callStub("lookup_person", { userId: "ru-me", now: new Date() }, { handle: "MAYA@secretco.com" } as never) as { people: unknown[] }
     assert.equal(byEmail.people.length, 0)
-    const search = callStub("search_people", { userId: "ru-me", now: new Date() }, { query: "secretco.com" } as never) as { people: unknown[] }
+    const search = await callStub("search_people", { userId: "ru-me", now: new Date() }, { query: "secretco.com" } as never) as { people: unknown[] }
     assert.equal(search.people.length, 0)
-    const byOrg = callStub("search_people", { userId: "ru-me", now: new Date() }, { query: "secretco" } as never) as { people: { name: string }[] }
+    const byOrg = await callStub("search_people", { userId: "ru-me", now: new Date() }, { query: "secretco" } as never) as { people: { name: string }[] }
     assert.deepEqual(byOrg.people.map((p) => p.name), ["Maya Secret"], "company is profile text")
   })
 })

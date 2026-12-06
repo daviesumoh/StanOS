@@ -6,7 +6,7 @@
 import { degreeOf, underDailyCap } from "@/lib/policy/reach"
 import { randomBytes } from "node:crypto"
 import { cacheGet, cacheSet } from "@/lib/cache"
-import type { Store, UserRow } from "@/lib/db/memory"
+import type { LiveStore, Store, UserRow } from "@/lib/db/memory"
 import type { Messenger } from "@/lib/intros/flow"
 import { safeFirstName, safePhrase } from "@/lib/ranking/safe-text.ts"
 import { addConnection, network, personByHandle } from "@/lib/tools/network-data"
@@ -35,7 +35,7 @@ export async function spotCommand(friend: UserRow, text: string, messenger: Mess
   if (a.id === b.id) return "Those are the same person."
   if (a.id === friend.id || b.id === friend.id) return "To meet someone yourself, text \"I want to meet @them\"."
   // You can introduce people you know, not strangers to each other and to you.
-  if (degreeOf(friend.id, a.person_id) !== 1 || degreeOf(friend.id, b.person_id) !== 1) return "I can only introduce people you know. Are you connected with both of them on StanOS?"
+  if ((await degreeOf(friend.id, a.person_id)) !== 1 || (await degreeOf(friend.id, b.person_id)) !== 1) return "I can only introduce people you know. Are you connected with both of them on StanOS?"
   if (!underDailyCap("spot", friend.id, 10)) return "That's 10 intros today. Try again tomorrow."
   const spot: Spot = { id: randomBytes(6).toString("hex"), friend: friend.id, a: a.id, b: b.id, yes: [] }
   cacheSet("spot", spot.id, spot, DAY)
@@ -49,7 +49,7 @@ export async function spotCommand(friend: UserRow, text: string, messenger: Mess
 }
 
 /** A YES or NO from someone asked by spotCommand. Null if they have no pending ask. */
-export async function routeSpot(input: { store: Store; user: UserRow; text: string; messenger: Messenger; now: Date }): Promise<{ text: string; introId: string | null } | null> {
+export async function routeSpot(input: { store: LiveStore; user: UserRow; text: string; messenger: Messenger; now: Date }): Promise<{ text: string; introId: string | null } | null> {
   const id = cacheGet<string>("spot-ask", input.user.id)
   if (!id) return null
   const yes = /^\s*(y|yes|yeah|yep|sure|ok|okay|down)\b/i.test(input.text)

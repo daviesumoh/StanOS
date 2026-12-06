@@ -28,15 +28,18 @@ export function sendAllowed(phones: string[]): boolean {
   return only.length === 0 || phones.every((p) => only.includes(p.toLowerCase()))
 }
 
-function optedIn(phone: string): boolean {
+async function optedIn(phone: string): Promise<boolean> {
   const store = getStore()
   const handle = imessageHandle(phone) ?? phone
-  return Boolean(store.findUserByPhone(phone) ?? store.findUserByPhone(handle))
+  return Boolean(await store.findUserByPhone(phone) ?? await store.findUserByPhone(handle))
 }
 
 /** Allowlisted, or a person who already texted StanOS and can finish sign-up. */
-export function recipientAllowed(phones: string[]): boolean {
-  return phones.every((phone) => sendAllowed([phone]) || optedIn(phone))
+export async function recipientAllowed(phones: string[]): Promise<boolean> {
+  for (const phone of phones) {
+    if (!sendAllowed([phone]) && !(await optedIn(phone))) return false
+  }
+  return true
 }
 
 /**
@@ -46,14 +49,14 @@ export function recipientAllowed(phones: string[]): boolean {
 export async function sendLinqMessage(to: string, text: string): Promise<SentMessage> {
   // An X user ("x:<id>") gets an X DM from @StanOS instead (lib/x).
   if (to.startsWith("x:")) {
-    if (!recipientAllowed([to])) return { messageId: `blocked-${crypto.randomUUID()}`, chatId: `blocked-${to}` }
+    if (!await recipientAllowed([to])) return { messageId: `blocked-${crypto.randomUUID()}`, chatId: `blocked-${to}` }
     // Encrypted X Chat once its keys are set up (X's current DMs); classic DMs otherwise.
     const { xChatReady, xChatSend } = await import("@/lib/x/chat")
     if (xChatReady()) return xChatSend(to, text)
     const { xSend } = await import("@/lib/x/client")
     return xSend(to, text)
   }
-  if (!recipientAllowed([to])) {
+  if (!await recipientAllowed([to])) {
     console.warn(`[linq] not sending to ${to}: not opted in and not in STANOS_SEND_ONLY_TO`)
     return { messageId: `blocked-${crypto.randomUUID()}`, chatId: `blocked-${to}` }
   }
@@ -181,7 +184,7 @@ export async function createLinqGroup(phones: string[], text: string): Promise<S
     }
     return { messageId: `split-${crypto.randomUUID()}`, chatId: `split-${phones.join("-")}` }
   }
-  if (!recipientAllowed(phones)) {
+  if (!await recipientAllowed(phones)) {
     console.warn(`[linq] not opening a group with ${phones.join(", ")}: not all opted in or in STANOS_SEND_ONLY_TO`)
     return { messageId: `blocked-group-${crypto.randomUUID()}`, chatId: `blocked-group-${phones.join("-")}` }
   }

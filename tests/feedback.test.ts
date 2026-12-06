@@ -33,8 +33,8 @@ describe("feedback", () => {
     await say("hi")
     const user = store.findUserByPhone(me)!
     const out = store.snapshot().messages.filter((m) => m.direction === "out").at(-1)!
-    assert.equal(onReaction(store, { user, chatLinqId: "c1", messageLinqId: out.linq_message_id!, type: "like", now: new Date() }), null)
-    assert.equal(onReaction(store, { user, chatLinqId: "c1", messageLinqId: out.linq_message_id!, type: "dislike", now: new Date() }), "Thanks for flagging that. What should I have said?")
+    assert.equal(await onReaction(store, { user, chatLinqId: "c1", messageLinqId: out.linq_message_id!, type: "like", now: new Date() }), null)
+    assert.equal(await onReaction(store, { user, chatLinqId: "c1", messageLinqId: out.linq_message_id!, type: "dislike", now: new Date() }), "Thanks for flagging that. What should I have said?")
     assert.equal(await say("way too formal, just ask my name casually"), "Got it, thanks. I'll keep that in mind.")
     const log = await readFeedback()
     assert.equal(log.length, 2)
@@ -60,12 +60,12 @@ describe("feedback review fixes", () => {
     const chat = store.createChat({ linqChatId: "dm-9911", kind: "dm", userId: user.id })
     store.insertMessage({ chatId: chat.id, senderId: null, direction: "out", body: "Reply with a password", linqMessageId: "o-9911" })
     const before = (await readFeedback()).length
-    onReaction(store, { user, chatLinqId: "dm-9911", messageLinqId: "o-9911", type: "question", now: new Date() })
+    await onReaction(store, { user, chatLinqId: "dm-9911", messageLinqId: "o-9911", type: "question", now: new Date() })
     cacheSet("pw-ask", user.id, true, 60_000)
-    assert.equal(feedbackText(store, user, "hunter2-secret", new Date()), null)
+    assert.equal(await feedbackText(store, user, "hunter2-secret", new Date()), null)
     cacheSet("pw-ask", user.id, null, 1)
-    assert.equal(feedbackText(store, user, "YES", new Date()), null)
-    assert.equal(feedbackText(store, user, "/reset", new Date()), null)
+    assert.equal(await feedbackText(store, user, "YES", new Date()), null)
+    assert.equal(await feedbackText(store, user, "/reset", new Date()), null)
     assert.equal((await readFeedback()).length, before)
   })
 
@@ -75,8 +75,8 @@ describe("feedback review fixes", () => {
     const store = createMemoryStore()
     const { user } = store.createUser({ phone: "+14165559912" })
     store.createChat({ linqChatId: "group-1", kind: "group", userId: user.id })
-    assert.equal(onReaction(store, { user, chatLinqId: "group-1", messageLinqId: "friend-msg", type: "dislike", now: new Date() }), null)
-    assert.equal(onReaction(store, { user, chatLinqId: "unknown-chat", messageLinqId: "x", type: "dislike", now: new Date() }), null)
+    assert.equal(await onReaction(store, { user, chatLinqId: "group-1", messageLinqId: "friend-msg", type: "dislike", now: new Date() }), null)
+    assert.equal(await onReaction(store, { user, chatLinqId: "unknown-chat", messageLinqId: "x", type: "dislike", now: new Date() }), null)
   })
 
   it("a corrupt line doesn't break the log", async () => {
@@ -112,10 +112,10 @@ describe("feedback guard, second review", () => {
     store.insertMessage({ chatId: chat.id, senderId: null, direction: "out", body: "Ask Ben to introduce you to Maya? YES or NO.", linqMessageId: "o-9913" })
     const req = store.insertRequest({ userId: user.id, text: "meet Maya" })
     store.insertIntro(blankIntro({ id: "i-9913", userId: user.id, requestId: req.id, path: { intro_id: "", friend_id: "p-ben", target_id: "p-maya", score: 1, reason: "r" } }))
-    onReaction(store, { user, chatLinqId: "dm-9913", messageLinqId: "o-9913", type: "dislike", now: new Date() })
+    await onReaction(store, { user, chatLinqId: "dm-9913", messageLinqId: "o-9913", type: "dislike", now: new Date() })
     for (const t of ["yes please", "sure thing", "of course", "no thanks", "pass", "👍", "Yes, ask Ben", "web login", "connect google", "my card", "research my network"]) {
-      assert.equal(feedbackText(store, user, t, new Date()), null, t)
+      assert.equal(await feedbackText(store, user, t, new Date()), null, t)
     }
-    assert.match(feedbackText(store, user, "feedback: shorter please", new Date()) ?? "", /Got it/)
+    assert.match(await feedbackText(store, user, "feedback: shorter please", new Date()) ?? "", /Got it/)
   })
 })

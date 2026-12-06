@@ -13,7 +13,7 @@ import { knownPersonFor, underDailyCap } from "@/lib/policy/reach"
 import { createHash } from "node:crypto"
 import { configuredLine } from "@/lib/linq/number"
 import { cacheGet, cacheSet } from "@/lib/cache"
-import type { Store, UserRow } from "@/lib/db/memory"
+import type { LiveStore, Store, UserRow } from "@/lib/db/memory"
 import type { Messenger } from "@/lib/intros/flow"
 import { blankIntro, openIntro, sendAsk } from "@/lib/intros/flow"
 import { targetAskText } from "@/lib/intros/wording"
@@ -42,7 +42,7 @@ const personName = (personId: string | null) => network.people.find((p) => p.id 
 const first = (personId: string | null, fallback = "them") => safeFirstName(personName(personId), fallback)
 
 /** The owner's card (stable per owner and intro target), saved so the code works after a restart. */
-export function makeCard(store: Store, owner: UserRow, introTo: string | null = null, kind: "intro" | "group" = "intro"): Card {
+export function makeCard(store: LiveStore, owner: UserRow, introTo: string | null = null, kind: "intro" | "group" = "intro"): Card {
   // The owner must be in the network, so texts and group chats know their name and number.
   addUser({ id: owner.id, person_id: owner.person_id, phone: owner.phone, name: owner.name })
   const card: Card = { code: codeFor(owner.id, introTo, kind), owner: owner.id, introTo, ...(kind === "group" ? { kind, armed: false } : {}) }
@@ -107,10 +107,10 @@ const consentKey = (userId: string) => userId
  * "group with @davies": StanOS checks with Davies once ("OK to share your number with someone
  * Luke's meeting?"); his yes arms the card, and Luke gets the QR.
  */
-export async function groupCommand(store: Store, owner: UserRow, text: string, messenger: Messenger): Promise<string> {
+export async function groupCommand(store: LiveStore, owner: UserRow, text: string, messenger: Messenger): Promise<string> {
   const who = text.match(GROUP_COMMAND)?.[1]?.trim() ?? ""
   // Only someone you know, and the same answer for everyone else (it reveals nothing).
-  const introTo = knownPersonFor(owner.id, who, store)
+  const introTo = await knownPersonFor(owner.id, who, store)
   if (!introTo) return "I can only start a group with someone you or a friend know on StanOS. Try their @handle."
   const other = network.users.find((u) => u.person_id === introTo)
   if (!other?.phone || other.phone.startsWith("web:")) return `${first(introTo)} isn't on StanOS yet, so I can't add them to a chat.`
@@ -128,7 +128,7 @@ export async function groupCommand(store: Store, owner: UserRow, text: string, m
 }
 
 /** The named person's YES or NO to a group card. Null if they have no pending group question. */
-export async function routeGroupConsent(input: { store: Store; user: UserRow; text: string; messenger: Messenger }): Promise<{ text: string; introId: string | null } | null> {
+export async function routeGroupConsent(input: { store: LiveStore; user: UserRow; text: string; messenger: Messenger }): Promise<{ text: string; introId: string | null } | null> {
   const pending = cacheGet<{ code: string }>("group-consent", consentKey(input.user.id))
   if (!pending) return null
   const yes = /^\s*(y|yes|yeah|yep|sure|ok|okay|down)\b/i.test(input.text)
@@ -152,7 +152,7 @@ export async function routeGroupConsent(input: { store: Store; user: UserRow; te
  * owner in person, introduced to the other), and the group starts. StanOS creates it when it can
  * text everyone; otherwise the scanner starts it from their own phone (groupLink).
  */
-export async function joinGroup(input: { store: Store; user: UserRow; card: Card; now: Date; messenger: Messenger }): Promise<{ text: string; created: boolean }> {
+export async function joinGroup(input: { store: LiveStore; user: UserRow; card: Card; now: Date; messenger: Messenger }): Promise<{ text: string; created: boolean }> {
   const { store, user, card, now, messenger } = input
   offer(store, user, card, now) // adds them to the network: met the owner in person
   const other = network.users.find((u) => u.person_id === card.introTo)
@@ -176,13 +176,13 @@ export async function joinGroup(input: { store: Store; user: UserRow; card: Card
 }
 
 /** "my card" / "card for @davies": the owner's card link, or why it can't be made. */
-export function cardCommand(store: Store, owner: UserRow, text: string): string {
+export async function cardCommand(store: LiveStore, owner: UserRow, text: string): Promise<string> {
   const m = text.match(CARD_COMMAND)
   const who = m?.[3]?.trim()
   let introTo: string | null = null
   if (who) {
     // Only someone you know who's on StanOS; one answer for everyone else, so it reveals nothing.
-    introTo = knownPersonFor(owner.id, who, store)
+    introTo = await knownPersonFor(owner.id, who, store)
     if (!introTo || !network.users.some((u) => u.person_id === introTo)) return `I can only make an intro card for someone you or a friend know on StanOS. Try "my card" for a plain card.`
   }
   const card = makeCard(store, owner, introTo)
@@ -208,7 +208,7 @@ const NOT_A_NAME = /^(hi+|hey+|hello|yo+|sup|hiya|howdy|ok(ay)?|yes|yeah|yep|no|
  * Card onboarding, before the rest of the gateway: a scanned code, the name, then YES/NO to the
  * offered chat. Returns null when the text isn't part of a card flow.
  */
-export async function routeCard(input: { store: Store; user: UserRow; text: string; messenger: Messenger; now: Date }): Promise<{ text: string; introId: string | null } | null> {
+export async function routeCard(input: { store: LiveStore; user: UserRow; text: string; messenger: Messenger; now: Date }): Promise<{ text: string; introId: string | null } | null> {
   const { store, user, text, messenger, now } = input
   const code = text.match(CODE_IN_TEXT)?.[1]?.toUpperCase()
   const card = code ? findCard(code) : null
@@ -237,7 +237,7 @@ export async function routeCard(input: { store: Store; user: UserRow; text: stri
     const bare = text.replace(/^(i'?m|my name is|it'?s|this is)\s+/i, "").replace(/[!.?,]+$/, "").trim()
     const name = NOT_A_NAME.test(bare) ? "" : safeFirstName(bare, "")
     if (!name || name.length > 30) return { text: "Hey! What's your first name?", introId: null }
-    store.renameUser(user.id, name)
+    await store.renameUser(user.id, name)
     if (saved.kind === "group") {
       const g = await joinGroup({ store, user: { ...user, name }, card: saved, now, messenger })
       const link = g.created ? null : groupLink(saved, name)
@@ -265,26 +265,26 @@ export const isWebUser = (u: { phone: string | null } | null | undefined) => Boo
  * page shows the owner's number and the owner is told). Second degree: StanOS asks the named
  * person; their yes opens the group, or for a web sign-up shares their number on the page.
  */
-export async function acceptCard(input: { store: Store; user: UserRow; card: Card; now: Date; messenger: Messenger }): Promise<{ text: string; introId: string }> {
+export async function acceptCard(input: { store: LiveStore; user: UserRow; card: Card; now: Date; messenger: Messenger }): Promise<{ text: string; introId: string }> {
   const { store, user, card, now, messenger } = input
   const owner = network.users.find((u) => u.id === card.owner)
   if (!owner) throw new Error("card owner is gone")
   const id = `card-${card.code}-${user.id}`
-  const existing = store.findIntro(id)
+  const existing = await store.findIntro(id)
   if (existing) return { text: existing.status === "connected" ? "You're already connected." : "I'm already on it.", introId: id }
-  const request = store.insertRequest({ userId: user.id, text: `card ${card.code}` })
+  const request = await store.insertRequest({ userId: user.id, text: `card ${card.code}` })
   const stamp = now.toISOString()
   const web = isWebUser(user)
   if (!card.introTo) {
     // First degree: the owner agreed by sharing their card.
-    const intro = store.insertIntro({
+    const intro = await store.insertIntro({
       ...blankIntro({ id, userId: user.id, requestId: request.id, path: { intro_id: "", friend_id: null, target_id: owner.person_id, score: 1, reason: "You met in person." } }),
       status: "asking_target", user_yes_at: stamp, target_asked_at: stamp, target_answer: "yes",
     })
     const opened = await openIntro({ store, intro, messenger })
     return { text: web ? `Here's ${first(owner.person_id)}'s number. Say hi!` : opened, introId: id }
   }
-  const intro = store.insertIntro({
+  const intro = await store.insertIntro({
     ...blankIntro({ id, userId: user.id, requestId: request.id, path: { intro_id: "", friend_id: owner.person_id, target_id: card.introTo, score: 1, reason: `${first(owner.person_id)} met you in person and suggested it.` } }),
     status: "approved", user_yes_at: stamp, friend_asked_at: stamp, friend_answer: "yes",
   })
@@ -292,10 +292,10 @@ export async function acceptCard(input: { store: Store; user: UserRow; card: Car
   // shared: that's what their YES agrees to.
   const draft = web
     ? `Hi ${first(card.introTo)}, ${first(owner.person_id)} met ${safeFirstName(user.name)} in person and wants to introduce you. If you say yes, I'll send ${safeFirstName(user.name)} your number so they can text you. YES or NO.`
-    : targetAskText(store, intro, user.name ?? "someone")
+    : await targetAskText(store, intro, user.name ?? "someone")
   // Each scan asks the named person, so scans are capped: 20 a day per card and per person.
   if (!underDailyCap("card-ask", card.code, 20, now) || !underDailyCap("card-target", card.introTo, 20, now)) {
-    store.updateIntro(intro.id, { status: "expired" })
+    await store.updateIntro(intro.id, { status: "expired" })
     return { text: `${first(card.introTo)} has had a lot of asks today. Try again tomorrow, or text ${first(owner.person_id)} directly.`, introId: id }
   }
   const result = await sendAsk({ store, intro, to: "target", draft, messenger, now })
@@ -303,7 +303,7 @@ export async function acceptCard(input: { store: Store; user: UserRow; card: Car
 }
 
 /** The newcomer joins the network (met the owner in person, both ways); then the offer. */
-export function offer(store: Store, user: UserRow, card: Card, now: Date): string {
+export function offer(store: LiveStore, user: UserRow, card: Card, now: Date): string {
   const owner = network.users.find((u) => u.id === card.owner)
   addUser({ id: user.id, person_id: user.person_id, phone: user.phone, name: user.name })
   if (owner) {

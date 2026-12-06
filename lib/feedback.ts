@@ -12,7 +12,7 @@ import { cacheGet, cacheSet, dataDir, onShutdown, usesPostgres } from "@/lib/cac
 import { db } from "@/lib/db/client"
 import { postgresWrites, type WriteQueue } from "@/lib/db/write-behind"
 import { applyFeedbackOps, readFeedbackRows, type FeedbackOp } from "@/lib/feedback-store"
-import type { MessageRow, Store, UserRow } from "@/lib/db/memory"
+import type { LiveStore, MessageRow, UserRow } from "@/lib/db/memory"
 import { openAskFor } from "@/lib/intros/flow"
 import { shortReply } from "@/lib/approval"
 
@@ -55,9 +55,9 @@ export async function readFeedback(limit = 500): Promise<FeedbackEntry[]> {
 }
 
 /** The StanOS reply a reaction is on, and the text it answered. */
-function context(store: Store, chatLinqId: string, reacted: MessageRow | null): { reply: string | null; asked: string | null } {
-  const chat = store.findChatByLinqId(chatLinqId)
-  const msgs = chat ? store.snapshot().messages.filter((m) => m.chat_id === chat.id).sort((a, b) => a.created_at.localeCompare(b.created_at)) : []
+async function context(store: LiveStore, chatLinqId: string, reacted: MessageRow | null): Promise<{ reply: string | null; asked: string | null }> {
+  const chat = await store.findChatByLinqId(chatLinqId)
+  const msgs = chat ? (await store.snapshot()).messages.filter((m) => m.chat_id === chat.id).sort((a, b) => a.created_at.localeCompare(b.created_at)) : []
   // A reply split into bubbles stores the last bubble's id: fall back to the latest StanOS message.
   const reply = reacted ?? [...msgs].reverse().find((m) => m.direction === "out") ?? null
   const before = reply ? [...msgs].reverse().find((m) => m.direction === "in" && m.created_at <= reply.created_at) : null
@@ -68,17 +68,17 @@ function context(store: Store, chatLinqId: string, reacted: MessageRow | null): 
  * A tapback. Returns what StanOS should text back, if anything: only for 👎 and ❓, asking why.
  * Reactions to messages people sent each other, or by StanOS itself, are ignored.
  */
-export function onReaction(store: Store, input: { user: UserRow; chatLinqId: string; messageLinqId: string; type: string; now: Date }): string | null {
-  const reacted = store.findMessageByLinqId(input.messageLinqId)
+export async function onReaction(store: LiveStore, input: { user: UserRow; chatLinqId: string; messageLinqId: string; type: string; now: Date }): Promise<string | null> {
+  const reacted = await store.findMessageByLinqId(input.messageLinqId)
   if (reacted && reacted.direction !== "out") return null
   // An unknown message is only StanOS's if it's in the user's own thread with StanOS (an earlier
   // bubble of a split reply). In a group it's someone else's message: not feedback on StanOS.
   if (!reacted) {
-    const chat = store.findChatByLinqId(input.chatLinqId)
+    const chat = await store.findChatByLinqId(input.chatLinqId)
     if (!chat || chat.kind !== "dm" || chat.user_id !== input.user.id) return null
   }
   const rating = RATING[input.type] ?? null
-  const ctx = context(store, input.chatLinqId, reacted)
+  const ctx = await context(store, input.chatLinqId, reacted)
   const entry: FeedbackEntry = { at: input.now.toISOString(), user_id: input.user.id, rating, reaction: input.type, reply: ctx.reply, asked: ctx.asked, comment: null }
   if (rating === "bad" || rating === "unclear") {
     cacheSet("feedback-why", input.user.id, entry, 15 * 60_000)
@@ -89,12 +89,12 @@ export function onReaction(store: Store, input: { user: UserRow; chatLinqId: str
 }
 
 /** The reply to "What should I have said?", or "feedback: …". Null if the text is neither. */
-export function feedbackText(store: Store, user: UserRow, text: string, now: Date): string | null {
+export async function feedbackText(store: LiveStore, user: UserRow, text: string, now: Date): Promise<string | null> {
   // Never take a password, an answer to an ask, or a command as feedback: those go on to their
   // own handlers, and a pending "why" quietly expires.
   if (cacheGet("pw-ask", user.id)) return null
   // Only the explicit "feedback: …" form while anything is open (a proposal, an ask to them).
-  const busy = Boolean(openAskFor(store, user.person_id) || store.listOpenIntros(user.id).length)
+  const busy = Boolean(await openAskFor(store, user.person_id) || (await store.listOpenIntros(user.id)).length)
   const looksLikeAnAnswer = shortReply(text) !== null || /^\s*(\/\w+|tell|don'?t tell|send|cancel|skip|preview|\d{1,2}|[\p{Emoji}\s]+)\s*[.!]*\s*$/iu.test(text)
   const looksLikeACommand = /^\s*(web login|web|connect|disconnect|my card|card|my stan|send |intro |research|sync|add contacts|what do you know|feedback\b)/i.test(text)
   const explicitOnly = busy || looksLikeAnAnswer || looksLikeACommand
@@ -102,9 +102,9 @@ export function feedbackText(store: Store, user: UserRow, text: string, now: Dat
   const pending = cacheGet<FeedbackEntry>("feedback-why", user.id)
   if (!explicit && (!pending || explicitOnly)) return null
   if (pending) cacheSet("feedback-why", user.id, null, 1)
-  const base = pending ?? (() => {
-    const chat = store.findDmByUser(user.id)
-    const ctx = chat ? context(store, chat.linq_chat_id, null) : { reply: null, asked: null }
+  const base = pending ?? await (async () => {
+    const chat = await store.findDmByUser(user.id)
+    const ctx = chat ? await context(store, chat.linq_chat_id, null) : { reply: null, asked: null }
     return { at: now.toISOString(), user_id: user.id, rating: null, reaction: null, reply: ctx.reply, asked: ctx.asked, comment: null } as FeedbackEntry
   })()
   const comment = (explicit ?? text).trim().slice(0, 500)

@@ -86,11 +86,11 @@ function introId(friendId: string | null, targetId: string): string {
   return `00000000-0000-4000-a000-${hex}`
 }
 
-function searchPeople(ctx: ToolContext, input: SearchPeopleInput): { people: Person[] } {
+async function searchPeople(ctx: ToolContext, input: SearchPeopleInput): Promise<{ people: Person[] }> {
   const tokens = input.query.toLowerCase().split(/\s+/).filter(Boolean)
   const filters = input.filters
   const friends = new Set(connectionsFor(ctx.userId).map((connection) => connection.person_id))
-  const { map } = reach(ctx.userId)
+  const { map } = await reach(ctx.userId)
   const people = seed.people.filter((row) => {
     if (friends.has(row.id)) return false
     if (!((map.get(row.id) ?? 0) >= 2 || (!map.has(row.id) && isPublicPerson(row.id)))) return false // within reach, or public
@@ -106,8 +106,8 @@ function searchPeople(ctx: ToolContext, input: SearchPeopleInput): { people: Per
   return { people: people.map(toPerson) }
 }
 
-function lookupPerson(ctx: ToolContext, input: LookupPersonInput): { people: Person[] } {
-  const { map, self } = reach(ctx.userId)
+async function lookupPerson(ctx: ToolContext, input: LookupPersonInput): Promise<{ people: Person[] }> {
+  const { map, self } = await reach(ctx.userId)
   const handle = input.handle?.replace(/^@/, "").toLowerCase()
   const within = (id: string) => id === self || map.has(id)
   const PUBLIC_PLATFORMS = new Set(["instagram", "x", "twitter", "tiktok", "linkedin", "youtube", "threads"])
@@ -241,7 +241,7 @@ function getOfferings(): { offerings: Offering[] } {
   }
 }
 
-type Handlers = { [K in keyof ToolInput]: (ctx: ToolContext, input: ToolInput[K]) => ToolOutput[K] }
+type Handlers = { [K in keyof ToolInput]: (ctx: ToolContext, input: ToolInput[K]) => ToolOutput[K] | Promise<ToolOutput[K]> }
 
 export const toolStubs: Handlers = {
   search_people: searchPeople,
@@ -256,6 +256,6 @@ export const toolStubs: Handlers = {
   record_outcome: () => ({ ok: true as const }),
 }
 
-export function callStub<K extends keyof ToolInput>(name: K, ctx: ToolContext, input: ToolInput[K]): ToolOutput[K] {
+export async function callStub<K extends keyof ToolInput>(name: K, ctx: ToolContext, input: ToolInput[K]): Promise<ToolOutput[K]> {
   return toolStubs[name](ctx, input)
 }
