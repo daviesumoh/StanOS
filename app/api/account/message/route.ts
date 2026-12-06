@@ -12,21 +12,31 @@ export async function POST(request: Request) {
   if (!user) return Response.json({ error: "Log in to text StanOS." }, { status: 401 })
   const phone = normalizePhone(user.profile.phone) || user.profile.phone
   if (!phone) return Response.json({ error: "Add a phone number first." }, { status: 400 })
-  let body: { text?: string }
+  let body: { text?: string; introId?: string; expectedReviewing?: boolean; expectedDraft?: string }
   try {
     body = (await request.json()) as { text?: string }
   } catch {
     return Response.json({ error: "Send the message as JSON." }, { status: 400 })
   }
-  const text = body.text?.trim() ?? ""
+  const text = typeof body.text === "string" ? body.text.trim() : ""
   if (!text) return Response.json({ error: "Write a message first." }, { status: 400 })
 
-  await linkMessagingAccount(user)
+  const messaging = await linkMessagingAccount(user)
+  if (body.introId) {
+    const intro = typeof body.introId === "string" ? getStore().findIntro(body.introId) : null
+    if (!intro || intro.user_id !== messaging?.id) return Response.json({ error: "Introduction not found." }, { status: 404 })
+    if (!["proposed", "reviewing"].includes(intro.status) || body.expectedReviewing !== (intro.status === "reviewing") || body.expectedDraft !== (intro.draft ?? "")) {
+      return Response.json({ error: "This introduction changed. Refresh to review the latest message." }, { status: 409 })
+    }
+  }
   const id = crypto.randomUUID()
   const send = async (to: string, reply: string): Promise<SentMessage> => {
     try {
       return await sendLinqMessage(to, reply)
     } catch (error) {
+      // An undelivered ask must not be recorded as sent. A failed copy of the
+      // acknowledgement to the requester can still be shown in their web thread.
+      if (to !== phone) throw error
       console.warn("[account] text delivery failed", error)
       return { messageId: `web-${crypto.randomUUID()}`, chatId: `web-${to}` }
     }
@@ -35,6 +45,7 @@ export async function POST(request: Request) {
     store: getStore(),
     deliveryId: id,
     keepOnError: true,
+    introId: body.introId,
     send,
     group: async (phones, reply) => send(phones.join(","), reply),
     message: {

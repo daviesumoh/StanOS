@@ -41,6 +41,8 @@ describe("Stan links", () => {
     }
     for (const [who, phone] of [["luke", LUKE], ["rohan", ROHAN]]) await say(phone, `ig @${who}.stanos x @${who}_x`)
     assert.match(await say(LUKE, "my stan is stan.store/lukeb"), /Got your Stan store[^]*1\. 1:1 Coaching \(\$50\)\n2\. Brand Deal Kit \(\$19\.50\)/)
+    const luke = store.findUserByPhone(LUKE)!
+    assert.deepEqual(store.listAccounts(luke.id).filter((a) => a.provider === "stan").map((a) => a.external_id), ["https://stan.store/lukeb"], "texting your store also connects it on the web")
     assert.match(await say(LUKE, "send Rohan my link"), /^Which one\?/)
     assert.match(await say(LUKE, "send Rohan my coaching link"), /^Sent Rohan your 1:1 Coaching link/)
     const msg = out.find((l) => l.startsWith(`${ROHAN}: Luke sent you 1:1 Coaching ($50) on Stan: `)) ?? ""

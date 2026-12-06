@@ -2,7 +2,7 @@
 
 import { motion, useReducedMotion, useSpring, useTransform, type MotionValue } from "framer-motion"
 import { useRef, type ReactNode } from "react"
-import { Phone, liftShadow } from "@/components/landing/Phone"
+import { Phone } from "@/components/landing/Phone"
 import { Avatar, Bubble, ComposeBar, Keyboard, StatusBar, ThreadHeader, TONES, TypingBubble } from "@/components/landing/Messages"
 import { useScrub } from "@/components/landing/useScrub"
 
@@ -19,8 +19,6 @@ export function IntroStage() {
   const tiltY = useTransform(body, [0, 0.1, 0.22, 0.36, 0.5, 0.66, 0.82, 1], reduce ? [0, 0, 0, 0, 0, 0, 0, 0] : [-18, -8, -2, 14, 2, -12, -4, -8])
   const phoneY = useTransform(body, [0, 0.1, 0.22, 0.36, 0.5, 0.66, 0.82, 1], reduce ? [-36, -36, -36, -36, -36, -36, -36, -36] : [0, -36, -36, -36, -36, -36, -36, -960])
   const phoneScale = useTransform(body, [0, 0.08, 0.2, 0.34, 0.46, 0.56, 0.68, 0.82, 1], reduce ? [1, 1, 1, 1, 1, 1, 1, 1, 1] : [0.96, 1, 1.06, 1.06, 1, 1.04, 1, 1, 1])
-  const lift = useTransform(body, [0.84, 0.96], [0, 1])
-  const shadow = useTransform(lift, liftShadow)
   const floorOpacity = useTransform(body, [0.16, 0.24, 0.34, 0.44, 0.84, 0.94], [1, 0.15, 0.15, 1, 1, 0])
   const floorScale = useTransform(phoneScale, (scale) => 0.85 + scale * 0.2)
   const wordY = useTransform(body, [0, 1], [0, -8])
@@ -50,11 +48,11 @@ export function IntroStage() {
                 transition={{ duration: reduce ? 0.3 : 0.85, ease: EASE, delay: reduce ? 0 : 0.16 }}
                 style={{ transformPerspective: 1100, transformOrigin: "50% 88%" }}
               >
-                <motion.div className="relative" style={{ y: phoneY, scale: phoneScale }}>
-                  <motion.div aria-hidden className="absolute -bottom-5 left-[18px] h-8 w-[268px] rounded-[50%] bg-ink/25 blur-xl" style={{ opacity: floorOpacity, scaleX: floorScale }} />
+                <motion.div className="relative" style={{ y: phoneY, scale: phoneScale, willChange: "transform" }}>
+                  <motion.div aria-hidden className="absolute -bottom-5 left-[18px] h-8 w-[268px] rounded-[50%] bg-ink/20 blur-[12px]" style={{ opacity: floorOpacity, scaleX: floorScale }} />
                   <motion.div style={{ rotateX: tiltX, rotateY: tiltY, transformPerspective: 1100 }}>
-                    <Phone shadow={shadow}>
-                      <IntroScreens p={scrollYProgress} />
+                    <Phone>
+                      <IntroScreens p={body} />
                     </Phone>
                   </motion.div>
                 </motion.div>
@@ -65,12 +63,12 @@ export function IntroStage() {
             <motion.div className="absolute inset-x-5 top-5 md:inset-x-auto md:bottom-20 md:left-10 md:top-auto md:w-[300px]" style={{ opacity: chrome }}>
               <div className="flex gap-1.5">
                 {CAPTIONS.map((caption) => (
-                  <Tick key={caption.text} p={scrollYProgress} from={caption.from} to={caption.to} />
+                  <Tick key={caption.text} p={body} from={caption.from} to={caption.to} />
                 ))}
               </div>
               <div className="relative mt-3 h-[44px]">
                 {CAPTIONS.map((caption, index) => (
-                  <Caption key={caption.text} p={scrollYProgress} from={caption.from} to={caption.to} first={index === 0}>
+                  <Caption key={caption.text} p={body} from={caption.from} to={caption.to} first={index === 0}>
                     {caption.text}
                   </Caption>
                 ))}

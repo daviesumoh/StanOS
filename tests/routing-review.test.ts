@@ -57,7 +57,7 @@ describe("review fixes: replies reach the right conversation", () => {
     await h.text(PRIYA, "yes")
     assert.equal(h.store.findIntro("a")?.relay, "pending")
     assert.equal(h.to(ALEX).length, 0)
-    assert.equal(h.store.findIntro("own")?.status, "reviewing", "the yes went to her own proposal")
+    assert.equal(h.store.findIntro("own")?.status, "asking_friend", "the yes sent her own introduction request")
     await h.text(PRIYA, "no")
     assert.equal(h.store.findIntro("a")?.relay, "pending", "a bare no doesn't keep it quiet either")
   })

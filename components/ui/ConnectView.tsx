@@ -1,54 +1,52 @@
 import Link from "next/link"
+import { ChevronRight, CircleCheck } from "lucide-react"
+import { READY_STATES, type ConnectRow } from "@/lib/account/connections"
+import { ProviderIcon } from "@/components/ui/WorkspaceVisuals"
 
-const GROUPS = ["Messaging", "Network", "Store"]
+const GROUPS: { id: string; title: string; detail: string }[] = [
+  { id: "Messaging", title: "Messaging", detail: "Where StanOS talks with you." },
+  { id: "Network", title: "Your network", detail: "Sources StanOS searches for introduction routes." },
+  { id: "Store", title: "What you're building", detail: "Context StanOS uses when asking on your behalf." },
+]
 
-export type ConnectRow = {
-  group: string
-  name: string
-  detail: string
-  state: string
-  action: string
-  href: string
-}
+const READY = READY_STATES
 
 export function ConnectView({ accounts, saved }: { accounts: ConnectRow[]; saved?: string }) {
-  return (
-    <section className="min-w-0 flex-1 overflow-auto">
-      <header className="border-b border-line px-8 py-6">
-        <h1 className="text-[22px] font-semibold tracking-[-0.03em]">Connect</h1>
-        <p className="mt-2 max-w-[46ch] text-[14px] leading-6 text-mute">
-          Your number is on the account. Texts with StanOS show up in the inbox. Connect a network when you want intros from it.
-        </p>
-        {saved ? <p className="mt-3 text-[13px] font-medium text-ink">Saved {saved}.</p> : null}
+  const ready = accounts.filter((account) => READY.includes(account.state)).length
+  return <section className="settings-page">
+    <div className="settings-body">
+      <header>
+        <h1>Connections</h1>
+        <p>Bring your network together so StanOS can find the people you can reach, wherever you already know them.</p>
+        <p className="mt-3! text-[12px]! tnum">{ready} of {accounts.length} connected</p>
       </header>
-      <div className="mx-auto max-w-2xl px-8 py-6">
-        {GROUPS.map((group) => (
-          <div key={group} className="mb-7">
-            <h2 className="mb-2 text-[11px] font-medium text-faint">{group}</h2>
-            <ul className="overflow-hidden rounded-2xl border border-line">
-              {accounts
-                .filter((account) => account.group === group)
-                .map((account) => (
-                  <li key={account.name} className="flex items-center gap-4 border-b border-line px-4 py-3.5 last:border-b-0">
-                    <div className="min-w-0 flex-1">
-                      <p className="text-[14px] font-medium">{account.name}</p>
-                      <p className="truncate text-[12px] text-mute">{account.detail}</p>
-                    </div>
-                    <span className="hidden text-[12px] text-mute sm:inline">{account.state}</span>
-                    <Link
-                      href={account.href}
-                      className={`pressable shrink-0 rounded-full px-3.5 py-1.5 text-[12px] font-semibold ${
-                        account.state === "Connected" ? "bg-stage text-ink-soft" : "bg-imessage text-white"
-                      }`}
-                    >
-                      {account.action}
-                    </Link>
-                  </li>
-                ))}
-            </ul>
-          </div>
-        ))}
-      </div>
-    </section>
-  )
+      {saved ? <p role="status" className="notice"><CircleCheck />{saved}</p> : null}
+      {GROUPS.map((group) => {
+        const rows = accounts.filter((account) => account.group === group.id)
+        if (!rows.length) return null
+        return <section key={group.id} className="settings-group" aria-labelledby={`group-${group.id}`}>
+          <h2 id={`group-${group.id}`}>{group.title}</h2>
+          <p>{group.detail}</p>
+          <ul className="settings-list">
+            {rows.map((account) => <ConnectionRow key={account.name} account={account} />)}
+          </ul>
+        </section>
+      })}
+    </div>
+  </section>
+}
+
+function ConnectionRow({ account }: { account: ConnectRow }) {
+  const ready = READY.includes(account.state)
+  return <li className="settings-row">
+    <ProviderIcon name={account.name} />
+    <div className="min-w-0 flex-1">
+      <p className="settings-row-name">
+        {account.name}
+        <span className="badge h-5! px-1.5! text-[11px]!" data-tone={ready ? "done" : "closed"}><span className="status-dot" />{account.state}</span>
+      </p>
+      <p className="settings-row-detail">{account.detail}</p>
+    </div>
+    <Link href={account.href} className={`btn btn-sm ${ready ? "btn-ghost" : "btn-secondary"}`}>{account.action}{ready ? null : <ChevronRight />}</Link>
+  </li>
 }

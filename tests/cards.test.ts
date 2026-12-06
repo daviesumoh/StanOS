@@ -31,7 +31,7 @@ describe("StanOS cards", () => {
     assert.ok(code, made)
     assert.match(made, /offered a chat with Davies/)
     const card = findCard(code!)!
-    assert.match(smsLink(card), /^sms:\+12055030476&body=Hi%20StanOS!%20Luke's%20card%3A%20[A-Z0-9]{6}$/)
+    assert.match(smsLink(card), /^sms:\+19492322007&body=Hi%20StanOS!%20Luke's%20card%3A%20[A-Z0-9]{6}$/)
 
     assert.equal(await say(ALICE, `Hi StanOS! Luke's card: ${code}`), "Hey! Luke shared their StanOS card with you. What's your first name?")
     assert.match(await say(ALICE, "I'm Alice"), /^Nice to meet you, Alice\. Luke wants to introduce you to Davies \(.+\)\. Want to chat with Davies\? YES or NO\.$/)

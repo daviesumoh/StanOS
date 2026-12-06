@@ -1,13 +1,10 @@
 import { getStore } from "@/lib/db/memory"
 import { imessageHandle, parseTeam } from "@/lib/demo/team.ts"
+import { configuredLine } from "@/lib/linq/number"
 
-/**
- * LINQ_FROM: the line StanOS sends from (E.164). Set it once the account has more than one line,
- * e.g. a dedicated line next to the old sandbox one; unset, Linq picks an eligible line.
- */
-function fromLine(): { from?: string } {
-  const from = process.env.LINQ_FROM?.trim()
-  return from ? { from } : {}
+/** Always send from +1 (949) 232-2007 unless STANOS_NUMBER or LINQ_FROM names another line. */
+function fromLine(): { from: string } {
+  return { from: configuredLine() }
 }
 
 export type SentMessage = {

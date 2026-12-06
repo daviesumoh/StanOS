@@ -40,7 +40,6 @@ async function toJess() {
   await h.text(ALEX, "ig @alexplans x @alexplans_x")
   await h.text(ALEX, "Collab with a Toronto makeup creator, 20K to 100K")
   await h.text(ALEX, "yes")
-  await h.text(ALEX, "send")
   const priyaReply = await h.text(PRIYA, "yes")
   return { h, priyaReply }
 }

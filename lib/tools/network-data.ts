@@ -233,6 +233,10 @@ export type ConnectionWrite = {
   last_email_at?: string | null
   met_count?: number
   last_met_at?: string | null
+  dm_count?: number
+  last_dm_at?: string | null
+  comment_count?: number
+  like_count?: number
 }
 
 export function addConnection(row: ConnectionWrite): void {
@@ -248,8 +252,8 @@ export function addConnection(row: ConnectionWrite): void {
   if (row.i_follow) prev.i_follow = true
   if (row.follows_me) prev.follows_me = true
   if (row.phone && !prev.phone) prev.phone = row.phone
-  for (const k of ["email_count", "met_count"] as const) if (row[k] != null) prev[k] = Math.max(Number(prev[k] ?? 0), row[k]!)
-  for (const k of ["last_email_at", "last_met_at"] as const) if (row[k] && (!prev[k] || String(prev[k]) < row[k]!)) prev[k] = row[k]
+  for (const k of ["email_count", "met_count", "dm_count", "comment_count", "like_count"] as const) if (row[k] != null) prev[k] = Math.max(Number(prev[k] ?? 0), row[k]!)
+  for (const k of ["last_email_at", "last_met_at", "last_dm_at"] as const) if (row[k] && (!prev[k] || String(prev[k]) < row[k]!)) prev[k] = row[k]
   prev.sources = [...new Set([...((prev.sources as string[]) ?? []), row.source])].sort()
   prev.updated_at = new Date().toISOString()
 }

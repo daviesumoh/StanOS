@@ -35,7 +35,8 @@ function list(products: StanProduct[]): string {
   return products.map((p, i) => `${i + 1}. ${p.title}${priceText(p) ? ` (${priceText(p)})` : ""}`).join("\n")
 }
 
-export async function connectStan(user: UserRow, text: string, now: Date): Promise<string> {
+/** Reads and remembers a user's store. Passing `store` also records it as their connected Stan account, so the Connect page agrees. */
+export async function connectStan(user: UserRow, text: string, now: Date, store?: Store): Promise<string> {
   const m = text.match(CONNECT_STAN)
   const username = (m?.[1] ?? m?.[2] ?? "").replace(/^@/, "")
   if (!username || /^(store|link|account|is)$/i.test(username)) return "Send your Stan link, like stan.store/yourname."
@@ -43,6 +44,7 @@ export async function connectStan(user: UserRow, text: string, now: Date): Promi
   try { products = await readStanStore(username) } catch { return "Stan didn't load just now. Try again in a minute?" }
   if (!products) return `I couldn't find stan.store/${username}. Check the spelling?`
   cacheSet("stan-store", user.id, { username, products, at: now.toISOString() } satisfies StanStore, 30 * DAY)
+  store?.upsertAccount({ userId: user.id, provider: "stan", externalId: `https://stan.store/${username}` })
   if (!products.length) return `Found stan.store/${username}, but no products on it yet. Add one on Stan, then text "my stan is stan.store/${username}" again.`
   return `Got your Stan store (stan.store/${username}):\n${list(products)}\nAfter an intro, text "send Maya my ${products[0].title} link" and I'll send her a checkout link and tell you when she opens it.`
 }

@@ -53,7 +53,7 @@ describe("load_event on a real page", () => {
     assert.match(ev.summary, /screenshot/)
   })
 
-  it("texts the summary later, and a YES to it opens the draft review", async () => {
+  it("texts the summary later, and a YES sends the introduction request", async () => {
     const store = createMemoryStore()
     const alex = store.adoptUser({ phone: ALEX, personId: seed.users[0].person_id, name: "Alex", userId: seed.demo_user_id })
     store.setHandles(alex.person_id, [{ platform: "instagram", handle: "alexplans" }, { platform: "x", handle: "alexplans_x" }])
@@ -78,7 +78,8 @@ describe("load_event on a real page", () => {
     assert.match(sent.at(-1) ?? "", /Ask Priya to introduce you to @glambyjess\? YES or NO\./)
     const yes = reply(await say("yes", "e2"))
     assert.match(yes, /Priya/)
-    assert.match(yes, /SEND/)
+    assert.match(yes, /Asking Priya/)
+    assert.equal(store.listIntros().some((intro) => intro.status === "reviewing"), false)
   })
 })
 

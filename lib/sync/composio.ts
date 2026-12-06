@@ -37,9 +37,9 @@ export async function deleteAccount(accountId: string, o: ComposioOptions = {}):
 }
 
 /** A Connect Link for one toolkit ("gmail", "googlecalendar"), owned by our user id. */
-export async function connectLink(userId: string, toolkit: string, o: ComposioOptions = {}): Promise<{ url: string; accountId: string }> {
+export async function connectLink(userId: string, toolkit: string, o: ComposioOptions = {}, callbackUrl?: string): Promise<{ url: string; accountId: string }> {
   const s = await call<{ session_id: string }>("/tool_router/session", { user_id: userId, toolkits: { enable: [toolkit] } }, o)
-  const l = await call<{ redirect_url: string; connected_account_id: string }>(`/tool_router/session/${s.session_id}/link`, { toolkit }, o)
+  const l = await call<{ redirect_url: string; connected_account_id: string }>(`/tool_router/session/${s.session_id}/link`, { toolkit, ...(callbackUrl ? { callback_url: callbackUrl } : {}) }, o)
   return { url: l.redirect_url, accountId: l.connected_account_id }
 }
 

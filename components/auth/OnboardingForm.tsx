@@ -98,11 +98,11 @@ export function OnboardingForm({ user }: { user: PublicUser }) {
 
   return (
     <QuietAuth
-      title={editing ? "Your accounts" : "Connect the accounts you want"}
+      title={editing ? "Your profiles" : "Add your social profiles"}
       lede={
         editing
-          ? "LinkedIn, X, Instagram, or TikTok. Save whichever you want on this account."
-          : "LinkedIn, X, Instagram, or TikTok. Add any of them. You can skip and do this later."
+          ? "Save the usernames that identify you. Manage account access and imports in Connect."
+          : "Help StanOS identify you. Add any usernames, or skip and do this later."
       }
       footer={
         editing ? (

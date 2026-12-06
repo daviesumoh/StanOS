@@ -17,24 +17,35 @@ export function useScrub(
 
     const root = nearestScroller(target)
 
+    let top = 0
+    let height = 0
+    const measure = () => {
+      const reading = readScroll(root)
+      top = reading.element ? topWithin(target, reading.element) : documentTop(target)
+      height = target.offsetHeight
+    }
     const update = () => {
       const reading = readScroll(root)
-      const top = reading.element ? topWithin(target, reading.element) : documentTop(target)
-      const from = scrollFor(offset[0], offset[1], top, target.offsetHeight, reading.view)
-      const to = scrollFor(offset[2], offset[3], top, target.offsetHeight, reading.view)
+      const from = scrollFor(offset[0], offset[1], top, height, reading.view)
+      const to = scrollFor(offset[2], offset[3], top, height, reading.view)
       const range = to - from
       const next = range === 0 ? 0 : (reading.scrollTop - from) / range
       progress.set(Math.min(1, Math.max(0, next)))
     }
 
+    measure()
     update()
+    const onResize = () => {
+      measure()
+      update()
+    }
     const nodes: EventTarget[] = [window]
     if (root !== window) nodes.push(root)
     nodes.forEach((node) => node.addEventListener("scroll", update, { passive: true }))
-    window.addEventListener("resize", update)
+    window.addEventListener("resize", onResize)
     return () => {
       nodes.forEach((node) => node.removeEventListener("scroll", update))
-      window.removeEventListener("resize", update)
+      window.removeEventListener("resize", onResize)
     }
   }, [section, progress, offset[0], offset[1], offset[2], offset[3]])
 
