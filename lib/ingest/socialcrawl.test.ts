@@ -71,6 +71,7 @@ test("a call that adds no new account stops the walk, leaving the list incomplet
   const { f, calls } = fakeFetch(
     ok(page(accounts("a", 2), true, { cursor: "sc.1" })),
     ok(page(accounts("a", 2), true, { cursor: "sc.2" })),
+    ok(page([author("z")], false)), // never reached: the repeated page already stopped the walk
   )
   const list = await followingOf("x", "loop", { apiKey: "k", fetch: f })
   assert.equal(calls.length, 2)
