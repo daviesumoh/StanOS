@@ -7,7 +7,7 @@ import { parseAll, type Kind } from "./detect.ts"
 import { KIND_LABEL, SOURCE_OF } from "./kinds.ts"
 import { mergeContacts, personId, type Merged } from "./merge.ts"
 import { memoryFiles, type Files, type Handle } from "./types.ts"
-import { addConnection, addFollow, addPerson, network, personByHandle, type NetHandle, type NetPerson } from "@/lib/tools/network-data"
+import { addConnection, addFollow, addPerson, connectionByPhone, connectionOf, handlesFor, network, personByHandle, userByPhone, type NetHandle, type NetPerson } from "@/lib/tools/network-data"
 
 const READABLE = /\.(json|csv|vcf|ics|mbox|txt|js)$/i
 const MAX_UNZIPPED_BYTES = 200 * 1024 * 1024
@@ -84,10 +84,10 @@ export function importExport(owner: ImportOwner, name: string, bytes: Uint8Array
 function personFor(userId: string, m: Merged, now: Date): string {
   // Public handles match anyone's. An email or phone matches only a StanOS user's own, or this
   // user's own earlier contacts: never another user's (their private details would attach).
-  const mine = new Set(network.connections.filter((c) => c.user_id === userId).map((c) => c.person_id))
+  // Indexed lookups: an upload calls this once per contact (tens of thousands).
   const known = m.handles.map((h) => personByHandle(h.platform, h.handle)).find(Boolean)
-    ?? m.emails.map((e) => network.users.find((u) => u.phone?.toLowerCase() === e) ?? network.handles.find((h) => h.platform === "email" && h.handle === e && mine.has(h.person_id))).map((x) => (x ? { id: x.person_id } : null)).find(Boolean)
-  const byPhone = m.phones.map((ph) => network.users.find((u) => u.phone === ph) ?? network.connections.find((c) => c.user_id === userId && c.phone === ph)).find(Boolean)
+    ?? m.emails.map((e) => userByPhone(e) ?? handlesFor("email", e).find((h) => connectionOf(userId, h.person_id))).map((x) => (x ? { id: x.person_id } : null)).find(Boolean)
+  const byPhone = m.phones.map((ph) => userByPhone(ph) ?? connectionByPhone(userId, ph)).find(Boolean)
   // A name-only key identifies nobody outside this import, so it stays scoped to this user.
   // Email, phone and name keys are per user (see above); public handle keys are shared.
   const id = known?.id ?? byPhone?.person_id ?? personId(/^(n|e|p|email|phone):/.test(m.key) ? `${userId}|${m.key}` : m.key)
