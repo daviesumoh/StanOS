@@ -171,6 +171,7 @@ export function fillNetwork(net: Network, rows: Rows): void {
   }
   // The index notices only a change in a list's length.
   idx = null
+  rewrites++
 }
 
 /** Loads the network from Postgres, before the server takes requests (instrumentation-node.ts). */
@@ -294,9 +295,10 @@ function index(): Index {
 /** After an add* pushed to a list it keeps indexed itself. */
 const synced = () => { if (idx) idx.lens = lens() }
 
-let forgets = 0
+// Forgetting and loading change rows in place, which the lengths can miss.
+let rewrites = 0
 /** Changes whenever the network does: lets caches of derived data (reach) notice. */
-export const networkVersion = () => `${lens().join(".")}.${forgets}`
+export const networkVersion = () => `${lens().join(".")}.${rewrites}`
 
 export const personById = (id: string): NetPerson | null => index().people.get(id) ?? null
 export const connectionOf = (userId: string, personId: string): NetConnection | null => index().conns.get(`${userId}|${personId}`) ?? null
@@ -389,7 +391,7 @@ export function addConnection(row: ConnectionWrite): void {
  */
 export function forgetSources(userId: string, sources: string[]): number {
   record(["forget", userId, sources])
-  forgets++
+  rewrites++
   // A later re-sync would log identical writes again; let them through.
   for (const k of [...seenOps]) if (k.startsWith('["connection"') && k.includes(`"user_id":${JSON.stringify(userId)}`)) seenOps.delete(k)
   const drop = new Set(sources)
