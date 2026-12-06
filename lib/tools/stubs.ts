@@ -71,6 +71,12 @@ export function toPerson(row: SeedPerson): Person {
   }
 }
 
+/** What anyone may match on: public handles and profile, never email or phone. */
+function publicBlob(row: SeedPerson): string {
+  const handles = (handlesByPerson.get(row.id) ?? []).filter((h) => h.platform !== "email" && h.platform !== "phone").map((h) => h.handle).join(" ")
+  return [row.name, row.bio, row.city, row.org, row.role, handles].filter(Boolean).join(" ").toLowerCase()
+}
+
 function blob(row: SeedPerson): string {
   const handles = (handlesByPerson.get(row.id) ?? []).map((handle) => handle.handle).join(" ")
   return [row.name, row.bio, row.city, row.org, row.role, handles].filter(Boolean).join(" ").toLowerCase()
@@ -94,7 +100,7 @@ function searchPeople(ctx: ToolContext, input: SearchPeopleInput): { people: Per
     if (filters?.followers_min != null && followers < filters.followers_min) return false
     if (filters?.followers_max != null && followers > filters.followers_max) return false
     if (filters?.platform && !(handlesByPerson.get(row.id) ?? []).some((handle) => handle.platform === filters.platform)) return false
-    const text = blob(row)
+    const text = map.has(row.id) ? blob(row) : publicBlob(row)
     return tokens.every((token) => text.includes(token))
   })
   return { people: people.map(toPerson) }
@@ -103,23 +109,22 @@ function searchPeople(ctx: ToolContext, input: SearchPeopleInput): { people: Per
 function lookupPerson(ctx: ToolContext, input: LookupPersonInput): { people: Person[] } {
   const { map, self } = reach(ctx.userId)
   const handle = input.handle?.replace(/^@/, "").toLowerCase()
+  const within = (id: string) => id === self || map.has(id)
+  const PUBLIC_PLATFORMS = new Set(["instagram", "x", "twitter", "tiktok", "linkedin", "youtube", "threads"])
   const people = seed.people.filter((row) => {
-    if (handle) {
-      const handles = handlesByPerson.get(row.id) ?? []
-      if (!handles.some((item) => item.handle === handle)) return false
+    const handles = handlesByPerson.get(row.id) ?? []
+    if (!within(row.id)) {
+      // Beyond reach: only an exact public @handle finds them, and nothing else is matched on
+      // (an email, a company or a role must not confirm a guess about someone's private data).
+      return Boolean(handle) && handles.some((item) => item.handle.toLowerCase() === handle && PUBLIC_PLATFORMS.has(item.platform)) && isPublicPerson(row.id)
     }
+    if (handle && !handles.some((item) => item.handle.toLowerCase() === handle)) return false
     if (input.name && !row.name?.toLowerCase().includes(input.name.toLowerCase())) return false
     if (input.org && !row.org?.toLowerCase().includes(input.org.toLowerCase())) return false
     if (input.role && !`${row.role ?? ""} ${row.bio ?? ""}`.toLowerCase().includes(input.role.toLowerCase())) return false
-    if (!(handle || input.name || input.org || input.role)) return false
-    // By name, company or role: only people within reach. By exact @handle: anyone, since a
-    // public account is public, but someone outside reach shows only their public profile.
-    return Boolean(handle) || row.id === self || map.has(row.id) || isPublicPerson(row.id)
+    return Boolean(handle || input.name || input.org || input.role)
   })
-  return { people: people.map((row) => {
-    const p = toPerson(row)
-    return row.id === self || map.has(row.id) || isPublicPerson(row.id) ? p : { ...p, bio: null, org: null, role: null, city: null }
-  }) }
+  return { people: people.map(toPerson) }
 }
 
 export function connectionsFor(userId: string) {

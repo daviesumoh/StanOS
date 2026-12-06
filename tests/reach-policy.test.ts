@@ -60,3 +60,43 @@ describe("reach policy", () => {
     assert.equal(store.findIntro("cap-11")?.friend_asked_at ?? null, null)
   })
 })
+
+describe("reach policy, review bypasses", () => {
+  it("lookup by email or company can't find or confirm someone else's private contact", async () => {
+    const { addPerson, addConnection } = await import("@/lib/tools/network-data")
+    const { callStub } = await import("@/lib/tools/stubs")
+    const { resetReach } = await import("@/lib/policy/reach")
+    addPerson({ id: "rp-secret", name: "Maya Secret", bio: null, city: null, followers: null, org: "Secretco", role: null, refreshed_at: null } as never, [{ platform: "email", handle: "maya@secretco.com", person_id: "rp-secret", url: null } as never])
+    addConnection({ user_id: "ru-ff", person_id: "rp-secret", source: "gmail", email_count: 2 })
+    resetReach()
+    for (const q of [{ handle: "maya@secretco.com" }, { handle: "maya@secretco.com", org: "Secret" }, { name: "Maya Secret" }, { org: "Secretco" }]) {
+      const r = callStub("lookup_person", { userId: "ru-stranger", now: new Date() }, q as never) as { people: unknown[] }
+      assert.equal(r.people.length, 0, JSON.stringify(q))
+    }
+    const pub = callStub("lookup_person", { userId: "ru-stranger", now: new Date() }, { handle: "@rp.public" } as never) as { people: unknown[] }
+    assert.equal(pub.people.length, 1, "a public account is still findable by its handle")
+  })
+
+  it("cards and groups only for people you or a friend know, with one answer for everyone else", async () => {
+    const { createMemoryStore } = await import("@/lib/db/memory")
+    const { cardCommand, groupCommand } = await import("@/lib/cards/cards")
+    const { resetReach } = await import("@/lib/policy/reach")
+    const store = createMemoryStore()
+    resetReach()
+    const stranger = { id: "ru-lonely", person_id: "rp-lonely", phone: "+15550000099", name: "Lonely" } as never
+    const sent: string[] = []
+    const messenger = { send: async (to: string, t: string) => { sent.push(`${to}: ${t}`); return { messageId: "m", chatId: "c" } }, group: async () => ({ messageId: "g", chatId: "g" }) }
+    assert.match(cardCommand(store, stranger, "card for @rp.public"), /only make an intro card for someone you or a friend know/)
+    assert.match(cardCommand(store, stranger, "card for Maya Secret"), /only make an intro card for someone you or a friend know/, "no 'isn't on StanOS yet' leak")
+    assert.match(await groupCommand(store, stranger, "group with FF", messenger), /only start a group with someone you or a friend know/)
+    assert.equal(sent.length, 0)
+  })
+
+  it("daily caps", async () => {
+    const { underDailyCap } = await import("@/lib/policy/reach")
+    const now = new Date("2026-12-06T12:00:00Z")
+    for (let i = 0; i < 5; i++) assert.equal(underDailyCap("t", "k", 5, now), true)
+    assert.equal(underDailyCap("t", "k", 5, now), false)
+    assert.equal(underDailyCap("t", "k", 5, new Date("2026-12-07T12:00:00Z")), true)
+  })
+})

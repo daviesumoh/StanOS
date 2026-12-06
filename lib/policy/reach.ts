@@ -13,19 +13,21 @@
 
 import { cacheGet, cacheSet } from "@/lib/cache"
 import { getStore, type Store } from "@/lib/db/memory"
-import { connectionsOfUser, network } from "@/lib/tools/network-data"
+import { connectionsOfUser, network, networkVersion } from "@/lib/tools/network-data"
 
 export type Degree = 0 | 1 | 2 | 3 | null
 const TTL_MS = 30_000
-const memo = new Map<string, { at: number; map: Map<string, 1 | 2 | 3>; self: string | null }>()
+const memo = new Map<string, { at: number; v: string; map: Map<string, 1 | 2 | 3>; self: string | null }>()
 
 const userOf = (store: Store, personId: string) => network.users.find((u) => u.person_id === personId) ?? store.findUserByPersonId(personId)
 const personOfUser = (store: Store, userId: string) => network.users.find((u) => u.id === userId)?.person_id ?? store.findUserById(userId)?.person_id ?? null
 
 /** Everyone within three degrees of a user, with their degree. Cached for 30 s per user. */
 export function reach(userId: string, store: Store = getStore()): { self: string | null; map: Map<string, 1 | 2 | 3> } {
+  // Recomputed when the network changed (an import, a disconnect) or after 30 s (new intros).
+  const v = networkVersion()
   const hit = memo.get(userId)
-  if (hit && Date.now() - hit.at < TTL_MS) return hit
+  if (hit && hit.v === v && Date.now() - hit.at < TTL_MS) return hit
   const self = personOfUser(store, userId)
   const map = new Map<string, 1 | 2 | 3>()
   const set = (pid: string | null | undefined, d: 1 | 2 | 3) => { if (pid && pid !== self && !map.has(pid)) map.set(pid, d) }
@@ -46,7 +48,7 @@ export function reach(userId: string, store: Store = getStore()): { self: string
     const via = [...map].filter(([, x]) => x === d - 1).map(([pid]) => userOf(store, pid)).filter(Boolean)
     for (const u of via) for (const c of connectionsOfUser(u!.id)) set(c.person_id, d)
   }
-  const out = { at: Date.now(), map, self }
+  const out = { at: Date.now(), v, map, self }
   memo.set(userId, out)
   return out
 }
@@ -90,3 +92,26 @@ export function asksToday(userId: string, now: Date, store: Store = getStore()):
 
 /** For tests: forget cached reach. */
 export const resetReach = () => memo.clear()
+
+/** A per-person daily counter (group asks, card asks, spot intros). True if still under cap. */
+export function underDailyCap(kind: string, key: string, cap: number, now = new Date()): boolean {
+  const day = now.toISOString().slice(0, 10)
+  const n = cacheGet<number>(`cap-${kind}`, `${key}:${day}`) ?? 0
+  if (n >= cap) return false
+  cacheSet(`cap-${kind}`, `${key}:${day}`, n + 1, 2 * 86_400_000)
+  return true
+}
+
+/**
+ * Someone within `maxDegree` of the user (default 2: you know them, or a friend does), by
+ * @handle or name. Null otherwise. Cards and groups use it: the named person is always asked
+ * first, so a friend's friend is fine, a stranger isn't.
+ */
+export function knownPersonFor(userId: string, who: string, store: Store = getStore(), maxDegree = 2): string | null {
+  const w = who.trim().replace(/^@/, "").toLowerCase()
+  const { map } = reach(userId, store)
+  const mine = [...map].filter(([, d]) => d <= maxDegree).sort((a, b) => a[1] - b[1]).map(([pid]) => pid)
+  return mine.find((pid) => network.handles.some((h) => h.person_id === pid && h.handle.toLowerCase() === w))
+    ?? mine.find((pid) => { const n = network.people.find((p) => p.id === pid)?.name?.toLowerCase(); return n === w || n?.split(/\s+/)[0] === w })
+    ?? null
+}

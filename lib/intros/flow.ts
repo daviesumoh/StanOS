@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto"
-import { asksToday, DAILY_ASKS } from "@/lib/policy/reach"
+import { asksToday, DAILY_ASKS, directAskAllowed } from "@/lib/policy/reach"
 import { randomBytes } from "node:crypto"
 import { publicUrl } from "@/lib/cards/cards"
 import { cacheSet } from "@/lib/cache"
@@ -103,6 +103,14 @@ export async function sendAsk(input: {
 }): Promise<{ waiting: boolean; channel: "imessage" | "x_dm" | "manual"; text: string }> {
   const intro = input.intro
   if (!intro.user_yes_at) throw new Error("send_ask requires the user's YES")
+  // A direct ask (no friend in between) is re-checked when sent: they may have closed to intros,
+  // or the tie may be gone, since it was proposed.
+  // Only when StanOS would text them itself: for someone not on StanOS the user gets a draft to send.
+  const directTo = input.to === "target" && !intro.friend_id ? person(intro.target_id) : null
+  if (directTo?.isUser && directTo.phone && !directAskAllowed(intro.user_id, intro.target_id, input.store)) {
+    input.store.updateIntro(intro.id, { status: "skipped" })
+    return { waiting: false, channel: "manual", text: "I can't ask them directly: you're not connected. I'll look for someone who can introduce you." }
+  }
   // A new ask on the requester's behalf (not one already under way) counts toward their daily cap.
   const fresh = input.to === "friend" ? !intro.friend_asked_at : !intro.friend_id && !intro.target_asked_at
   if (fresh && asksToday(intro.user_id, input.now, input.store) >= DAILY_ASKS) {
