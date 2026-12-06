@@ -43,22 +43,36 @@ describe("xPublic", () => {
     assert.deepEqual(auth, ["Bearer tok", "Bearer tok"])
   })
 
-  test("follows the pagination token up to the page limit", async () => {
+  test("asks X for only as many posts as wanted: 20 is one call of 20", async () => {
+    const { x, urls } = fakeX([{ status: 200, body: { data: [], meta: { next_token: "p2" } } }])
+    assert.equal((await x.posts("42", 20)).length, 1)
+    assert.equal(urls.length, 1)
+    const url = new URL(urls[0])
+    assert.equal(url.pathname, "/2/users/42/tweets")
+    assert.equal(url.searchParams.get("max_results"), "20")
+    assert.match(url.searchParams.get("expansions") ?? "", /referenced_tweets\.id\.author_id/)
+  })
+
+  test("more than 100 posts follows the pagination token, asking for only what is left", async () => {
     const { x, urls } = fakeX([
       { status: 200, body: { data: [], meta: { next_token: "p2" } } },
       { status: 200, body: { data: [], meta: { next_token: "p3" } } },
     ])
-    const pages = await x.posts("42", 2)
-    assert.equal(pages.length, 2)
-    assert.equal(new URL(urls[0]).pathname, "/2/users/42/tweets")
+    assert.equal((await x.posts("42", 150)).length, 2)
+    assert.deepEqual(urls.map((u) => new URL(u).searchParams.get("max_results")), ["100", "50"])
     assert.equal(new URL(urls[1]).searchParams.get("pagination_token"), "p2")
-    assert.match(new URL(urls[0]).searchParams.get("expansions") ?? "", /referenced_tweets\.id\.author_id/)
   })
 
-  test("stops at the last page", async () => {
+  test("stops at the last page even when more posts were wanted", async () => {
     const { x, urls } = fakeX([{ status: 200, body: { meta: { result_count: 0 } } }])
-    assert.equal((await x.posts("42", 3)).length, 1)
+    assert.equal((await x.posts("42", 300)).length, 1)
     assert.equal(urls.length, 1)
+  })
+
+  test("X's minimum page is 5 posts, so fewer is refused before any call", async () => {
+    const { x, urls } = fakeX([])
+    await assert.rejects(() => x.posts("42", 3), /posts must be a whole number from 5/)
+    assert.equal(urls.length, 0)
   })
 
   test("on 429 waits until the window resets, then retries", async () => {

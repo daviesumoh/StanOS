@@ -6,7 +6,7 @@ import { after, describe, test } from "node:test"
 import type postgres from "postgres"
 import { db } from "@/lib/db/client"
 import type { XEngagement, XProfile } from "@/lib/ingest/x-posts"
-import { saveXActivity } from "@/lib/network/save-engagements"
+import { saveXActivity, staleXHandles } from "@/lib/network/save-engagements"
 
 const sql = db()
 after(() => sql.end())
@@ -31,7 +31,7 @@ const row = (to: string, kind: XEngagement["kind"], count: number, to_username: 
 describe("saveXActivity", () => {
   test("engagement between two known people is saved, and a refetch replaces the count instead of adding to it", async () => {
     await inRollback(async (tx) => {
-      await saveXActivity(tx, { profiles: [], engagements: [{ from_user_id: SAM_X, rows: [row(LENA_X, "reply", 2), row(LENA_X, "mention", 1)] }] })
+      await saveXActivity(tx, { profiles: [], engagements: [{ from_user_id: SAM_X, posts: 20, rows: [row(LENA_X, "reply", 2), row(LENA_X, "mention", 1)] }] })
       const got = await tx<{ kind: string; count: number }[]>`
         select kind, count from engagements where from_person_id = ${SAM} and to_person_id = ${LENA} order by kind`
       assert.deepEqual([...got], [{ kind: "mention", count: 1 }, { kind: "reply", count: 2 }], "the seed's 4 replies became the 2 the latest posts show")
@@ -40,7 +40,7 @@ describe("saveXActivity", () => {
 
   test("what an author's latest posts no longer show is removed; other authors' rows stay", async () => {
     await inRollback(async (tx) => {
-      await saveXActivity(tx, { profiles: [], engagements: [{ from_user_id: SAM_X, rows: [] }] })
+      await saveXActivity(tx, { profiles: [], engagements: [{ from_user_id: SAM_X, posts: 20, rows: [] }] })
       const left = await tx<{ from_person_id: string }[]>`select from_person_id from engagements where platform = 'x'`
       assert.deepEqual(left.map((r) => r.from_person_id), [LENA])
     })
@@ -50,8 +50,8 @@ describe("saveXActivity", () => {
     await inRollback(async (tx) => {
       const [before] = await tx<{ n: number }[]>`select count(*)::int as n from people`
       const summary = await saveXActivity(tx, { profiles: [], engagements: [
-        { from_user_id: SAM_X, rows: [row("777", "reply", 3, "stranger")] },
-        { from_user_id: "778", rows: [row(LENA_X, "reply", 1)] },
+        { from_user_id: SAM_X, posts: 20, rows: [row("777", "reply", 3, "stranger")] },
+        { from_user_id: "778", posts: 20, rows: [row(LENA_X, "reply", 1)] },
       ] })
       assert.deepEqual([summary.engagements_unknown_target, summary.unknown_authors, summary.engagements_saved], [1, 1, 0])
       const [now] = await tx<{ n: number }[]>`select count(*)::int as n from people`
@@ -63,7 +63,7 @@ describe("saveXActivity", () => {
     await inRollback(async (tx) => {
       await tx`insert into people (id, name) values (${NEW}, 'Rae')`
       await tx`insert into handles (platform, handle, person_id) values ('x', 'rae_new_demo', ${NEW})`
-      await saveXActivity(tx, { profiles: [], engagements: [{ from_user_id: SAM_X, rows: [row("555", "quote", 1, "rae_new_demo")] }] })
+      await saveXActivity(tx, { profiles: [], engagements: [{ from_user_id: SAM_X, posts: 20, rows: [row("555", "quote", 1, "rae_new_demo")] }] })
       const [got] = await tx<{ count: number }[]>`select count from engagements where from_person_id = ${SAM} and to_person_id = ${NEW}`
       assert.equal(got?.count, 1)
     })
@@ -115,7 +115,7 @@ describe("saveXActivity", () => {
     await inRollback(async (tx) => {
       const activity = {
         profiles: [profile(SAM_X, "sam_okafor_demo", { affiliation: { name: "Glow Studio", org_user_id: "555" } })],
-        engagements: [{ from_user_id: SAM_X, rows: [row(LENA_X, "reply", 2)] }],
+        engagements: [{ from_user_id: SAM_X, posts: 20, rows: [row(LENA_X, "reply", 2)] }],
       }
       await saveXActivity(tx, activity)
       const snapshot = async () => tx`
@@ -128,10 +128,41 @@ describe("saveXActivity", () => {
   })
 
   test("bad input is refused before the database, naming the field", async () => {
-    await assert.rejects(() => saveXActivity(sql, { profiles: [], engagements: [{ from_user_id: SAM_X, rows: [{ ...row(LENA_X, "reply", 1), kind: "like" as never }] }] }),
+    await assert.rejects(() => saveXActivity(sql, { profiles: [], engagements: [{ from_user_id: SAM_X, posts: 20, rows: [{ ...row(LENA_X, "reply", 1), kind: "like" as never }] }] }),
       /engagements\[0\]\.rows\[0\]\.kind/)
     await assert.rejects(() => saveXActivity(sql, { profiles: [profile("12", "Has_Caps")], engagements: [] }), /profiles\[0\]\.username/)
-    await assert.rejects(() => saveXActivity(sql, { profiles: [], engagements: [{ from_user_id: SAM_X, rows: [{ ...row(LENA_X, "reply", 1), first_at: "2026-12-01T00:00:00.000Z" }] }] }),
+    await assert.rejects(() => saveXActivity(sql, { profiles: [], engagements: [{ from_user_id: SAM_X, posts: 20, rows: [{ ...row(LENA_X, "reply", 1), first_at: "2026-12-01T00:00:00.000Z" }] }] }),
       /dates must be in order/)
+  })
+})
+
+describe("read times", () => {
+  test("a refresh records when each profile and each account's posts were read, even with nothing found", async () => {
+    await inRollback(async (tx) => {
+      await saveXActivity(tx, { profiles: [profile(LENA_X, "lena_ortiz_demo")], engagements: [{ from_user_id: LENA_X, posts: 17, rows: [] }] })
+      const [h] = await tx<{ fresh: boolean }[]>`select profile_read_at > now() - interval '1 minute' as fresh from handles where handle = 'lena_ortiz_demo'`
+      assert.equal(h.fresh, true)
+      const [s] = await tx<{ posts: number; fresh: boolean }[]>`
+        select posts, scraped_at > now() - interval '1 minute' as fresh from post_scrapes where person_id = ${LENA} and platform = 'x'`
+      assert.deepEqual({ ...s }, { posts: 17, fresh: true })
+    })
+  })
+
+  test("only accounts not read within the window are picked, saying which part is stale", async () => {
+    await inRollback(async (tx) => {
+      await tx`update handles set profile_read_at = now() - interval '2 days' where platform = 'x' and handle = 'sam_okafor_demo'`
+      // Sam: profile 2 days old, posts 7 days old (seed). Lena: never read.
+      const week = await staleXHandles(tx, { days: 30 })
+      assert.deepEqual(week.map((h) => [h.handle, h.profile, h.posts]), [["lena_ortiz_demo", true, true]])
+      const fresh = await staleXHandles(tx, { days: 5 })
+      assert.deepEqual(fresh.map((h) => [h.handle, h.profile, h.posts]), [["lena_ortiz_demo", true, true], ["sam_okafor_demo", false, true]])
+    })
+  })
+
+  test("the pick is bounded, and refuses a window of zero days", async () => {
+    await inRollback(async (tx) => {
+      assert.equal((await staleXHandles(tx, { days: 30, limit: 1 })).length, 1)
+      await assert.rejects(() => staleXHandles(tx, { days: 0 }), /days must be a whole number of at least 1/)
+    })
   })
 })
