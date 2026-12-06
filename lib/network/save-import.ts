@@ -455,35 +455,49 @@ async function saveFollowing(tx: postgres.TransactionSql, list: FollowingList, a
 /**
  * A user's own list also updates who they know. Everyone they follow gets a connection with
  * i_follow and the platform's scrape source, merged into any row they had (a phone contact keeps
- * its phone). For someone they unfollowed: i_follow stays true only while they still follow them on
- * another platform; the source goes once no follow is left between them on this platform either
- * way; and the row goes when no source is left. A target's list writes no connections.
+ * its phone), and follows_me when a follow back is already stored. For someone they unfollowed:
+ * i_follow stays true only while they still follow them on another platform; the source goes once
+ * no follow is left between them on this platform either way; and the row goes once no source and
+ * no follow on any platform is left. LinkedIn, TikTok and Threads lists add no source, so a row that
+ * only such a follow still holds keeps the source it had. Any list, a target's too, marks the
+ * connections that users it follows have to its owner as following them.
  */
 async function saveConnections(tx: postgres.TransactionSql, list: FollowingList, followed: string[], removed: string[]) {
+  if (followed.length) {
+    await tx`
+      update connections c set follows_me = true, updated_at = now()
+      from users u
+      where u.id = c.user_id and u.person_id = any(${followed}::uuid[]) and c.person_id = ${list.owner_id} and not c.follows_me`
+  }
   const source = SCRAPE_SOURCE[list.platform]
   const [user] = source ? await tx<{ id: string }[]>`select id from users where person_id = ${list.owner_id}` : []
   if (!user) return
   if (followed.length) {
     await tx`
-      insert into connections (user_id, person_id, i_follow, sources)
-      select ${user.id}, id, true, array[${source}] from unnest(${followed}::uuid[]) as id
+      insert into connections (user_id, person_id, i_follow, follows_me, sources)
+      select ${user.id}, id, true,
+             exists (select 1 from follows f where f.follower_id = id and f.followed_id = ${list.owner_id}),
+             array[${source}]
+      from unnest(${followed}::uuid[]) as id
       on conflict (user_id, person_id) do update
         set i_follow = true,
+            follows_me = connections.follows_me or excluded.follows_me,
             sources = (select array_agg(distinct s order by s) from unnest(connections.sources || excluded.sources) as s),
             updated_at = now()
-        where not connections.i_follow or not (${source} = any(connections.sources))`
+        where not connections.i_follow or not (${source} = any(connections.sources)) or (excluded.follows_me and not connections.follows_me)`
   }
   if (!removed.length) return
-  // Is any follow left between the owner and this connection's person on this platform, either way?
-  const linked = tx`exists (select 1 from follows f where f.platform = ${list.platform}
+  const between = (platform: postgres.PendingQuery<postgres.Row[]>) => tx`exists (select 1 from follows f where ${platform}
     and ((f.follower_id = ${list.owner_id} and f.followed_id = c.person_id) or (f.follower_id = c.person_id and f.followed_id = ${list.owner_id})))`
+  const onThisPlatform = between(tx`f.platform = ${list.platform}`)
   await tx`
     delete from connections c
-    where c.user_id = ${user.id} and c.person_id = any(${removed}::uuid[]) and c.sources <@ array[${source}]::text[] and not ${linked}`
+    where c.user_id = ${user.id} and c.person_id = any(${removed}::uuid[]) and c.sources <@ array[${source}]::text[]
+      and not ${between(tx`true`)}`
   await tx`
     update connections c
     set i_follow = exists (select 1 from follows f where f.follower_id = ${list.owner_id} and f.followed_id = c.person_id),
-        sources = case when ${linked} then c.sources else array_remove(c.sources, ${source}::text) end,
+        sources = case when ${onThisPlatform} or c.sources <@ array[${source}]::text[] then c.sources else array_remove(c.sources, ${source}::text) end,
         updated_at = now()
     where c.user_id = ${user.id} and c.person_id = any(${removed}::uuid[])`
 }
