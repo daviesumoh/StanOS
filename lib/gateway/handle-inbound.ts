@@ -107,7 +107,7 @@ export async function handleInbound(input: {
         direction: "out",
         body: fallback,
         linqMessageId: `web-error-${input.deliveryId}`,
-        introId: null,
+        introId: input.introId ?? null,
       })
       return { status: "replied", userId: created.id, createdUser: !existing, reply: fallback }
     }
@@ -139,7 +139,9 @@ async function decideReply(input: {
       const routed = await routeShortReply({ ...input, answer, introId: intro.id, previewOnly })
       if (routed) return { text: routed.reply, introId: routed.introId }
     }
-    return { text: "Open your StanOS thread to start a new request.", introId: intro.id }
+    // A new request ends the review (routeReview skips the intro): answer it as a new ask instead of dropping it.
+    const status = input.store.findIntro(intro.id)?.status
+    if (status === "proposed" || status === "reviewing") return { text: "Open your StanOS thread to start a new request.", introId: intro.id }
   }
   // Team testing: "/reset" and "/team" (lib/onboarding/reset.ts).
   const reset = resetCommand(input.store, input.user.phone, input.text)
