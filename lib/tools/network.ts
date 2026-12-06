@@ -24,6 +24,50 @@ const follows = (a: string, b: string) => {
   return followSet.has(`${a}>${b}`)
 }
 
+/**
+ * How well someone on StanOS knows a person, from their own synced data (Gmail, Calendar,
+ * contacts, DMs, follows). Null if they aren't a user or have no tie. Never shown as how.
+ */
+export function knowsTarget(store: Store, personId: string, target: string): PathRow["friend_knows_target"] {
+  const u = seed.users.find((x) => x.person_id === personId) ?? store.findUserByPersonId(personId)
+  if (!u) return null
+  const t = seed.connections.find((c) => c.user_id === u.id && c.person_id === target) as unknown as Record<string, unknown> | undefined
+  if (!t) return follows(personId, target) && follows(target, personId) ? "some" : null
+  const met = Number(t.met_count ?? 0), emails = Number(t.email_count ?? 0), dms = Number(t.dm_count ?? 0)
+  if (met >= 1 || emails >= 5 || dms >= 5 || (t.i_follow && t.follows_me && (emails || dms))) return "well"
+  if (emails || dms || (t.i_follow && t.follows_me)) return "some"
+  return ((t.sources as string[]) ?? []).some((x) => x === "contacts" || x === "phone_contacts") ? "contact" : null
+}
+
+const KNOW_SCORE = { well: 3, some: 2, contact: 1 } as const
+
+/**
+ * Two hops, when nobody the user knows knows the target: a friend on StanOS (F) who knows
+ * someone on StanOS (U) who knows the target. StanOS asks F to vouch, then asks U.
+ */
+export function twoHopPaths(store: Store, userId: string, target: string, self: string | null): PathIntro[] {
+  const mine = seed.connections.filter((c) => c.user_id === userId)
+  const out: PathIntro[] = []
+  const name = (p: string) => (seed.people.find((x) => x.id === p)?.name ?? "them").split(/\s+/)[0]
+  const vias = seed.users.filter((u) => u.id !== userId && u.person_id !== self && u.person_id !== target)
+    .map((u) => ({ u, k: knowsTarget(store, u.person_id, target) })).filter((x) => x.k)
+  for (const { u, k } of vias) {
+    for (const c of mine) {
+      if (c.person_id === u.person_id || c.person_id === target || c.person_id === self) continue
+      const fk = knowsTarget(store, c.person_id, u.person_id)
+      if (!fk) continue
+      const row = c as unknown as Record<string, unknown>
+      const uf = Number(row.met_count ?? 0) || Number(row.email_count ?? 0) || Number(row.dm_count ?? 0) ? 3 : row.i_follow && row.follows_me ? 2 : 1
+      const score = Math.round(uf * Math.min(KNOW_SCORE[fk!], KNOW_SCORE[k!]) * 0.5 * 1000) / 1000
+      out.push({
+        intro_id: introId(`${c.person_id}>${u.person_id}`, target), friend_id: c.person_id, via_id: u.person_id, via: name(u.person_id), target_id: target, score,
+        reason: `${name(c.person_id)} knows ${name(u.person_id)}, who knows ${name(target)}${k === "well" ? " well" : ""}.`,
+      })
+    }
+  }
+  return out.sort((a, b) => b.score - a.score).slice(0, 3)
+}
+
 export class SeedNetwork implements NetworkReader {
   constructor(private store: Store) {}
 
@@ -36,9 +80,12 @@ export class SeedNetwork implements NetworkReader {
   }
 
   async pathsTo(user: string, target: string): Promise<PathRow[]> {
+    const knows = (friendPerson: string) => knowsTarget(this.store, friendPerson, target)
     return seed.connections
-      .filter((c) => c.user_id === user && (follows(target, c.person_id) || follows(c.person_id, target)))
-      .map((row) => {
+      .filter((c) => c.user_id === user && c.person_id !== target)
+      .map((c) => ({ c, k: knows(c.person_id) }))
+      .filter(({ c, k }) => k || follows(target, c.person_id) || follows(c.person_id, target))
+      .map(({ c: row, k }) => {
         // Imported networks (npm run ingest) carry these; the seed doesn't.
         const c = row as typeof row & { met_count?: number; last_met_at?: string | null; email_count?: number; last_email_at?: string | null }
         return {
@@ -54,6 +101,7 @@ export class SeedNetwork implements NetworkReader {
         in_contacts: c.sources.includes("contacts"),
         target_follows_friend: follows(target, c.person_id),
         friend_follows_target: follows(c.person_id, target),
+        friend_knows_target: k,
         }
       })
   }
@@ -113,8 +161,7 @@ export async function findPathsTool(store: Store, ctx: ToolContext, targetIds: s
     { now: ctx.now ?? new Date(), perTarget: 3 },
   )
   // insertProposed gets the rows in result.paths order; they carry the link code and signals.
-  return {
-    intros: result.paths.map((p, i) => ({
+  const direct = result.paths.map((p, i) => ({
       intro_id: introId(p.friend_id, p.target_id),
       friend_id: p.friend_id,
       target_id: p.target_id,
@@ -122,6 +169,10 @@ export async function findPathsTool(store: Store, ctx: ToolContext, targetIds: s
       reason: p.reason,
       signals: collected[i]?.signals ?? p.breakdown,
       link_code: collected[i]?.link_code,
-    })),
-  }
+    }))
+  // Nobody you know knows them: ask someone you know to ask someone they know.
+  const self = seed.users.find((u) => u.id === ctx.userId)?.person_id ?? store.findUserById(ctx.userId)?.person_id ?? null
+  const reached = new Set(direct.map((p) => p.target_id))
+  const twoHop = targetIds.filter((t) => !reached.has(t)).flatMap((t) => twoHopPaths(store, ctx.userId, t, self))
+  return { intros: [...direct, ...twoHop] }
 }

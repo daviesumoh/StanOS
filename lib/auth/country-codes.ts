@@ -1,9 +1,9 @@
 export type CountryCode = { iso: string; name: string; dial: string }
 
-/** Dial codes for the phone field. United States stays first so +1 is the default. */
+/** Dial codes for the phone field. Canada is first so a new account starts on +1 Canada. */
 export const COUNTRY_CODES: CountryCode[] = [
-  { iso: "US", name: "United States", dial: "1" },
   { iso: "CA", name: "Canada", dial: "1" },
+  { iso: "US", name: "United States", dial: "1" },
   { iso: "GB", name: "United Kingdom", dial: "44" },
   { iso: "AU", name: "Australia", dial: "61" },
   { iso: "NZ", name: "New Zealand", dial: "64" },
@@ -39,13 +39,13 @@ export function countryByIso(iso: string) {
   return COUNTRY_CODES.find((country) => country.iso === iso) ?? COUNTRY_CODES[0]
 }
 
-/** Split a stored number into a country and the digits after its dial code. +1 stays United States. */
+/** Split a stored number into a country and the digits after its dial code. An empty number starts as Canada; a saved +1 stays United States. */
 export function splitPhone(value: string) {
   const digits = value.replace(/\D/g, "")
   const match = [...COUNTRY_CODES]
     .filter((country) => digits.startsWith(country.dial))
     .sort((a, b) => b.dial.length - a.dial.length || a.iso.localeCompare(b.iso))[0]
-  if (!match || !digits) return { iso: "US", national: digits.replace(/^1/, "") }
+  if (!match || !digits) return { iso: "CA", national: digits.replace(/^1/, "") }
   return { iso: match.iso === "CA" ? "US" : match.iso, national: digits.slice(match.dial.length) }
 }
 

@@ -6,6 +6,11 @@ import type { IntroRow, IntroStatus, PersonRow, Store, UserRow } from "@/lib/db/
 /** The signed-in account the product UI is designed against. */
 export const TEST_ACCOUNT_EMAIL = "rohan.gottipati@gmail.com"
 
+/** True only for the one developer account that gets sample data. */
+export function isTestAccountEmail(email: string | null | undefined): boolean {
+  return (email ?? "").trim().toLowerCase() === TEST_ACCOUNT_EMAIL
+}
+
 const MARKER = "00000000-0000-4000-8000-00000000c001"
 
 const person = {
@@ -60,12 +65,13 @@ const CAST: Cast[] = [
 
 /** Fill blank profile fields so Connect, the sidebar, and onboarding look finished. */
 export async function fillTestProfile(user: PublicUser): Promise<PublicUser> {
-  if (user.email !== TEST_ACCOUNT_EMAIL) return user
+  if (!isTestAccountEmail(user.email)) return user
   const profile = user.profile
+  const profileSlug = "rohangottipati" // the test account's public profile slug
   const socials = {
     instagram: profile.socials.instagram || "rohang",
     x: profile.socials.x || "rohannn",
-    linkedin: profile.socials.linkedin || "rohangottipati",
+    linkedin: profile.socials.linkedin || profileSlug,
     tiktok: profile.socials.tiktok || "rohan",
   }
   const patch: ProfileInput = {}
@@ -87,6 +93,8 @@ export async function fillTestProfile(user: PublicUser): Promise<PublicUser> {
  * accounts, intro threads, and a short StanOS thread. Safe to call again.
  */
 export function seedTestNetwork(store: Store, user: UserRow): boolean {
+  // Never write sample data onto anyone else's account, whoever calls this.
+  if (!isTestAccountEmail(user.email)) return false
   if (store.findIntro(MARKER)) {
     refreshDemoPrivacy(store)
     const saved = store.listHandles(user.person_id)
@@ -101,6 +109,7 @@ export function seedTestNetwork(store: Store, user: UserRow): boolean {
     if (instagram?.external_id !== "rohang") {
       store.upsertAccount({ userId: user.id, provider: "instagram", externalId: "rohang" })
     }
+    seedMoreNetwork(store, user)
     return false
   }
 
@@ -320,6 +329,7 @@ export function seedTestNetwork(store: Store, user: UserRow): boolean {
   say("seed-stan-2", "in", "Show me the ones that need a yes.", "2026-12-05T23:41:00.000Z")
   say("seed-stan-3", "out", "Lena, Avery at Vercel, and Jordan are waiting on you. Jess is already with Priya. Tara's intro is open.", "2026-12-05T23:41:30.000Z")
 
+  seedMoreNetwork(store, user)
   return true
 }
 
@@ -383,4 +393,198 @@ function refreshDemoPrivacy(store: Store) {
   }
   const intro = store.findIntro("00000000-0000-4000-8000-00000000c006")
   if (intro?.reason === "Davies knows Noah from school. Noah passed for this quarter.") store.updateIntro(intro.id, { reason: "Davies knows Noah from school." })
+}
+
+// A second wave of people and introductions so every status, channel and path shape has an example to click through.
+const EXTRA_MARKER = "00000000-0000-4000-8000-00000000c0ff"
+
+const more = {
+  marcus: "00000000-0000-4000-8000-0000000000b1",
+  elena: "00000000-0000-4000-8000-0000000000b2",
+  kenji: "00000000-0000-4000-8000-0000000000b3",
+  zoe: "00000000-0000-4000-8000-0000000000b4",
+  ibrahim: "00000000-0000-4000-8000-0000000000b5",
+  sofia: "00000000-0000-4000-8000-0000000000b6",
+  theo: "00000000-0000-4000-8000-0000000000b7",
+  grace: "00000000-0000-4000-8000-0000000000b8",
+  omar: "00000000-0000-4000-8000-0000000000b9",
+  naomi: "00000000-0000-4000-8000-0000000000ba",
+  felix: "00000000-0000-4000-8000-0000000000bb",
+  aisha: "00000000-0000-4000-8000-0000000000bc",
+  rachel: "00000000-0000-4000-8000-0000000000bd",
+} as const
+
+const MORE_CAST: Cast[] = [
+  { id: more.marcus, name: "Marcus Webb", city: "Austin", org: null, role: "Podcast host", bio: "Hosts a weekly creator-economy show. Luke was a guest last spring.", platform: "instagram", handle: "marcuswebb", followers: 61000 },
+  { id: more.elena, name: "Elena Rossi", city: "London", org: "Monzo", role: "Brand strategy", bio: "Runs creator partnerships for a consumer bank. Davies met her at a founder dinner.", platform: "linkedin", handle: "elenarossi" },
+  { id: more.kenji, name: "Kenji Tanaka", city: "Tokyo", org: "Figma", role: "Product designer", bio: "Posts teardown threads on creator tools. Hana follows him and he follows back.", platform: "x", handle: "kenjitanaka", followers: 15400 },
+  { id: more.zoe, name: "Zoe Martin", city: "Vancouver", org: "Notion", role: "Community lead", bio: "Builds Notion's creator community. Priya's old roommate.", platform: "linkedin", handle: "zoemartin" },
+  { id: more.ibrahim, name: "Ibrahim Khalil", city: "Dubai", org: null, role: "Creator fund founder", bio: "Backs early creator businesses. Maya knows him from a conference panel.", platform: "linkedin", handle: "ibrahimkhalil" },
+  { id: more.sofia, name: "Sofia Reyes", city: "Mexico City", org: null, role: "Illustrator", bio: "Draws the covers for two newsletters you read. Nico commissioned her for the Luma posters.", platform: "instagram", handle: "sofiadraws", followers: 38700 },
+  { id: more.theo, name: "Theo Laurent", city: "Paris", org: null, role: "Film editor", bio: "Cut Jordan's last two shorts. Open to remote edits.", platform: "instagram", handle: "theocuts", followers: 12200 },
+  { id: more.grace, name: "Grace Liu", city: "Seattle", org: "Linear", role: "Engineer", bio: "Built the public roadmap pages. Rachel and Grace shared a dorm.", platform: "x", handle: "graceliu", followers: 8800 },
+  { id: more.omar, name: "Omar Haddad", city: "Toronto", org: "Haddad Capital", role: "Angel investor", bio: "Writes first checks into Toronto consumer startups.", platform: "linkedin", handle: "omarhaddad" },
+  { id: more.naomi, name: "Naomi Brooks", city: "Atlanta", org: null, role: "Newsletter writer", bio: "45k readers on a weekly creator-business newsletter. You follow her; no one in your network knows her.", platform: "x", handle: "naomibrooks", followers: 45200 },
+  { id: more.felix, name: "Felix Braun", city: "Berlin", org: "Supabase", role: "Developer relations", bio: "Runs the creator-tools track at two European conferences. Sam spoke on it last year.", platform: "x", handle: "felixbraun", followers: 19500 },
+  { id: more.aisha, name: "Aisha Rahman", city: "Toronto", org: null, role: "Event producer", bio: "Produces the Toronto Creator Week. Tara works with her every year.", platform: "instagram", handle: "aishaproduces", followers: 9300 },
+  { id: more.rachel, name: "Rachel Kim", city: "Toronto", org: null, role: "Friend", bio: "College friend. In your contacts; texts back fast.", platform: "contacts", handle: "rachelkim" },
+]
+
+function seedMoreNetwork(store: Store, user: UserRow) {
+  if (store.findIntro(EXTRA_MARKER)) return
+  for (const row of MORE_CAST) {
+    store.upsertPerson({ id: row.id, name: row.name, bio: row.bio, city: row.city, org: row.org, role: row.role, refreshed_at: "2026-12-05T18:00:00.000Z" })
+    store.setHandles(row.id, [{ platform: row.platform, handle: row.handle, followers: row.followers ?? null }])
+  }
+
+  // Every Connect state: imports with counts, an authorized X account, a saved Stan store.
+  for (const account of [
+    { provider: "import:instagram", externalId: "842" },
+    { provider: "import:linkedin", externalId: "517" },
+    { provider: "import:contacts", externalId: "231" },
+  ]) store.upsertAccount({ userId: user.id, provider: account.provider, externalId: account.externalId })
+
+  const request = store.listOpenRequests(user.id)[0] ?? store.insertRequest({
+    userId: user.id,
+    text: "Host an event for tech creators in Toronto",
+    goal: { kind: "event", purpose: "Host an event for tech creators in Toronto" },
+  })
+  const chat = store.findDmByUser(user.id) ?? store.createChat({ linqChatId: `web-${user.phone}`, kind: "dm", userId: user.id })
+  const say = (id: string, direction: "in" | "out", body: string, at: string, introId?: string) => {
+    store.insertMessage({ chatId: chat.id, senderId: direction === "in" ? user.person_id : null, direction, body, linqMessageId: id, introId: introId ?? null, createdAt: at })
+  }
+  const add = (row: IntroRow, lines: Array<[string, "in" | "out", string, string]>) => {
+    store.insertIntro(row)
+    for (const [id, direction, body, at] of lines) say(id, direction, body, at, row.id)
+  }
+  const id = (n: number) => `00000000-0000-4000-8000-00000000c0${n.toString(16).padStart(2, "0")}`
+
+  // Under review: the message is yours to edit before anything is sent.
+  add(intro(user.id, request.id, {
+    id: id(0x10), friend_id: person.luke, target_id: more.marcus, score: 0.86, status: "reviewing", channel: "imessage",
+    reason: "Luke was a guest on Marcus Webb's podcast and still trades messages with him.",
+    draft: "Luke, would you intro me to Marcus Webb? I'd love to talk about how creators sell on his show.",
+    user_yes_at: "2026-12-05T20:20:00.000Z",
+  }), [
+    ["seed-marcus-1", "out", "Luke has been on Marcus Webb's podcast. Want me to ask him for an intro?", "2026-12-05T20:18:00.000Z"],
+    ["seed-marcus-2", "in", "YES", "2026-12-05T20:20:00.000Z"],
+    ["seed-marcus-3", "out", "Here's the message I'd send Luke. Edit it, or send it as written.", "2026-12-05T20:20:30.000Z"],
+  ])
+
+  add(intro(user.id, request.id, {
+    id: id(0x11), friend_id: person.davies, target_id: more.elena, score: 0.79, status: "asking_friend", channel: "imessage",
+    reason: "Davies met Elena Rossi at a founder dinner and has her number.",
+    draft: "Elena, Davies thought you and Rohan should talk about creator partnerships.",
+    user_yes_at: "2026-12-05T17:40:00.000Z", friend_asked_at: "2026-12-05T17:41:00.000Z",
+  }), [
+    ["seed-elena-1", "out", "Davies knows Elena Rossi, who leads creator partnerships at Monzo. Ask him?", "2026-12-05T17:38:00.000Z"],
+    ["seed-elena-2", "in", "YES", "2026-12-05T17:40:00.000Z"],
+    ["seed-elena-3", "out", "Asked Davies. Nothing goes to Elena until he says yes.", "2026-12-05T17:41:00.000Z"],
+  ])
+
+  add(intro(user.id, request.id, {
+    id: id(0x12), friend_id: person.hana, target_id: more.kenji, score: 0.74, status: "proposed", channel: "x_dm",
+    reason: "Hana Ito and Kenji Tanaka follow each other on X.",
+    draft: "Hana, would you forward this from Rohan's X account? Kenji might enjoy the creator-tools map.",
+  }), [
+    ["seed-kenji-1", "out", "Hana follows Kenji at Figma and he follows back. Ask her to forward a short note from your X account?", "2026-12-05T13:05:00.000Z"],
+  ])
+
+  add(intro(user.id, request.id, {
+    id: id(0x13), friend_id: person.priya, target_id: more.zoe, score: 0.9, status: "connected", channel: "imessage",
+    reason: "Priya lived with Zoe Martin for two years. Zoe said yes.",
+    draft: "Zoe, Priya thought you and Rohan should meet about the creator community.",
+    user_yes_at: "2026-11-30T15:00:00.000Z", friend_asked_at: "2026-11-30T15:05:00.000Z", friend_answer: "yes",
+    target_asked_at: "2026-11-30T16:00:00.000Z", target_answer: "yes",
+  }), [
+    ["seed-zoe-1", "out", "Priya knows Zoe Martin, who leads community at Notion. Ask her?", "2026-11-30T14:50:00.000Z"],
+    ["seed-zoe-2", "in", "YES", "2026-11-30T15:00:00.000Z"],
+    ["seed-zoe-3", "out", "Zoe said yes. I opened a thread with you, Priya, and Zoe.", "2026-12-01T19:30:00.000Z"],
+  ])
+
+  add(intro(user.id, request.id, {
+    id: id(0x14), friend_id: person.maya, target_id: more.ibrahim, score: 0.58, status: "declined", channel: "imessage",
+    reason: "Maya met Ibrahim Khalil on a panel.", draft: "Ibrahim, Maya thought a short call about creator funding would be worth it.",
+    user_yes_at: "2026-11-29T15:00:00.000Z", friend_asked_at: "2026-11-29T15:05:00.000Z", friend_answer: "no",
+  }), [
+    ["seed-ibrahim-1", "out", "Maya knows Ibrahim Khalil, who runs a creator fund. Ask her?", "2026-11-29T14:45:00.000Z"],
+    ["seed-ibrahim-2", "out", "Maya passed on this one. I won't ask her again about Ibrahim.", "2026-11-30T09:10:00.000Z"],
+  ])
+
+  add(intro(user.id, request.id, {
+    id: id(0x15), friend_id: person.nico, target_id: more.sofia, score: 0.71, status: "approved", channel: "imessage",
+    reason: "Nico commissioned Sofia Reyes for the Luma posters.", draft: "Sofia, Nico said you'd be the right person to illustrate the event poster.",
+    user_yes_at: "2026-12-05T21:30:00.000Z",
+  }), [
+    ["seed-sofia-1", "out", "Nico worked with Sofia Reyes on the Luma posters. Ask him to introduce you?", "2026-12-05T21:28:00.000Z"],
+    ["seed-sofia-2", "in", "YES", "2026-12-05T21:30:00.000Z"],
+  ])
+
+  add(intro(user.id, request.id, {
+    id: id(0x16), friend_id: person.jordan, target_id: more.theo, score: 0.52, status: "expired", channel: "imessage",
+    reason: "Jordan Hale cut two films with Theo Laurent.", draft: "Theo, Jordan thought you'd want to edit a short for the event.",
+    user_yes_at: "2026-11-26T15:00:00.000Z", friend_asked_at: "2026-11-26T15:05:00.000Z",
+  }), [
+    ["seed-theo-1", "out", "Jordan didn't reply about Theo Laurent in three days, so I closed this one. Want me to try someone else?", "2026-11-29T15:05:00.000Z"],
+  ])
+
+  add(intro(user.id, request.id, {
+    id: id(0x17), friend_id: more.rachel, target_id: more.grace, score: 0.83, status: "connected", channel: "imessage",
+    reason: "Rachel Kim and Grace Liu shared a dorm. Grace is glad to chat.",
+    draft: "Grace, Rachel thought you and Rohan should compare notes on public roadmaps.",
+    user_yes_at: "2026-12-03T14:00:00.000Z", friend_asked_at: "2026-12-03T14:05:00.000Z", friend_answer: "yes",
+    target_asked_at: "2026-12-03T15:00:00.000Z", target_answer: "yes",
+  }), [
+    ["seed-grace-1", "out", "Rachel knows Grace Liu, who builds roadmap pages at Linear. Ask her?", "2026-12-03T13:50:00.000Z"],
+    ["seed-grace-2", "in", "YES", "2026-12-03T14:00:00.000Z"],
+    ["seed-grace-3", "out", "Grace said yes. I opened a thread with you, Rachel, and Grace.", "2026-12-04T10:15:00.000Z"],
+  ])
+
+  add(intro(user.id, request.id, {
+    id: id(0x18), friend_id: person.luke, target_id: more.omar, score: 0.76, status: "asking_target", channel: "imessage",
+    reason: "Luke knows Omar Haddad, who invests in Toronto consumer startups.",
+    draft: "Omar, Luke thought you and Rohan should talk about StanOS.",
+    user_yes_at: "2026-12-04T15:00:00.000Z", friend_asked_at: "2026-12-04T15:05:00.000Z", friend_answer: "yes", target_asked_at: "2026-12-04T16:00:00.000Z",
+  }), [
+    ["seed-omar-1", "out", "Luke is handling it. I'll let you know if it comes together.", "2026-12-04T16:02:00.000Z"],
+  ])
+
+  // No one in your network reaches her, so the message is yours to send.
+  add(intro(user.id, request.id, {
+    id: id(0x19), friend_id: null, target_id: more.naomi, score: 0.48, status: "proposed", channel: "manual",
+    reason: "You follow Naomi Brooks, and her newsletter covers exactly this. No shared contacts.",
+    draft: "Hi Naomi, I'm Rohan. I'm building StanOS, which maps warm paths between creators. Your issue on creator business models is the best thing I've read on it. Open to a short chat?",
+  }), [
+    ["seed-naomi-1", "out", "No one you know can reach Naomi Brooks, but you follow her. I drafted a note you can send yourself.", "2026-12-05T12:30:00.000Z"],
+  ])
+
+  add(intro(user.id, request.id, {
+    id: id(0x1a), friend_id: person.sam, target_id: more.felix, score: 0.68, status: "waiting_target", channel: "imessage",
+    reason: "Sam spoke at Felix Braun's conference track last year.",
+    draft: "Felix, Sam thought you and Rohan should talk about the creator-tools track.",
+    user_yes_at: "2026-12-02T18:00:00.000Z", friend_asked_at: "2026-12-02T18:05:00.000Z", friend_answer: "yes", waiting_since: "2026-12-03T09:00:00.000Z",
+  }), [
+    ["seed-felix-1", "out", "Sam is handling it. I'll let you know if it comes together.", "2026-12-03T09:00:00.000Z"],
+  ])
+
+  add(intro(user.id, request.id, {
+    id: id(0x1b), friend_id: person.tara, target_id: more.aisha, score: 0.87, status: "connected", channel: "imessage",
+    reason: "Tara Singh works with Aisha Rahman on Creator Week every year.",
+    draft: "Aisha, Tara thought you and Rohan should talk about a StanOS session at Creator Week.",
+    user_yes_at: "2026-12-03T21:00:00.000Z", friend_asked_at: "2026-12-03T21:05:00.000Z", friend_answer: "yes",
+    target_asked_at: "2026-12-03T22:00:00.000Z", target_answer: "yes",
+  }), [
+    ["seed-aisha-1", "out", "Tara works with Aisha Rahman, who produces Toronto Creator Week. Ask her?", "2026-12-03T20:50:00.000Z"],
+    ["seed-aisha-2", "in", "YES", "2026-12-03T21:00:00.000Z"],
+    ["seed-aisha-3", "out", "Aisha said yes. I opened a thread with you, Tara, and Aisha.", "2026-12-04T14:00:00.000Z"],
+  ])
+
+  say("seed-stan-4", "in", "Who could get me into Toronto Creator Week?", "2026-12-05T23:50:00.000Z")
+  say("seed-stan-5", "out", "Tara already got you Aisha Rahman, who produces it. I'd also ask Omar Haddad about sponsors; Luke is asking him now.", "2026-12-05T23:50:40.000Z")
+
+  // Marks the second wave as written, so a refresh never repeats it.
+  add(intro(user.id, request.id, {
+    id: EXTRA_MARKER, friend_id: person.priya, target_id: more.marcus, score: 0.3, status: "skipped", channel: "imessage",
+    reason: "Second wave marker.", draft: "",
+  }), [])
 }

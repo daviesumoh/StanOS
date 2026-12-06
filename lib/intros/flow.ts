@@ -1,6 +1,9 @@
 import { createHash, randomUUID } from "node:crypto"
-import type { Goal } from "@/lib/ranking/parse-request.ts"
-import { purposeOf } from "./wording"
+import { randomBytes } from "node:crypto"
+import { publicUrl } from "@/lib/cards/cards"
+import { cacheSet } from "@/lib/cache"
+import { purposeFor } from "./wording"
+import { rememberVia, viaFriendDraft, viaOf, voucherOf, vouchedDraft } from "@/lib/intros/via"
 import { network } from "@/lib/tools/network-data"
 import { safeFirstName } from "@/lib/ranking/safe-text.ts"
 import { fixturePerson } from "@/lib/directory"
@@ -58,6 +61,7 @@ export function saveProposed(store: Store, userId: string, requestId: string | n
     const existing = store.findIntro(id)
     if (existing && !(existing.user_id === userId && existing.status === "proposed")) id = randomUUID()
     const row = store.insertIntro(blankIntro({ id, userId, requestId, path }))
+    if (path.via_id) rememberVia(row.id, path.via_id)
     if (!top || row.score > top.score) top = row
   }
   return top
@@ -166,6 +170,9 @@ export async function sendAsk(input: {
 }
 
 export function askDraft(store: Store, intro: IntroRow, requesterName: string): string {
+  if (viaOf(intro.id)) return viaFriendDraft(store, intro, requesterName)
+  const voucher = voucherOf(intro.id)
+  if (voucher) return vouchedDraft(store, intro, requesterName, voucher)
   return friendAskText(store, intro, requesterName)
 }
 
@@ -182,6 +189,8 @@ export async function openIntro(input: { store: Store; intro: IntroRow; messenge
     return "That's you! Text me who you'd like to meet."
   }
   const result = await openIntroCore(input)
+  // An email intro hasn't connected anyone yet: the brief waits for a real chat.
+  if (/is emailing/.test(result)) return result
   try {
     const intro = input.store.findIntro(input.intro.id) ?? input.intro
     const { briefs } = await import("./brief")
@@ -234,12 +243,14 @@ async function openIntroCore(input: {
   const targetEmail = network.handles.find((h) => h.person_id === intro.target_id && h.platform === "email")?.handle
   if (friend?.phone && targetEmail && requester?.phone) {
     const t = safeFirstName(target?.name, "there"), r = safeFirstName(requester.name, "my friend"), f = safeFirstName(friend.name, "your friend")
-    const goal = intro.request_id ? (input.store.findRequest(intro.request_id)?.goal as Partial<Goal> | null) : null
-    const about = purposeOf(goal)
+    const about = purposeFor(input.store, intro)
     const reach = requester.email ? "" : `\n\nYou can reach ${r} at ${requester.phone}.`
     const body = `Hi ${t},\n\nI'd love to introduce you to ${requester.name ?? r}${about ? `, who'd like to connect about ${about}` : ""}. I think you two would get along.${reach}\n\n${r}, meet ${t}. I'll let you two take it from here!\n\n${f}`
     const mailto = `mailto:${encodeURIComponent(targetEmail)}?${[requester.email ? `cc=${encodeURIComponent(requester.email)}` : "", `subject=${encodeURIComponent(`Intro: ${t} <> ${r}`)}`, `body=${encodeURIComponent(body)}`].filter(Boolean).join("&")}`
-    await input.messenger.send(friend.phone, `${t} isn't on StanOS, so here's an intro email ready to send from you${requester.email ? ` (${r} is cc'd)` : ""}. Tap to open it in Mail, edit anything, and send:\n${mailto}`)
+    // A short link that opens Mail with it filled in (the raw mailto: is a wall of %20s).
+    const code = randomBytes(5).toString("hex")
+    cacheSet("mailto", code, mailto, 30 * 86_400_000)
+    await input.messenger.send(friend.phone, `${t} isn't on StanOS, so I wrote an intro email for you to send${requester.email ? ` (${r} is cc'd)` : ""}. Tap to open it in Mail, edit anything, and send:\n${publicUrl()}/m/${code}`)
     input.store.updateIntro(intro.id, { status: "connected", channel: "manual" })
     // The caller texts this to the requester.
     return `${f} is emailing ${t} to introduce you${requester.email ? `, cc'ing you at ${requester.email}` : ""}. You'll hear from ${t} directly if they're keen.`

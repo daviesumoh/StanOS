@@ -31,7 +31,7 @@ const GENERIC = {
 
 export default async function ExportPage({ searchParams }: { searchParams: Promise<{ token?: string; error?: string; source?: string }> }) {
   const { token, error, source } = await searchParams
-  const copy = (source && SOURCES[source]) || GENERIC
+  const copy = (source && Object.hasOwn(SOURCES, source) && SOURCES[source]) || GENERIC
   return (
     <ConnectForm title={copy.title} lede={copy.lede}>
       <FormError>{error}</FormError>

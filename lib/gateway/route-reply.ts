@@ -1,4 +1,5 @@
 import { fixturePerson } from "@/lib/directory"
+import { handOff } from "@/lib/intros/via"
 import type { IntroRow, Store, UserRow } from "@/lib/db/memory"
 import { targetAskText } from "@/lib/intros/wording"
 import { isCancel, isSend, reviseDraft, type Reviser } from "@/lib/intros/revise"
@@ -30,6 +31,16 @@ export async function routeShortReply(input: {
       await tellUser(store, ask.user_id, next?.text ?? "They said no, and I don't have another path.", next?.introId ?? null, messenger)
       return { reply: "Got it. I won't ask again.", introId: null }
     }
+    // Two hops: this friend vouched; now ask the person who knows the target (lib/intros/via.ts).
+    const via = handOff(store, ask)
+    if (via) {
+      const moved = store.findIntro(ask.id) as IntroRow
+      const requester = store.findUserById(ask.user_id)
+      const viaName = fixturePerson(via)?.name?.split(/\s+/)[0] ?? "them"
+      const sent = await sendAsk({ store, intro: moved, to: "friend", draft: askDraft(store, moved, requester?.name ?? "a friend"), messenger, now })
+      if (requester) await tellUser(store, requester.id, `${user.name ?? "Your friend"} is in. I'm asking ${viaName} now.`, null, messenger)
+      return { reply: sent.waiting ? `Thanks! ${viaName} has another ask open, so I'll ask when it clears.` : `Thanks! I'll ask ${viaName} and say you suggested it.`, introId: null }
+    }
     store.updateIntro(ask.id, { friend_answer: "yes" })
     const target = fixturePerson(ask.target_id)
     const requester = store.findUserById(ask.user_id)
@@ -52,7 +63,7 @@ export async function routeShortReply(input: {
     }
     const opened = await openIntro({ store, intro: store.findIntro(ask.id) as IntroRow, messenger })
     if (requester) await messenger.send(requester.phone, opened)
-    return { reply: "Thanks. I'll pass the intro along.", introId: null }
+    return { reply: /is emailing/.test(opened) ? "Thanks! Send that email when you're ready, and they'll take it from there." : "Thanks. I'll pass the intro along.", introId: null }
   }
 
   if (ask && ask.target_id === user.person_id && ask.status === "asking_target") {

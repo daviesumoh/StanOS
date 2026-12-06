@@ -20,7 +20,9 @@ export function Avatar({ name, size = 32 }: { name: string; size?: number }) {
   return <span aria-hidden className="avatar" style={style}>{initialsOf(name)}</span>
 }
 
-export type Tone = "attention" | "progress" | "done" | "closed"
+import type { Tone as ThreadTone } from "@/lib/account/thread-tone"
+
+export type Tone = ThreadTone
 
 export function StatusBadge({ tone, children }: { tone: Tone; children: ReactNode }) {
   return <span className="badge" data-tone={tone}><span className="status-dot" />{children}</span>

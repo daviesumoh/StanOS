@@ -66,6 +66,17 @@ function filesFromParts(parts: Part[] | undefined): InboundImage[] {
     .map((p) => ({ url: p.url!, id: p.id ?? null, mimeType: p.mime_type ?? (/\.vcf(\?|$)/i.test(p.filename ?? p.name ?? p.url ?? "") ? "text/vcard" : null) }))
 }
 
+export type InboundReaction = { eventId: string; chatId: string; messageId: string; type: string; from: string; at: string }
+
+/** A Linq reaction.added (a tapback). Null for anything else, or a reaction StanOS made. */
+export function parseReaction(body: unknown): InboundReaction | null {
+  const p = body as { event_type?: string; event_id?: string; data?: { chat_id?: string; message_id?: string; reaction_type?: string; is_from_me?: boolean; from?: string; from_handle?: { handle?: string }; reacted_at?: string } }
+  if (p?.event_type !== "reaction.added" || !p.data || p.data.is_from_me) return null
+  const from = p.data.from_handle?.handle ?? p.data.from
+  if (!p.event_id || !p.data.chat_id || !p.data.message_id || !p.data.reaction_type || !from) return null
+  return { eventId: p.event_id, chatId: p.data.chat_id, messageId: p.data.message_id, type: p.data.reaction_type, from, at: p.data.reacted_at ?? new Date().toISOString() }
+}
+
 /** Reads a Linq message.received body. Supports the 2026-02-03 and 2025-01-01 shapes. */
 export function parseInbound(body: unknown): { kind: "message"; message: InboundMessage } | { kind: "ignore"; eventType: string } {
   const payload = body as Payload
