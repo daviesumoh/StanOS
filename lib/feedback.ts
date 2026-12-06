@@ -1,0 +1,81 @@
+// Feedback on StanOS's replies, for evals and for StanOS itself.
+//   - A tapback on a StanOS message (Linq reaction.added): 👍 ❤️ ‼️ count as good; 👎 and ❓ ask
+//     "What should I have said?" and the next text is saved as the reason.
+//   - "feedback: <anything>" saves a note on the last reply.
+// Each entry is one line in <data>/feedback.jsonl: the reply, the text it answered, the rating
+// and the comment. A user's recent comments go into the agent's instructions for them.
+
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs"
+import path from "node:path"
+import { cacheGet, cacheSet, dataDir } from "@/lib/cache"
+import type { MessageRow, Store, UserRow } from "@/lib/db/memory"
+
+export type Rating = "good" | "bad" | "unclear" | "funny"
+export type FeedbackEntry = { at: string; user_id: string; rating: Rating | null; reaction: string | null; reply: string | null; asked: string | null; comment: string | null }
+
+const file = () => path.join(dataDir(), "feedback.jsonl")
+const RATING: Record<string, Rating> = { like: "good", love: "good", emphasize: "good", dislike: "bad", question: "unclear", laugh: "funny" }
+
+export function logFeedback(e: FeedbackEntry): void {
+  try {
+    mkdirSync(path.dirname(file()), { recursive: true })
+    appendFileSync(file(), JSON.stringify(e) + "\n")
+  } catch (error) { console.warn(`[feedback] not saved: ${String(error).slice(0, 120)}`) }
+}
+
+export function readFeedback(limit = 500): FeedbackEntry[] {
+  if (!existsSync(file())) return []
+  return readFileSync(file(), "utf8").trim().split("\n").filter(Boolean).slice(-limit).map((l) => JSON.parse(l) as FeedbackEntry)
+}
+
+/** The StanOS reply a reaction is on, and the text it answered. */
+function context(store: Store, chatLinqId: string, reacted: MessageRow | null): { reply: string | null; asked: string | null } {
+  const chat = store.findChatByLinqId(chatLinqId)
+  const msgs = chat ? store.snapshot().messages.filter((m) => m.chat_id === chat.id).sort((a, b) => a.created_at.localeCompare(b.created_at)) : []
+  // A reply split into bubbles stores the last bubble's id: fall back to the latest StanOS message.
+  const reply = reacted ?? [...msgs].reverse().find((m) => m.direction === "out") ?? null
+  const before = reply ? [...msgs].reverse().find((m) => m.direction === "in" && m.created_at <= reply.created_at) : null
+  return { reply: reply?.body ?? null, asked: before?.body ?? null }
+}
+
+/**
+ * A tapback. Returns what StanOS should text back, if anything: only for 👎 and ❓, asking why.
+ * Reactions to messages people sent each other, or by StanOS itself, are ignored.
+ */
+export function onReaction(store: Store, input: { user: UserRow; chatLinqId: string; messageLinqId: string; type: string; now: Date }): string | null {
+  const reacted = store.findMessageByLinqId(input.messageLinqId)
+  if (reacted && reacted.direction !== "out") return null
+  const rating = RATING[input.type] ?? null
+  const ctx = context(store, input.chatLinqId, reacted)
+  const entry: FeedbackEntry = { at: input.now.toISOString(), user_id: input.user.id, rating, reaction: input.type, reply: ctx.reply, asked: ctx.asked, comment: null }
+  if (rating === "bad" || rating === "unclear") {
+    cacheSet("feedback-why", input.user.id, entry, 15 * 60_000)
+    return rating === "bad" ? "Thanks for flagging that. What should I have said?" : "What was unclear? Tell me and I'll do better."
+  }
+  logFeedback(entry)
+  return null
+}
+
+/** The reply to "What should I have said?", or "feedback: …". Null if the text is neither. */
+export function feedbackText(store: Store, user: UserRow, text: string, now: Date): string | null {
+  const explicit = text.match(/^\s*(?:feedback|note to stanos|stanos feedback)\s*[:\-]\s*([^]+)$/i)?.[1]
+  const pending = cacheGet<FeedbackEntry>("feedback-why", user.id)
+  if (!explicit && !pending) return null
+  if (pending) cacheSet("feedback-why", user.id, null, 1)
+  const base = pending ?? (() => {
+    const chat = store.findDmByUser(user.id)
+    const ctx = chat ? context(store, chat.linq_chat_id, null) : { reply: null, asked: null }
+    return { at: now.toISOString(), user_id: user.id, rating: null, reaction: null, reply: ctx.reply, asked: ctx.asked, comment: null } as FeedbackEntry
+  })()
+  const comment = (explicit ?? text).trim().slice(0, 500)
+  logFeedback({ ...base, at: now.toISOString(), comment })
+  remember(user.id, comment)
+  return "Got it, thanks. I'll keep that in mind."
+}
+
+/** A user's recent feedback, kept for the agent's instructions (lib/agent/run.ts). */
+function remember(userId: string, comment: string): void {
+  const notes = [...(cacheGet<string[]>("feedback-notes", userId) ?? []), comment].slice(-5)
+  cacheSet("feedback-notes", userId, notes, 90 * 86_400_000)
+}
+export const feedbackNotes = (userId: string) => cacheGet<string[]>("feedback-notes", userId) ?? []

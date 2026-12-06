@@ -6,6 +6,7 @@ import { CARD_COMMAND, cardCommand, GROUP_COMMAND, groupCommand, routeCard, rout
 import { CONNECT_GOOGLE, startGoogleConnect } from "@/lib/sync/flow"
 import { CONNECT_EVENTBRITE, startEventbriteConnect } from "@/lib/sync/eventbrite"
 import { resetCommand, testingFresh } from "@/lib/onboarding/reset"
+import { feedbackText } from "@/lib/feedback"
 import { CONNECT_STAN, MY_STAN, SEND_LINK, connectStan, myStan, sendStanLink } from "@/lib/stan/links"
 import { RESEARCH_COMMAND, queueResearch } from "@/lib/enrich/research"
 import { CONTACTS_ASK, CONTACTS_HOW, importContactFiles } from "@/lib/onboarding/contacts"
@@ -144,6 +145,9 @@ async function decideReply(input: {
     const status = input.store.findIntro(intro.id)?.status
     if (status === "proposed" || status === "reviewing") return { text: "Open your StanOS thread to start a new request.", introId: intro.id }
   }
+  // Feedback (lib/feedback.ts): the answer to "What should I have said?", or "feedback: …".
+  const fb = feedbackText(input.store, input.user, input.text, input.now)
+  if (fb) return { text: fb, introId: null }
   // Team testing: "/reset" and "/team" (lib/onboarding/reset.ts).
   const reset = resetCommand(input.store, input.user.phone, input.text)
   if (reset) return { text: reset, introId: null }
