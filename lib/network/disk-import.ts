@@ -29,6 +29,16 @@ type Tie = {
 /** The subset of lib/tools/network-data.ts's Network that is copied. */
 export type DiskNetwork = { people: Person[]; handles: Handle[]; follows: Follow[]; users: User[]; connections: Tie[] }
 
+/**
+ * Adds the users of the conversation store (store.json) that the network doesn't list: people
+ * who signed up by text after the server started get a store user, and their ties are saved
+ * under that user's id. Users are matched by id; the network's own entry wins.
+ */
+export function withStoreUsers(net: DiskNetwork, store: { users?: unknown }): DiskNetwork {
+  const extra = (Array.isArray(store.users) ? store.users as User[] : []).filter((u) => !net.users.some((n) => n.id === u.id))
+  return { ...net, users: [...net.users, ...extra.map((u) => ({ id: u.id, person_id: u.person_id, phone: u.phone, name: u.name ?? null }))] }
+}
+
 export type DiskMigration = {
   /** One raw import per user, for parseImport. */
   imports: Array<Record<string, unknown>>
