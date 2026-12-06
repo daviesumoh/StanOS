@@ -3,6 +3,7 @@
 // reads and writes; changes queue here and are saved in order.
 
 import type postgres from "postgres"
+import { db } from "@/lib/db/client"
 
 /** A value the database refuses (SQLSTATE classes 22 and 23): retrying can't help. */
 export function isRefusal(e: unknown): boolean {
@@ -89,4 +90,25 @@ export class WriteQueue<T> {
     this.timer = setTimeout(() => { this.timer = null; void this.flush() }, ms)
     this.timer.unref?.()
   }
+}
+
+type Refusals<T extends readonly [string, ...unknown[]]> = { refused: Array<{ op: T[0]; code: string }> }
+
+/**
+ * A queue that saves each batch in one transaction a quarter-second after the first change. It
+ * logs, under `label`, the kind and code of each refused change and the code of each failed try:
+ * never the values, which are people's data.
+ */
+export function postgresWrites<T extends readonly [string, ...unknown[]]>(
+  label: string,
+  apply: (tx: postgres.TransactionSql, batch: T[]) => Promise<Refusals<T>>,
+): WriteQueue<T> {
+  const queue: WriteQueue<T> = new WriteQueue<T>(async (batch) => {
+    const { refused } = await db().begin((tx) => apply(tx, batch))
+    for (const r of refused) console.warn(`[${label}] Postgres refused a ${r.op} change (${r.code}); it is kept in memory only`)
+  }, {
+    delayMs: 250,
+    onError: (e, failures) => console.error(`[${label}] saving ${queue.pending} changes to Postgres failed (try ${failures}), retrying: ${(e as { code?: string })?.code ?? (e as Error)?.message}`),
+  })
+  return queue
 }

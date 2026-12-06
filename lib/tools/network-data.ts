@@ -16,7 +16,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import path from "node:path"
 import { dataDir, onShutdown, persistent, usesPostgres } from "@/lib/cache"
 import { db } from "@/lib/db/client"
-import { WriteQueue } from "@/lib/db/write-behind"
+import { postgresWrites, type WriteQueue } from "@/lib/db/write-behind"
 import { applyNetworkOps, loadNetwork, type NetworkOp } from "@/lib/network/network-store"
 import seed from "@/fixtures/network.json"
 import { parseTeam, teamNetwork } from "@/lib/demo/team.ts"
@@ -206,14 +206,7 @@ export function toDatabaseOp(op: Op, handles: Network["handles"] = network.handl
 let writes: WriteQueue<NetworkOp> | null = null
 function databaseWrites(): WriteQueue<NetworkOp> {
   if (writes) return writes
-  writes = new WriteQueue<NetworkOp>(async (batch) => {
-    const { refused } = await db().begin((tx) => applyNetworkOps(tx, batch))
-    // Only the kind of change and the error code: never the values, which are people's data.
-    for (const r of refused) console.warn(`[network] Postgres refused a ${r.op} change (${r.code}); it is kept in memory only`)
-  }, {
-    delayMs: 250,
-    onError: (e, failures) => console.error(`[network] saving ${writes?.pending} changes to Postgres failed (try ${failures}), retrying: ${(e as { code?: string })?.code ?? (e as Error)?.message}`),
-  })
+  writes = postgresWrites<NetworkOp>("network", applyNetworkOps)
   onShutdown(() => writes?.flush())
   return writes
 }
