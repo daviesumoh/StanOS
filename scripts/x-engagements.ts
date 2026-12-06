@@ -1,0 +1,97 @@
+// Read every X account we have a handle for through X API v2, and save what it says about the
+// people we know: each handle's X id and followers, bios where missing, affiliate badges, and
+// replies, quotes, reposts and mentions between known people (lib/network/save-engagements.ts).
+//
+//   npm run x-engagements                       # dry run: reads X, saves nothing
+//   npm run x-engagements -- --write [--pages=1] [--limit=200]
+//
+// Needs DATABASE_URL and X_BEARER_TOKEN. One lookup per 100 handles, then --pages calls of 100
+// posts per public account. Saves every 100 accounts in its own transaction, so a stop part way
+// keeps what was saved. Prints counts only, never post text.
+
+import { db } from "../lib/db/client.ts"
+import { engagementsFromTimeline, type XProfile } from "../lib/ingest/x-posts.ts"
+import { saveXActivity, type XActivity } from "../lib/network/save-engagements.ts"
+import { XApiError, xPublic } from "../lib/x/public.ts"
+
+const args = process.argv.slice(2)
+const write = args.includes("--write")
+const num = (name: string, fallback: number) => {
+  const raw = args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3)
+  const n = raw === undefined ? fallback : Number(raw)
+  if (!Number.isInteger(n) || n < 1) { console.error(`--${name} must be a whole number of at least 1`); process.exit(2) }
+  return n
+}
+const pages = num("pages", 1)
+const limit = num("limit", 100_000)
+if (!process.env.DATABASE_URL) { console.error("DATABASE_URL is not set"); process.exit(2) }
+if (!process.env.X_BEARER_TOKEN) { console.error("X_BEARER_TOKEN is not set"); process.exit(2) }
+
+const BATCH = 100
+const CONCURRENCY = 4
+
+async function main() {
+  const sql = db()
+  const x = xPublic({ token: process.env.X_BEARER_TOKEN! })
+  try {
+    const handles = (await sql<{ handle: string }[]>`
+      select handle from handles where platform = 'x' order by handle limit ${limit}`).map((h) => h.handle)
+    // Handles saved from old exports can be longer than X allows today; X would refuse the batch.
+    const usable = handles.filter((h) => /^\w{1,15}$/.test(h))
+    console.log(`${handles.length} X handles, ${usable.length} usable${write ? "" : " (dry run)"}`)
+
+    const totals = { looked_up: 0, missing: 0, protected: 0, unreadable: 0, posts_pages: 0, with_bio: 0, with_badge: 0, engagement_rows: 0 }
+    const byKind: Record<string, number> = {}
+    const saved = { profiles_matched: 0, ids_conflicting: 0, bios_added: 0, affiliations: 0, engagements_saved: 0, engagements_unknown_target: 0, unknown_authors: 0 }
+
+    for (let i = 0; i < usable.length; i += BATCH) {
+      const { profiles, missing } = await x.lookup(usable.slice(i, i + BATCH))
+      totals.looked_up += profiles.length
+      totals.missing += missing.length
+      totals.with_bio += profiles.filter((p) => p.bio).length
+      totals.with_badge += profiles.filter((p) => p.affiliation).length
+
+      const activity: XActivity = { profiles, engagements: [] }
+      const open = profiles.filter((p) => !p.protected)
+      totals.protected += profiles.length - open.length
+      await pool(open, CONCURRENCY, async (p: XProfile) => {
+        try {
+          const raw = await x.posts(p.id, pages)
+          totals.posts_pages += raw.length
+          const rows = engagementsFromTimeline(p.id, raw)
+          for (const r of rows) byKind[r.kind] = (byKind[r.kind] ?? 0) + r.count
+          totals.engagement_rows += rows.length
+          activity.engagements.push({ from_user_id: p.id, rows })
+        } catch (e) {
+          // An account X won't show (suspended, or private since the lookup) is skipped. Anything
+          // about our own access (credits, token, rate limit) stops the run.
+          if (e instanceof XApiError && [403, 404].includes(e.status)) { totals.unreadable++; return }
+          throw e
+        }
+      })
+      if (write) {
+        const s = await saveXActivity(sql, activity)
+        for (const k of Object.keys(saved) as (keyof typeof saved)[]) saved[k] += s[k]
+      }
+      console.log(`  ${Math.min(i + BATCH, usable.length)}/${usable.length} accounts read`)
+    }
+
+    console.log("\nRead from X:", totals)
+    console.log("Engagement in the posts read, by kind (posts):", byKind)
+    if (write) console.log("Saved:", saved)
+  } finally {
+    await sql.end()
+  }
+}
+
+async function pool<T>(items: T[], size: number, work: (item: T) => Promise<void>) {
+  let next = 0
+  await Promise.all(Array.from({ length: Math.min(size, items.length) }, async () => {
+    while (next < items.length) await work(items[next++])
+  }))
+}
+
+main().catch((e) => {
+  console.error(e instanceof Error ? e.message : e)
+  process.exit(1)
+})

@@ -59,8 +59,10 @@ export function xPublic(o: XPublicOptions) {
       if (!type.includes("json")) throw new XApiError(res.status, `X ${res.status}: reply is not JSON (${type || "no content type"})`)
       const body = (await res.json()) as unknown
       if (!res.ok) {
-        const title = typeof body === "object" && body && "title" in body ? String((body as { title: unknown }).title) : "request refused"
-        throw new XApiError(res.status, `X ${res.status}: ${title}`)
+        const problem = (typeof body === "object" && body ? body : {}) as { title?: unknown; detail?: unknown }
+        const title = typeof problem.title === "string" ? problem.title : "request refused"
+        const detail = typeof problem.detail === "string" ? ` (${problem.detail})` : ""
+        throw new XApiError(res.status, `X ${res.status}: ${title}${detail}`)
       }
       return body
     }
