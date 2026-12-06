@@ -6,6 +6,7 @@
 // - load_event: reads the public event page (lib/ingest/load-event.ts), turns hosts and
 //   featured guests into people, and ranks paths to them. STANOS_EVENTS=stub keeps the stub.
 
+import { guestsFromImages } from "@/lib/ingest/vision"
 import { createHash } from "node:crypto"
 import type { Store } from "@/lib/db/memory"
 import { cached, localEmbedder, type Embedder } from "@/lib/embed/embedder.ts"
@@ -66,8 +67,8 @@ export async function runTool<K extends ToolName>(
     return recordOutcome(store, ctx, input as RecordOutcomeInput) as ToolOutput[K]
   }
   if (name === "load_event" && (deps.fetch || process.env.STANOS_EVENTS !== "stub")) {
-    const url = (input as ToolInput["load_event"]).url
-    if (url) return (await loadEventTool(store, ctx, url, deps.fetch)) as unknown as ToolOutput[K]
+    const { url, images } = input as ToolInput["load_event"] & { images?: string[] }
+    if (url || images?.length) return (await loadEventTool(store, ctx, url ?? "", deps.fetch, images ?? [])) as unknown as ToolOutput[K]
   }
   return callStub(name, ctx, input)
 }
@@ -150,15 +151,32 @@ function personFor(c: Contact): string | null {
   return id
 }
 
-export async function loadEventTool(store: Store, ctx: ToolContext, url: string, fetchImpl?: Fetch): Promise<LiveEventOutput> {
+export async function loadEventTool(store: Store, ctx: ToolContext, url: string, fetchImpl?: Fetch, images: string[] = []): Promise<LiveEventOutput> {
   // Successful reads are cached for an hour: the same link from several people is one fetch.
-  const page = normalizeUrl(url)
-  let ev = cacheGet<LoadedEvent>("event", page)
-  if (!ev) {
+  const page = url ? normalizeUrl(url) : ""
+  let ev = page ? cacheGet<LoadedEvent>("event", page) : null
+  if (!ev && page) {
     ev = await loadEvent(page, fetchImpl)
     if (ev.title) cacheSet("event", page, ev, HOUR)
   }
-  const eventId = `00000000-0000-4000-b000-${createHash("sha256").update(url).digest("hex").slice(0, 12)}`
+  // Guest-list screenshots (lib/ingest/vision.ts) add whoever the page doesn't show.
+  let fromShots = 0
+  if (images.length) {
+    const shot = await guestsFromImages(images)
+    const base: LoadedEvent = ev?.title ? ev : { site: null, title: ev?.title || "That event", start_at: null, place: null, hosts: [], guests: [], guest_count: null, needs_screenshot: false }
+    const key = (c: { name: string | null; handles: { handle: string }[] }) => (c.handles[0]?.handle ?? c.name ?? "").toLowerCase()
+    const have = new Set([...base.hosts, ...base.guests].map(key))
+    const added = shot.filter((c) => key(c) && !have.has(key(c)))
+    fromShots = added.length
+    ev = { ...base, guests: [...base.guests, ...added], needs_screenshot: shot.length === 0 && base.needs_screenshot }
+    if (page && ev.title) cacheSet("event", page, ev, HOUR)
+    if (!shot.length && !base.hosts.length && !base.guests.length) {
+      return { event_id: "", title: "", attendee_ids: [], intros: [], needs_screenshot: true,
+        summary: "I couldn't read any names in that screenshot. Try one zoomed in on the guest list?" }
+    }
+  }
+  if (!ev) ev = await loadEvent(page, fetchImpl)
+  const eventId = `00000000-0000-4000-b000-${createHash("sha256").update(url || images.join(",")).digest("hex").slice(0, 12)}`
   if (!ev.title) {
     return { event_id: eventId, title: "", attendee_ids: [], intros: [], needs_screenshot: true,
       summary: "I couldn't read that event page. Send me a screenshot of the guest list and I'll check who you can meet." }
@@ -177,7 +195,7 @@ export async function loadEventTool(store: Store, ctx: ToolContext, url: string,
   const shown = ev.hosts.length + ev.guests.length
   // Some events hide the count (0 or missing); never say "3 of 0".
   const total = Math.max(ev.guest_count ?? 0, shown)
-  lines.push(total > shown ? `${ev.title}: I can see ${shown} of ${total} people going.` : `${ev.title}: I can see ${shown} people going.`)
+  lines.push(total > shown ? `${ev.title}: I can see ${shown} of ${total} people going.` : `${ev.title}: I can see ${shown} people going${fromShots ? ` (${fromShots} from your screenshot)` : ""}.`)
   if (known.length) {
     const names = known.map(name).filter(Boolean).slice(0, 3)
     if (names.length) lines.push(`You already know ${names.join(", ")}.`)
@@ -186,7 +204,7 @@ export async function loadEventTool(store: Store, ctx: ToolContext, url: string,
   if (top) {
     const target = handleOf(top.target_id) ? `@${handleOf(top.target_id)}` : (name(top.target_id) ?? "them")
     lines.push(proposal({ user: "you", friend: name(top.friend_id) ?? undefined, target, reason: top.reason, purpose: "meeting up at the event", alternatives: intros.length - 1 }))
-  } else if (ev.needs_screenshot) {
+  } else if (ev.needs_screenshot && !fromShots) {
     lines.push("Nobody you can reach on the public list. Screenshot the full guest list and send it to me, and I'll check again.")
   } else {
     lines.push("Nobody on the list is connected to your network yet.")
