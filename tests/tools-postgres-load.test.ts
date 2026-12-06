@@ -45,30 +45,30 @@ describe("tools after a load from Postgres", () => {
   test("users loaded after the tools were imported count as users", async () => {
     const { callStub } = await import("@/lib/tools/stubs")
     await loadAsFromPostgres()
-    const found = callStub("lookup_person", { userId: "pl-u-alice", now: new Date() }, { name: "Bob" } as never) as { people: { id: string; is_user: boolean }[] }
+    const found = await callStub("lookup_person", { userId: "pl-u-alice", now: new Date() }, { name: "Bob" } as never) as unknown as { people: { id: string; is_user: boolean }[] }
     assert.deepEqual(found.people.map((p) => [p.id, p.is_user]), [["pl-bob", true]])
   })
 
   test("lookup_person matches a phone or email only for the user whose contact it is", async () => {
     await loadAsFromPostgres()
     const { callStub } = await import("@/lib/tools/stubs")
-    const lookup = (userId: string, handle: string) =>
-      (callStub("lookup_person", { userId, now: new Date() }, { handle } as never) as { people: { id: string }[] }).people.map((p) => p.id)
-    assert.deepEqual(lookup("pl-u-alice", "+14165550199"), [], "Alice follows Tara, but the number is Bob's contact")
-    assert.deepEqual(lookup("pl-u-alice", "TARA@studio-example.com"), [])
-    assert.deepEqual(lookup("pl-u-bob", "+14165550199"), ["pl-tara"])
-    assert.deepEqual(lookup("pl-u-bob", "tara@studio-example.com"), ["pl-tara"])
-    assert.deepEqual(lookup("pl-u-alice", "@tara.makes"), ["pl-tara"], "her public handle still finds her")
+    const lookup = async (userId: string, handle: string) =>
+      ((await callStub("lookup_person", { userId, now: new Date() }, { handle } as never)) as unknown as { people: { id: string }[] }).people.map((p) => p.id)
+    assert.deepEqual(await lookup("pl-u-alice", "+14165550199"), [], "Alice follows Tara, but the number is Bob's contact")
+    assert.deepEqual(await lookup("pl-u-alice", "TARA@studio-example.com"), [])
+    assert.deepEqual(await lookup("pl-u-bob", "+14165550199"), ["pl-tara"])
+    assert.deepEqual(await lookup("pl-u-bob", "tara@studio-example.com"), ["pl-tara"])
+    assert.deepEqual(await lookup("pl-u-alice", "@tara.makes"), ["pl-tara"], "her public handle still finds her")
   })
 
   test("my_network shows a contact's email domain only to the user it came from", async () => {
     await loadAsFromPostgres()
     const { callStub } = await import("@/lib/tools/stubs")
-    const domain = (userId: string) =>
-      (callStub("my_network", { userId, now: new Date() }, {} as never) as { people: { id: string; tie?: { email_domain: string | null } }[] })
+    const domain = async (userId: string) =>
+      ((await callStub("my_network", { userId, now: new Date() }, {} as never)) as unknown as { people: { id: string; tie?: { email_domain: string | null } }[] })
         .people.find((p) => p.id === "pl-tara")?.tie?.email_domain
-    assert.equal(domain("pl-u-alice"), null)
-    assert.equal(domain("pl-u-bob"), "studio-example.com")
+    assert.equal(await domain("pl-u-alice"), null)
+    assert.equal(await domain("pl-u-bob"), "studio-example.com")
   })
 
   test("the friend's intro email goes to an address from their own contacts, not another user's", async () => {
