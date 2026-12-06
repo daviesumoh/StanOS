@@ -26,6 +26,8 @@ export type NetworkImport = {
     /** Private to the user: what they talk about with this person (tags only) and how they know them. */
     topics: string[]
     label: string | null
+    /** Private to the user, like phone: the contact's addresses from their contacts or mail. */
+    emails: string[]
   }>
 }
 
@@ -70,6 +72,9 @@ export const MAX_TOPICS = 6
 /** The longest topic and label the live app writes (app/api/admin/ties). */
 export const MAX_TOPIC_LENGTH = 40
 export const MAX_LABEL_LENGTH = 30
+/** connections.emails holds at most this many addresses. */
+export const MAX_EMAILS = 10
+export const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /** Checks an import file's shape; the error names the first bad field. */
@@ -94,6 +99,15 @@ export function parseImport(value: unknown): NetworkImport {
       typeof t === "string" && t.trim().length >= 1 && t.trim().length <= MAX_TOPIC_LENGTH ? t.trim() : fail(`${field}[${i}]`, `must be text of 1 to ${MAX_TOPIC_LENGTH} characters`))
     const unique = [...new Set(tags)]
     return unique.length <= MAX_TOPICS ? unique : fail(field, `must hold at most ${MAX_TOPICS} topics`)
+  }
+  const emails = (v: unknown, field: string) => {
+    if (v == null) return []
+    const all = list(v, field).map((e, i) => {
+      const a = typeof e === "string" ? e.trim().toLowerCase() : ""
+      return EMAIL.test(a) ? a : fail(`${field}[${i}]`, "must be an email address")
+    })
+    const unique = [...new Set(all)]
+    return unique.length <= MAX_EMAILS ? unique : fail(field, `must hold at most ${MAX_EMAILS} addresses`)
   }
   const label = (v: unknown, field: string) => {
     const l = text(v, field)?.trim()
@@ -160,6 +174,7 @@ export function parseImport(value: unknown): NetworkImport {
       sources: sources as string[],
       topics: topics(c.topics, at("topics")),
       label: label(c.label, at("label")),
+      emails: emails(c.emails, at("emails")),
     }
   })
 
@@ -321,6 +336,7 @@ async function save(tx: postgres.TransactionSql, file: NetworkImport): Promise<I
             sources: [...new Set([...prev.sources, ...c.sources])].sort(),
             topics: [...new Set([...prev.topics, ...c.topics])].slice(0, MAX_TOPICS),
             label: prev.label ?? c.label,
+            emails: [...new Set([...prev.emails, ...c.emails])].slice(0, MAX_EMAILS),
           }
         : { ...c, person_id: person, sources: [...new Set(c.sources)].sort() },
     )
@@ -330,13 +346,13 @@ async function save(tx: postgres.TransactionSql, file: NetworkImport): Promise<I
     // A saved row and a new import are two snapshots of one tie: the larger count wins.
     await tx`
       insert into connections (user_id, person_id, i_follow, follows_me, dm_count, last_dm_at, comment_count, like_count,
-                               met_count, last_met_at, email_count, last_email_at, phone, sources, topics, label)
+                               met_count, last_met_at, email_count, last_email_at, phone, sources, topics, label, emails)
       select ${userId}, person_id, i_follow, follows_me, dm_count, last_dm_at, comment_count, like_count,
-             met_count, last_met_at, email_count, last_email_at, phone, sources, topics, label
+             met_count, last_met_at, email_count, last_email_at, phone, sources, topics, label, emails
       from jsonb_to_recordset(${tx.json(connections)}) as r (
         person_id uuid, i_follow boolean, follows_me boolean, dm_count int, last_dm_at timestamptz, comment_count int,
         like_count int, met_count int, last_met_at timestamptz, email_count int, last_email_at timestamptz, phone text, sources text[],
-        topics text[], label text)
+        topics text[], label text, emails text[])
       on conflict (user_id, person_id) do update set
         i_follow = connections.i_follow or excluded.i_follow,
         follows_me = connections.follows_me or excluded.follows_me,
@@ -353,6 +369,9 @@ async function save(tx: postgres.TransactionSql, file: NetworkImport): Promise<I
         -- Topics and the label come from one read of the user's texts; a newer read replaces them.
         topics = case when cardinality(excluded.topics) > 0 then excluded.topics else connections.topics end,
         label = coalesce(excluded.label, connections.label),
+        emails = (select coalesce(array_agg(e order by first), '{}') from (
+          select e, min(o) as first from unnest(connections.emails || excluded.emails) with ordinality as x (e, o) group by e
+          order by min(o) limit ${MAX_EMAILS}) kept),
         updated_at = now()`
   }
 
