@@ -20,6 +20,9 @@ const rollback = new Error("rollback")
 async function inRollback(body: (tx: postgres.TransactionSql) => Promise<void>) {
   await assert.rejects(
     sql.begin(async (tx) => {
+      // Setup writes can touch rows another test file is saving; taking the save lock first, as a
+      // real save does, keeps the parallel files from deadlocking.
+      await tx`select pg_advisory_xact_lock(hashtext('stanos:save_import'))`
       await body(tx)
       throw rollback
     }),
@@ -237,7 +240,7 @@ describe("saveFollowingList and the owner's connections", () => {
       const [glow] = await tx<{ person_id: string }[]>`select person_id from handles where handle = 'glow_new_demo'`
       assert.deepEqual(rows.get(glow.person_id), { person_id: glow.person_id, i_follow: true, follows_me: false, phone: null, sources: ["ig_scrape"] })
       assert.deepEqual(rows.get(person(MIA)), { person_id: person(MIA), i_follow: true, follows_me: false, phone: "+14165550107", sources: ["contacts", "ig_scrape"] })
-      assert.deepEqual(rows.get(person(PRIYA))?.sources, ["ig_export", "ig_scrape"], "a source isn't added twice")
+      assert.deepEqual([...rows.get(person(PRIYA))!.sources].sort(), ["ig_export", "ig_scrape"], "a source isn't added twice")
     })
   })
 
@@ -271,7 +274,7 @@ describe("saveFollowingList and the owner's connections", () => {
       const rows = await connectionsOf(tx)
       assert.deepEqual(rows.get(person(SAM)), { person_id: person(SAM), i_follow: false, follows_me: true, phone: null, sources: ["ig_scrape"] },
         "Sam still follows Avery on Instagram")
-      assert.deepEqual(rows.get(person(PRIYA))?.sources, ["ig_scrape", "ig_export"])
+      assert.deepEqual([...rows.get(person(PRIYA))!.sources].sort(), ["ig_export", "ig_scrape"], "Priya still follows Avery")
       assert.equal(rows.get(person(PRIYA))?.i_follow, false)
       assert.deepEqual(rows.get(person(THEO)), { person_id: person(THEO), i_follow: false, follows_me: true, phone: null, sources: ["ig_scrape"] },
         "a follower Avery never followed is untouched")
