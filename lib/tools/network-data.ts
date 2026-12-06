@@ -208,7 +208,10 @@ export function addPerson(person: NetPerson, personHandles: NetHandle[]): void {
   record(["person", person, personHandles])
   if (!network.people.some((p) => p.id === person.id)) network.people.push(person)
   for (const h of personHandles) {
-    if (!network.handles.some((x) => x.platform === h.platform && x.handle.toLowerCase() === h.handle.toLowerCase())) network.handles.push(h)
+    // Public handles name one account, so one person each. An email or phone is private to the
+    // user whose contacts it came from: each user's person for it keeps its own copy.
+    const perPerson = h.platform === "email" || h.platform === "phone"
+    if (!network.handles.some((x) => x.platform === h.platform && x.handle.toLowerCase() === h.handle.toLowerCase() && (!perPerson || x.person_id === h.person_id))) network.handles.push(h)
   }
 }
 

@@ -52,3 +52,20 @@ describe("contacts from Gmail", () => {
     assert.doesNotMatch(toLuke, /glowmakeup/, "Luke never gets Maya's email from StanOS")
   })
 })
+
+describe("another user's contacts never decide who your contact is", () => {
+  it("same email in two users' Gmail: two people until a StanOS user vouches", async () => {
+    const { saveContacts } = await import("@/lib/sync/google")
+    const { contact } = await import("@/lib/ingest/types")
+    const { network } = await import("@/lib/tools/network-data")
+    const c = () => ({ ...contact("gmail", { name: "Jess Doe", emails: ["jess@example.org"] }), email_count: 3 }) as never
+    saveContacts("u-alice", new Set(), [c()], "gmail")
+    saveContacts("u-bob", new Set(), [c()], "gmail")
+    const pid = (u: string) => network.connections.find((x) => x.user_id === u && network.handles.some((h) => h.person_id === x.person_id && h.handle === "jess@example.org"))?.person_id
+    assert.ok(pid("u-alice") && pid("u-bob"))
+    assert.notEqual(pid("u-alice"), pid("u-bob"))
+    // Bob's own re-sync finds his own Jess again.
+    saveContacts("u-bob", new Set(), [c()], "gmail")
+    assert.equal(network.connections.filter((x) => x.user_id === "u-bob" && x.person_id === pid("u-bob")).length, 1)
+  })
+})
