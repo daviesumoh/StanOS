@@ -14,6 +14,8 @@ export type SignupState = {
   hasPassword: boolean
   handles: SignupHandle[]
   socialsSkipped?: boolean
+  /** They chose not to give an email (SKIP): sign-up goes on to socials. */
+  emailSkipped?: boolean
 }
 
 export type SignupAdvance =
@@ -26,6 +28,7 @@ export type SignupAdvance =
       password?: string
       handles?: SignupHandle[]
       socialsSkipped?: boolean
+      emailSkipped?: boolean
       /** A handle sent without its app: the reply asks which app; the next text answers. */
       askApp?: string
     }
@@ -38,13 +41,21 @@ export function continueSignup(state: SignupState, text: string): SignupAdvance 
   if (!state.name) {
     // The first hello also offers the web sign-up, once: some people find it easier, and it shows their network.
     if (!isName(message)) return { done: false, reply: GREETING.test(message) || !message ? WEB_OFFER_TEXT() : "What's your name?" }
-    return { done: false, reply: "What's your email?", name: cleanName(message) }
+    return { done: false, reply: `Nice to meet you, ${cleanName(message)}! What's your email? It's just for logging in on the web, where you can see your network. Or reply SKIP.`, name: cleanName(message) }
   }
-  if (!state.email) {
+  if (!state.email && !state.emailSkipped) {
     const email = message.toLowerCase()
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { done: false, reply: "What's your email?" }
-    // No password over text: it would sit in the chat forever. "web login" sets one when wanted.
-    return { done: false, reply: SOCIAL_ASK, email }
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      // No password over text: it would sit in the chat forever. "web login" sets one when wanted.
+      return { done: false, reply: SOCIAL_ASK, email }
+    }
+    if (SKIP.test(message)) return { done: false, reply: `No problem. ${SOCIAL_ASK}`, emailSkipped: true }
+    if (GREETING.test(message)) return { done: false, reply: "What's your email? It's just for logging in on the web, where you can see your network. Or reply SKIP." }
+    // Not an email: answer a question, steer anything else (a photo, a joke), never just repeat.
+    if (/\?|^(why|what for|how come|do i have to|is it needed)/i.test(message)) {
+      return { done: false, reply: "Only so you can log in on the web and see your network map. I never email you or share it. It's optional: send your email, or reply SKIP." }
+    }
+    return { done: false, reply: "That's not an email, but no worries. Send your email if you'd like to log in on the web later, or reply SKIP and we'll keep going." }
   }
 
   if (SKIP.test(message)) {

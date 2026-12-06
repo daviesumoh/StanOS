@@ -104,7 +104,7 @@ describe("signup over text", () => {
     const early = continueSignup({ ...blank, name: "Alex" }, "ig @alex")
     assert.equal(early.done, false)
     if (early.done) return
-    assert.equal(early.reply, "What's your email?")
+    assert.match(early.reply, /^That's not an email, but no worries\..*SKIP/)
     assert.equal(early.handles, undefined)
   })
 
@@ -113,7 +113,7 @@ describe("signup over text", () => {
     assert.equal(name.done, false)
     if (name.done) return
     assert.equal(name.name, "Kai Lee")
-    assert.equal(name.reply, "What's your email?")
+    assert.match(name.reply, /^Nice to meet you, Kai Lee! What's your email\? It's just for logging in on the web/)
     const state = { ...blank, name: name.name!, email: "kai@example.com" }
     const skip = continueSignup(state, "SKIP")
     assert.equal(skip.done, false)
@@ -162,5 +162,20 @@ describe("text sign-up offers the web once", () => {
     assert.ok(!first.done && /on the web[\s\S]*network mapped out: https:\/\/\S+\/signup\n\nWhat's your name\?$/.test(first.reply), JSON.stringify(first))
     const again = continueSignup(empty, "@luke")
     assert.ok(!again.done && again.reply === "What's your name?")
+  })
+})
+
+describe("the email step steers instead of repeating", () => {
+  it("answers why, steers a photo, and takes SKIP", async () => {
+    const { continueSignup } = await import("@/lib/auth/signup-turn")
+    const s = { name: "Noah", email: null, hasPassword: false, handles: [] }
+    const why = continueSignup(s, "why u wanna know that")
+    assert.ok(!why.done && /^Only so you can log in on the web/.test(why.reply))
+    const photo = continueSignup(s, "")
+    assert.ok(!photo.done && /^That's not an email, but no worries/.test(photo.reply))
+    const skip = continueSignup(s, "skip")
+    assert.ok(!skip.done && skip.emailSkipped === true && /Which accounts do you have/.test(skip.reply))
+    const next = continueSignup({ ...s, emailSkipped: true }, "ig @noah")
+    assert.ok(!next.done && next.handles?.[0]?.handle === "noah")
   })
 })
