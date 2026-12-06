@@ -52,7 +52,8 @@ export const CONNECTION_SOURCES: Array<Source | ScrapeSource> = [
 ]
 
 // The import says that the user follows someone, not on which platform. The follow is stored
-// on the first platform its sources name; paths_to doesn't read the platform.
+// on every platform its sources name, so a complete following list from one platform can't
+// delete a follow that came from another.
 const FOLLOW_PLATFORM: Array<[source: string, platform: string]> = [
   ["ig_scrape", "instagram"], ["ig_export", "instagram"], ["x_scrape", "x"], ["x_export", "x"], ["tiktok_export", "tiktok"], ["linkedin", "linkedin"],
   ["bluesky", "bluesky"], ["github", "github"], ["mastodon", "mastodon"],
