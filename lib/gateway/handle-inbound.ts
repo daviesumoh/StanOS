@@ -7,6 +7,7 @@ import { CONNECT_GOOGLE, startGoogleConnect } from "@/lib/sync/flow"
 import { CONNECT_EVENTBRITE, startEventbriteConnect } from "@/lib/sync/eventbrite"
 import { resetCommand, testingFresh } from "@/lib/onboarding/reset"
 import { CONNECT_STAN, MY_STAN, SEND_LINK, connectStan, myStan, sendStanLink } from "@/lib/stan/links"
+import { RESEARCH_COMMAND, queueResearch } from "@/lib/enrich/research"
 import { CONTACTS_ASK, CONTACTS_HOW, importContactFiles } from "@/lib/onboarding/contacts"
 import { SYNC_X, syncX } from "@/lib/onboarding/sync-x"
 import { DISCONNECT, WEB_LOGIN, WHAT_DO_YOU_KNOW, disconnect, noPathNudge, offerConnections, routeOptin, routeWebLogin, startWebLogin, whatDoYouKnow } from "@/lib/onboarding/optin"
@@ -149,6 +150,9 @@ async function decideReply(input: {
   // Works at any point, sign-up included.
   if (WHAT_DO_YOU_KNOW.test(input.text)) return { text: whatDoYouKnow(input.store, input.user), introId: null }
   if (CONTACTS_ASK.test(input.text)) return { text: CONTACTS_HOW, introId: null }
+  if (RESEARCH_COMMAND.test(input.text)) {
+    return { text: queueResearch(input.store, input.user.id, input.now) ? "On it: I'm looking up the people you know best. I'll text you what I find in a minute or two." : "Research isn't switched on for this StanOS yet.", introId: null }
+  }
   // Stan payment links (lib/stan/links.ts).
   if (MY_STAN.test(input.text)) return { text: myStan(input.user), introId: null }
   if (CONNECT_STAN.test(input.text)) return { text: await connectStan(input.user, input.text, input.now, input.store), introId: null }
