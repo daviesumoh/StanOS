@@ -75,17 +75,27 @@ export function OnboardingForm({ user }: { user: PublicUser }) {
   }
 
   if (step === 0) {
+    // Just back from "Continue with X / Google / GitHub": say it worked, so this doesn't look
+    // like the same page again.
+    const via = params.get("via")
+    const viaName = via === "x" ? "X" : via === "google" ? "Google" : via === "github" ? "GitHub" : null
+    const handle = via === "x" && user.profile.socials?.x ? ` as @${user.profile.socials.x}` : ""
     return (
       <QuietAuth
-        title="Where should StanOS text you?"
-        lede="Your email stays with the account. The phone number is how StanOS reaches you."
+        title="Almost there"
+        lede="Step 1 of 2. Two details, and StanOS can start finding you intros."
         footer={<LogOut />}
       >
+        {viaName ? (
+          <p role="status" className="mb-4 flex items-center gap-2 rounded-xl bg-emerald-50 px-3 py-2.5 text-[14px] font-medium text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">
+            <span aria-hidden>✓</span> Signed in with {viaName}{handle}
+          </p>
+        ) : null}
         <form onSubmit={savePhone} className="grid gap-4" noValidate>
-          <Field id="email" label="Email">
+          <Field id="email" label="Email" hint="For logging in to the web app. Any email you use, like Gmail.">
             <Input id="email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
           </Field>
-          <Field id="phone" label="Phone">
+          <Field id="phone" label="iMessage number" hint="The phone number StanOS texts. Use your number even if your iMessage shows an email.">
             <PhoneField id="phone" value={phone} onChange={setPhone} />
           </Field>
           {error ? <Alert innerRef={errorRef}>{error}</Alert> : null}
@@ -103,7 +113,7 @@ export function OnboardingForm({ user }: { user: PublicUser }) {
       lede={
         editing
           ? "Save the usernames that identify you. Manage account access and imports in Connect."
-          : "Help StanOS identify you. Add any usernames, or skip and do this later."
+          : "Step 2 of 2. Add the accounts you use so StanOS can find your people, or skip and do it later."
       }
       footer={
         editing ? (

@@ -27,11 +27,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ prov
     if (current) {
       const user = await linkIdentity(current.id, identity.provider, identity.subject)
       await writeSessionCookie(user)
-      return Response.redirect(appUrl(user.profile.onboarded ? saved.next : `/onboarding?next=${encodeURIComponent(saved.next)}`, request), 303)
+      return Response.redirect(appUrl(user.profile.onboarded ? saved.next : `/onboarding?next=${encodeURIComponent(saved.next)}&via=${provider}`, request), 303)
     }
     const { user } = await oauthAccount(identity)
     await writeSessionCookie(user)
-    return Response.redirect(appUrl(user.profile.onboarded ? saved.next : `/onboarding?next=${encodeURIComponent(saved.next)}`, request), 303)
+    return Response.redirect(appUrl(user.profile.onboarded ? saved.next : `/onboarding?next=${encodeURIComponent(saved.next)}&via=${provider}`, request), 303)
   } catch (error) {
     if (error instanceof EmailTakenError) return fail("email-taken")
     if (error instanceof IdentityTakenError) return fail("identity-taken")
