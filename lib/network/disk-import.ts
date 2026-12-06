@@ -16,6 +16,7 @@
 
 import type postgres from "postgres"
 import { userColumn } from "@/lib/db/user-address"
+import type { PrivateOwner } from "@/lib/network/network-store"
 import type { Platform } from "@/lib/ingest/types.ts"
 import { handle as cleanHandle } from "@/lib/ingest/util.ts"
 import {
@@ -48,6 +49,37 @@ export function withStoreUsers(net: DiskNetwork, store: { users?: unknown }): Di
   return { ...net, users: [...net.users, ...extra.map((u) => ({ id: u.id, person_id: u.person_id, phone: u.phone, name: u.name ?? null }))] }
 }
 
+const privateKey = (personId: string, platform: string, handle: string) => `${personId}|${platform}|${handle.toLowerCase()}`
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v)
+
+/**
+ * Whose contacts brought each email and phone, from network-overlay.json's changes. A person
+ * saved since owners were recorded names its owner; before that, Google sync and uploads saved
+ * the contact's person and then, as the very next change, the user's contact tie to them.
+ */
+export function privateOwnersFromOverlay(ops: unknown): PrivateOwner[] {
+  if (!Array.isArray(ops)) return []
+  const found: PrivateOwner[] = []
+  ops.forEach((op, i) => {
+    if (!Array.isArray(op) || op[0] !== "person" || !isRecord(op[1]) || !Array.isArray(op[2])) return
+    const personId = op[1].id
+    if (typeof personId !== "string") return
+    const next: unknown = ops[i + 1]
+    const tie = Array.isArray(next) && next[0] === "connection" && isRecord(next[1]) ? next[1] : null
+    const tieSources = tie ? [tie.source, ...(Array.isArray(tie.sources) ? tie.sources : [])] : []
+    const owner = typeof op[3] === "string" ? op[3]
+      : tie && tie.person_id === personId && typeof tie.user_id === "string" && tieSources.some((s) => typeof s === "string" && CONTACT_SOURCES.includes(s)) ? tie.user_id
+      : null
+    if (!owner) return
+    for (const h of op[2]) {
+      if (isRecord(h) && (h.platform === "email" || h.platform === "phone") && typeof h.handle === "string") {
+        found.push({ user_id: owner, person_id: personId, platform: h.platform, handle: h.handle })
+      }
+    }
+  })
+  return found
+}
+
 export type DiskMigration = {
   /** One raw import per user, for parseImport. */
   imports: Array<Record<string, unknown>>
@@ -59,10 +91,10 @@ export type DiskMigration = {
   skipped: {
     /** Users whose address is no phone, Apple ID email, X id or web token. */
     users_without_address: number
-    /** Emails and phones with no tie to go on: the person is untied, or only followed. */
+    /** Emails and phones nothing says whose contacts brought. */
     private_handles: number
-    /** Emails and phones that two users' contacts could each have brought: put on neither. */
-    private_handles_ambiguous: number
+    /** Emails and phones whose user no longer has the person in their contacts (disconnected). */
+    private_handles_owner_gone: number
     unknown_platform_handles: number
     connections_without_person: number
     unknown_sources: number
@@ -82,9 +114,9 @@ export type DiskMigration = {
 const sharedPlatform = (p: string) => HANDLE_PLATFORMS.includes(p as Platform)
 const knownSource = (s: string) => (CONNECTION_SOURCES as string[]).includes(s)
 
-export function planDiskMigration(net: DiskNetwork): DiskMigration {
+export function planDiskMigration(net: DiskNetwork, owners: PrivateOwner[] = []): DiskMigration {
   const skipped: DiskMigration["skipped"] = {
-    users_without_address: 0, private_handles: 0, private_handles_ambiguous: 0, unknown_platform_handles: 0, connections_without_person: 0, unknown_sources: 0, connections_without_source: 0,
+    users_without_address: 0, private_handles: 0, private_handles_owner_gone: 0, unknown_platform_handles: 0, connections_without_person: 0, unknown_sources: 0, connections_without_source: 0,
     follows_without_platform: 0, follows_without_handle: 0, people_unreached: 0,
     bad_phones: 0, bad_handles: 0, handles_of_another_person: 0, bad_topics: 0, bad_labels: 0, bad_emails: 0,
   }
@@ -102,16 +134,18 @@ export function planDiskMigration(net: DiskNetwork): DiskMigration {
   })
   const handlesOf = Map.groupBy(shared, (h) => h.person_id)
   const privateHandles = net.handles.filter((h) => h.platform === "email" || h.platform === "phone")
-  // The disk doesn't say whose contacts an email or phone came from. It goes on the one tie
-  // to its person from a contact source; with none or several, on no tie (counted below).
-  const contactTiesTo = Map.groupBy(net.connections.filter((c) => c.sources.some((s) => CONTACT_SOURCES.includes(s))), (c) => c.person_id)
+  // An email or phone goes on the tie of each user whose contacts brought it (owners), while
+  // that user still has the person from a contact source. Being the only contact tie left is no
+  // proof: the user who brought it may have disconnected since.
+  const contactTie = new Set(net.connections.filter((c) => c.sources.some((s) => CONTACT_SOURCES.includes(s))).map((c) => `${c.user_id}|${c.person_id}`))
+  const ownersOf = Map.groupBy(owners, (o) => privateKey(o.person_id, o.platform, o.handle))
   const privateOf = new Map<string, Handle[]>()
   for (const h of privateHandles) {
-    const owners = new Set((contactTiesTo.get(h.person_id) ?? []).map((c) => c.user_id))
-    if (owners.size > 1) { skipped.private_handles_ambiguous++; continue }
-    if (owners.size === 0) { skipped.private_handles++; continue }
-    const key = `${[...owners][0]}|${h.person_id}`
-    privateOf.set(key, [...(privateOf.get(key) ?? []), h])
+    const by = new Set((ownersOf.get(privateKey(h.person_id, h.platform, h.handle)) ?? []).map((o) => o.user_id))
+    if (!by.size) { skipped.private_handles++; continue }
+    const still = [...by].filter((u) => contactTie.has(`${u}|${h.person_id}`))
+    if (!still.length) { skipped.private_handles_owner_gone++; continue }
+    for (const u of still) privateOf.set(`${u}|${h.person_id}`, [...(privateOf.get(`${u}|${h.person_id}`) ?? []), h])
   }
   skipped.unknown_platform_handles = net.handles.filter((h) => !sharedPlatform(h.platform)).length - privateHandles.length
   const tiesOf = Map.groupBy(net.connections, (c) => c.user_id)

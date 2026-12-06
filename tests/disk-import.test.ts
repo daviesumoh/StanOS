@@ -232,7 +232,7 @@ describe("planDiskMigration", () => {
         tie(AVA_USER, JESS, { sources: ["contacts"], phone: "(416) 555-0199", topics: [" hockey ", "", "x".repeat(41), "hockey"], label: "x".repeat(31) }),
         tie(AVA_USER, KAI, { phone: "", label: " teammate " }),
       ],
-    }))
+    }), [{ user_id: AVA_USER, person_id: JESS, platform: "email", handle: "jess at example" }])
     const ava = plan.imports[0]
     assert.doesNotThrow(() => parseImport(ava))
     const ties = ava.connections as Array<{ person_id: string; phone: string | null; topics: string[]; label: string | null }>

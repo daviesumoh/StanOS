@@ -39,7 +39,7 @@ delete process.env.STANOS_PERSIST
 
 async function main() {
   const { network } = await import("../lib/tools/network-data.ts")
-  const { planDiskMigration, saveDiskMigration, withStoreUsers } = await import("../lib/network/disk-import.ts")
+  const { planDiskMigration, privateOwnersFromOverlay, saveDiskMigration, withStoreUsers } = await import("../lib/network/disk-import.ts")
   const { db } = await import("../lib/db/client.ts")
   const { applyCacheOps, cacheCopy } = await import("../lib/cache-store.ts")
   const { readFeedback } = await import("../lib/feedback.ts")
@@ -51,7 +51,9 @@ async function main() {
   const storeFile = path.join(dir!, "store.json")
   const store = existsSync(storeFile) ? JSON.parse(readFileSync(storeFile, "utf8")) as { users?: unknown } : {}
   const net = withStoreUsers(network, store)
-  const plan = planDiskMigration(net)
+  const overlayFile = path.join(dir!, "network-overlay.json")
+  const owners = privateOwnersFromOverlay(existsSync(overlayFile) ? JSON.parse(readFileSync(overlayFile, "utf8")) : [])
+  const plan = planDiskMigration(net, owners)
   console.log(`On disk: ${net.users.length} users (${net.users.length - network.users.length} only in store.json), ${network.people.length} people, ${network.handles.length} handles, ` +
     `${network.connections.length} connections, ${network.follows.length} follows`)
   console.log(`Planned: ${plan.imports.length} user imports, ${plan.followingLists.length} partial following lists`)
