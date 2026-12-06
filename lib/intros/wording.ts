@@ -19,10 +19,13 @@ export function purposeOf(goal: Partial<Goal> | null | undefined): string {
   }
 }
 
-function names(intro: IntroRow) {
-  const friend = intro.friend_id ? fixturePerson(intro.friend_id) : null
-  const target = fixturePerson(intro.target_id)
-  const handle = target?.handles.find((h) => h.platform === "instagram")?.handle ?? target?.handles[0]?.handle
+function names(store: Store, intro: IntroRow) {
+  const people = store.snapshot().people
+  const friend = intro.friend_id ? people.find((person) => person.id === intro.friend_id) ?? fixturePerson(intro.friend_id) : null
+  const target = people.find((person) => person.id === intro.target_id) ?? fixturePerson(intro.target_id)
+  const handles = store.listHandles(intro.target_id)
+  const knownHandles = handles.length ? handles : fixturePerson(intro.target_id)?.handles ?? []
+  const handle = knownHandles.find((h) => h.platform === "instagram")?.handle ?? knownHandles[0]?.handle
   return {
     friend: friend?.name ?? undefined,
     target: target?.name ?? "them",
@@ -37,7 +40,7 @@ function goalOf(store: Store, intro: IntroRow): Partial<Goal> | null {
 
 /** StanOS → user: the suggested path, with how many others remain. */
 export function proposalText(store: Store, intro: IntroRow): string {
-  const n = names(intro)
+  const n = names(store, intro)
   const alternatives = store.listIntros().filter((i) => i.id !== intro.id && i.user_id === intro.user_id && i.request_id === intro.request_id && i.status === "proposed").length
   return proposal({
     user: "you",
@@ -51,7 +54,7 @@ export function proposalText(store: Store, intro: IntroRow): string {
 
 /** StanOS → friend: states only the observed tie. */
 export function friendAskText(store: Store, intro: IntroRow, requesterName: string): string {
-  const n = names(intro)
+  const n = names(store, intro)
   if (!intro.friend_id || !n.friend) throw new Error("friendAskText needs a friend")
   return askFriend({
     user: requesterName,
@@ -65,7 +68,7 @@ export function friendAskText(store: Store, intro: IntroRow, requesterName: stri
 
 /** StanOS → target, via the friend or directly. */
 export function targetAskText(store: Store, intro: IntroRow, requesterName: string): string {
-  const n = names(intro)
+  const n = names(store, intro)
   return askTarget({
     user: requesterName,
     friend: n.friend,

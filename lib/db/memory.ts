@@ -200,6 +200,7 @@ export type Store = {
     linqMessageId: string
     introId?: string | null
     attachments?: MessageAttachment[]
+    createdAt?: string
   }): MessageRow
   deleteMessageByLinqId(linqMessageId: string): void
   listMessages(chatId: string, limit: number): MessageRow[]
@@ -223,6 +224,7 @@ export type Store = {
   ): UserRow | null
   setHandles(personId: string, handles: Array<{ platform: string; handle: string; followers?: number | null; platformUserId?: string | null }>): void
   listHandles(personId: string): HandleRow[]
+  upsertPerson(row: PersonRow): PersonRow
   upsertAccount(input: { userId: string; provider: string; externalId: string }): AccountRow
   listAccounts(userId: string): AccountRow[]
   enqueueJob(input: { kind: JobRow["kind"]; userId: string; runAt: string; payload: unknown }): JobRow
@@ -356,7 +358,7 @@ export function createMemoryStore(saved?: {
         attachments: input.attachments ?? [],
         intro_id: input.introId ?? null,
         linq_message_id: input.linqMessageId,
-        created_at: new Date().toISOString(),
+        created_at: input.createdAt ?? new Date().toISOString(),
       }
       messages.push(message)
       return message
@@ -488,6 +490,15 @@ export function createMemoryStore(saved?: {
     listHandles(personId) {
       return handles.filter((handle) => handle.person_id === personId)
     },
+    upsertPerson(row) {
+      const existing = people.find((person) => person.id === row.id)
+      if (existing) {
+        Object.assign(existing, row)
+        return existing
+      }
+      people.push(row)
+      return row
+    },
     upsertAccount(input) {
       const existing = accounts.find((account) => account.user_id === input.userId && account.provider === input.provider)
       if (existing) {
@@ -591,7 +602,7 @@ function persist(store: Store): Store {
 
 export function getStore(): Store {
   // A dev server keeps this object across hot reloads. Rebuild it when a new method is missing.
-  if (globalStore.__stanosStore && typeof globalStore.__stanosStore.updateUser === "function") {
+  if (globalStore.__stanosStore && typeof globalStore.__stanosStore.updateUser === "function" && typeof globalStore.__stanosStore.upsertPerson === "function") {
     return globalStore.__stanosStore
   }
   globalStore.__stanosStore = undefined

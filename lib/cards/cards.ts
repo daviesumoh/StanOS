@@ -10,6 +10,7 @@
 // The newcomer joins the network as someone the owner met in person, a strong tie both ways.
 
 import { createHash } from "node:crypto"
+import { configuredLine } from "@/lib/linq/number"
 import { cacheGet, cacheSet } from "@/lib/cache"
 import type { Store, UserRow } from "@/lib/db/memory"
 import type { Messenger } from "@/lib/intros/flow"
@@ -26,8 +27,8 @@ import { addConnection, addFollow, addUser, network, personByHandle } from "@/li
 export type Card = { code: string; owner: string; introTo: string | null; kind?: "intro" | "group"; armed?: boolean }
 type Onboarding = { code: string; step: "name" | "offer"; introId?: string }
 
-// The number cards text: STANOS_NUMBER, else the line StanOS sends from, else the original line.
-export const stanosNumber = () => process.env.STANOS_NUMBER || process.env.LINQ_FROM || "+12055030476"
+/** The number a card texts. Same line the site and outbound messages use. */
+export const stanosNumber = () => configuredLine()
 export const publicUrl = () => (process.env.STANOS_PUBLIC_URL || "https://stanos-production.up.railway.app").replace(/\/$/, "")
 
 const ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789" // no 0/O, 1/I/L

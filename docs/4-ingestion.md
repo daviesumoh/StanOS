@@ -54,7 +54,7 @@ STANOS_NETWORK=data/luke.json,data/rohan.json STANOS_SEARCH=hybrid npm run dev
 - **Merging:** people in different files are the same person when they share a handle on a platform or a phone number. `--phone` and `--handle` identify you, so a friend whose export follows you, or has your number, links to you.
 - **Follows:** every user's connections become follows. So Rohan's export says who Rohan follows, and when Luke asks for one of them, Rohan is the path. This is the friend → target graph from friends' own data, alongside Apify's following lists.
 - **search_people:** `STANOS_SEARCH=hybrid` uses the embedding search (`lib/embed`). The first query loads the local model (about 1.6 s), later ones take milliseconds. Without the model it falls back to keyword search.
-- **load_event:** reads the public event page, matches hosts and featured guests to the network by handle, adds the rest as people, ranks paths, and texts back a summary: "Glam Night: I can see 3 of 40 people going. You already know Priya. … Ask Priya to introduce you to @glambyjess? YES or NO." A YES goes to the usual draft review. `STANOS_EVENTS=stub` keeps the fake tool.
+- **load_event:** reads the public event page, matches hosts and featured guests to the network by handle, adds the rest as people, ranks paths, and texts back a summary: "Glam Night: I can see 3 of 40 people going. You already know Priya. … Ask Priya to introduce you to @glambyjess? YES or NO." A YES sends the introduction request; PREVIEW opens optional draft review. `STANOS_EVENTS=stub` keeps the fake tool.
 
 ## How the pieces fit
 

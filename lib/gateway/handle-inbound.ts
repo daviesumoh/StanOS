@@ -30,6 +30,8 @@ export async function handleInbound(input: {
   now?: Date
   /** Keep the text in the thread when a reply fails. Web send uses this. Linq retries do not. */
   keepOnError?: boolean
+  /** Web replies identify the proposal being reviewed, rather than using the last text. */
+  introId?: string
 }): Promise<HandleResult> {
   const store = input.store
   const message = input.message
@@ -59,11 +61,12 @@ export async function handleInbound(input: {
       id: image.id,
       mime_type: image.mimeType,
     })),
+    introId: input.introId,
   })
 
   let acknowledged = false
   try {
-    const reply = await decideReply({ store, user: created, chatId: chat.id, text: message.text, messenger, now })
+    const reply = await decideReply({ store, user: created, chatId: chat.id, text: message.text, messenger, now, introId: input.introId })
     const sent = await send(message.from, reply.text)
     acknowledged = true
     store.insertMessage({
@@ -108,7 +111,21 @@ async function decideReply(input: {
   text: string
   messenger: { send: (to: string, text: string) => Promise<SentMessage>; group: (phones: string[], text: string) => Promise<SentMessage> }
   now: Date
+  introId?: string
 }): Promise<{ text: string; introId: string | null }> {
+  if (input.introId) {
+    const intro = input.store.findIntro(input.introId)
+    if (!intro || intro.user_id !== input.user.id) throw new Error("Introduction not found")
+    const reviewed = await routeReview({ ...input, introId: intro.id })
+    if (reviewed) return { text: reviewed.reply, introId: reviewed.introId }
+    const previewOnly = /^preview[.!]?$/i.test(input.text.trim())
+    const answer = previewOnly ? "yes" : shortReply(input.text)
+    if (answer) {
+      const routed = await routeShortReply({ ...input, answer, introId: intro.id, previewOnly })
+      if (routed) return { text: routed.reply, introId: routed.introId }
+    }
+    return { text: "Open your StanOS thread to start a new request.", introId: intro.id }
+  }
   // StanOS cards (lib/cards): "my card" / "card for @x", and onboarding someone who scanned one.
   if (CARD_COMMAND.test(input.text)) return { text: cardCommand(input.store, input.user, input.text), introId: null }
   if (GROUP_COMMAND.test(input.text)) return { text: await groupCommand(input.store, input.user, input.text, input.messenger), introId: null }
@@ -127,7 +144,8 @@ async function decideReply(input: {
   const reviewed = await routeReview({ store: input.store, user: input.user, text: input.text, messenger: input.messenger, now: input.now })
   if (reviewed) return { text: reviewed.reply, introId: reviewed.introId }
 
-  const answer = shortReply(input.text)
+  const previewOnly = /^preview[.!]?$/i.test(input.text.trim())
+  const answer = previewOnly ? "yes" : shortReply(input.text)
   if (answer) {
     const routed = await routeShortReply({
       store: input.store,
@@ -136,6 +154,7 @@ async function decideReply(input: {
       answer,
       messenger: input.messenger,
       now: input.now,
+      previewOnly,
     })
     if (routed) return { text: routed.reply, introId: routed.introId }
   }

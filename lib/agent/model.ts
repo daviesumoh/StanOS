@@ -93,6 +93,7 @@ type ChatMessage = {
   content: string | null
   tool_calls?: OpenAIToolCall[]
   tool_call_id?: string
+  reasoning_details?: unknown[]
 }
 
 type OpenAIToolCall = {
@@ -111,7 +112,7 @@ function isModelTool(name: string): name is (typeof MODEL_TOOLS)[number] {
  * OpenAI-compatible tool calling. `STANOS_MODEL=openai:gpt-4.1-mini` selects it.
  * `OPENAI_BASE_URL` overrides the host for any compatible endpoint.
  */
-export function openAIModel(model: string, apiKey: string | undefined, baseUrl = "https://api.openai.com/v1", fetchImpl: typeof fetch = fetch): AgentModel {
+export function openAIModel(model: string, apiKey: string | undefined, baseUrl = "https://api.openai.com/v1", fetchImpl: typeof fetch = fetch, reasoningEffort?: string): AgentModel {
   return async (input) => {
     if (!apiKey) throw new Error("OPENAI_API_KEY is not set")
     const messages: ChatMessage[] = [
@@ -123,7 +124,7 @@ export function openAIModel(model: string, apiKey: string | undefined, baseUrl =
       const response = await fetchImpl(`${baseUrl.replace(/\/$/, "")}/chat/completions`, {
         method: "POST",
         headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ model, messages, tools }),
+        body: JSON.stringify({ model, messages, tools, ...(reasoningEffort ? { reasoning: { effort: reasoningEffort } } : {}) }),
       })
       if (!response.ok) {
         const detail = await response.text()
@@ -134,7 +135,7 @@ export function openAIModel(model: string, apiKey: string | undefined, baseUrl =
       if (!message) throw new Error("model returned no message")
       const calls = message.tool_calls ?? []
       if (calls.length === 0) return message.content?.trim() ?? ""
-      messages.push({ role: "assistant", content: message.content ?? null, tool_calls: calls })
+      messages.push({ role: "assistant", content: message.content ?? null, tool_calls: calls, ...(message.reasoning_details ? { reasoning_details: message.reasoning_details } : {}) })
       for (const call of calls) {
         const name = call.function.name
         let args: unknown = {}
@@ -161,6 +162,6 @@ export function modelFromEnv(): AgentModel {
   const spec = process.env.STANOS_MODEL?.trim()
   if (!spec) return scriptedModel
   const [provider, model] = spec.split(":")
-  if (provider === "openai" && model) return openAIModel(model, process.env.OPENAI_API_KEY, process.env.OPENAI_BASE_URL)
+  if (provider === "openai" && model) return openAIModel(model, process.env.OPENAI_API_KEY, process.env.OPENAI_BASE_URL, fetch, process.env.STANOS_REASONING_EFFORT?.trim() || undefined)
   throw new Error(`STANOS_MODEL must look like openai:gpt-4.1-mini, got ${spec}`)
 }

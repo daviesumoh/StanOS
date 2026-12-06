@@ -5,6 +5,7 @@
 //   keyword stub. The local model downloads once (~25 MB) on first use.
 // - load_event: reads the public event page (lib/ingest/load-event.ts), turns hosts and
 //   featured guests into people, and ranks paths to them. STANOS_EVENTS=stub keeps the stub.
+// - get_offerings: the products on the user's saved Stan store page (lib/stan/store-page.ts).
 
 import { createHash } from "node:crypto"
 import type { Store } from "@/lib/db/memory"
@@ -17,6 +18,7 @@ import { proposal } from "@/lib/ranking/drafts.ts"
 import { cacheGet, cacheSet, HOUR } from "@/lib/cache"
 import { type ApifyOptions } from "@/lib/ingest/apify.ts"
 import { saveProposed } from "@/lib/intros/flow"
+import { readStore, storeUrl } from "@/lib/stan/store-page"
 import { purposeOf } from "@/lib/intros/wording"
 import { scrapeTargets } from "@/lib/tools/scrape"
 import { findPathsTool } from "@/lib/tools/network"
@@ -68,6 +70,14 @@ export async function runTool<K extends ToolName>(
   if (name === "load_event" && (deps.fetch || process.env.STANOS_EVENTS !== "stub")) {
     const url = (input as ToolInput["load_event"]).url
     if (url) return (await loadEventTool(store, ctx, url, deps.fetch)) as unknown as ToolOutput[K]
+  }
+  if (name === "get_offerings") {
+    // Only the user's own store: an invented offer must never reach an ask.
+    const link = store.listAccounts(ctx.userId).find((account) => account.provider === "stan" && account.status === "active")?.external_id
+    const url = link ? storeUrl(link) : null
+    const read = url ? await readStore(url, deps.fetch as unknown as typeof fetch | undefined) : null
+    const offerings = read?.ok ? [...read.offerings].sort((a, b) => a.price_cents - b.price_cents) : []
+    return { offerings } as ToolOutput[K]
   }
   return callStub(name, ctx, input)
 }
