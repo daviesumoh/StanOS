@@ -29,7 +29,7 @@ flowchart LR
     end
     C1 & C2 & C3 & C4 --> O["observations<br/>raw responses, source,<br/>fetched_at, cost"]
     O --> R["Resolve<br/>handle, platform id,<br/>email, phone → person"]
-    R --> G["Graph<br/>follows, interactions,<br/>affiliations"]
+    R --> G["Graph<br/>follows, engagements,<br/>connections, interactions,<br/>affiliations"]
     R --> P["Profiles<br/>handles, people,<br/>embeddings, briefs"]
     G & P --> D["Decide<br/>find_paths, rank,<br/>match_people"]
     D --> A["Act<br/>asks over iMessage / X DM,<br/>YES gates"]
@@ -91,7 +91,7 @@ Count the rows returned, never a post's totals: the totals include people the AP
 - whether the user and each candidate friend reply to or mention each other;
 - whether the friend and the target do.
 
-Each check is one SocialCrawl search (`twitter/search/mentions` or `twitter/tweet/replies`, 1 credit), so about 3 to 10 credits per request. Results go to `interactions` and are reused until they're 30 days old.
+Each check is one SocialCrawl search (`twitter/search/mentions` or `twitter/tweet/replies`, 1 credit), so about 3 to 10 credits per request. Results go to `engagements` and are reused until they're 30 days old.
 
 **What isn't fetched.** Likes are left out: they come only from the X API, cost the most, and are a weak signal. The X API stays for sending as @stanos__.
 
@@ -144,7 +144,7 @@ The same data through the X API would cost about $12 per user. X charges $0.01 p
 ### Ranking
 
 Doc 3's formula stays: tie(user → friend) × tie(friend → target) × availability. What changes is where the ties come from:
-- **user → friend** comes from `interactions`, per channel, with recency decay. Engagement in both directions counts most: replies, comments and mentions, then reposts, then likes. Meetings and email (headers only, doc 4) count as well. Then a mutual follow, then a one-way follow. DM counts are never read here. A friend with no interactions falls back to doc 3's follow points.
+- **user → friend** starts from the user's `connections` row (follow flags, contact, sources), then adds public engagement between them from `engagements` and private ties from `interactions`, with recency decay. Engagement in both directions counts most: replies, comments and mentions, then reposts and quotes, then the user's own likes. Meetings and email (headers only, doc 4) count as well. Then a mutual follow, then a one-way follow. DM counts are never read here. A friend with no interactions falls back to doc 3's follow points.
 - **friend → target** comes from `follows` (now with a source per follow), public engagement between them (the target comments on or replies to the friend's posts), shared `affiliations` (same company or school), and past intros between them.
 - **availability** is unchanged.
 
@@ -155,7 +155,7 @@ Doc 3's formula stays: tie(user → friend) × tie(friend → target) × availab
 ### Paths
 
 - **Direct:** the target is a StanOS user.
-- **Two hops:** user → friend → target through `follows` and `interactions`. This is `paths_to` today.
+- **Two hops:** user → friend → target through `connections`, `follows` and `engagements`. This is `paths_to` today, plus engagement.
 - **Shared context:** the friend and target share a company or school in `affiliations`. This is a weaker edge, used when there's no follow path.
 - **Mutuals from Kernel:** only for the target being proposed, and only when the other paths are thin.
 
@@ -178,7 +178,7 @@ Shown when StanOS proposes someone. Named "brief" because "card" already means t
 
   A model writes it from the profile and posts. It's stored with a hash of its inputs and rewritten only when they change.
 - **Private half (computed on read, never stored):**
-  - how this user knows them, from `interactions` and `affiliations` ("you've replied to her 9 times since October; both worked at Shopify");
+  - how this user knows them, from `connections`, `engagements`, `interactions` and `affiliations` ("you've replied to her 9 times since October; both worked at Shopify");
   - mutual friends;
   - your last interaction;
   - past intros involving them.
@@ -201,7 +201,7 @@ Shown when StanOS proposes someone. Named "brief" because "card" already means t
 
 These add to doc 2. Shared tables hold public facts only. Private tables carry `user_id`, and the tool layer scopes every query to the sender, as today.
 
-**`observations`** (shared, kept 30 days): raw API responses.
+**`observations`** (kept 30 days): raw API responses. Public scrapes are shared; anything from a user's sign-in or upload belongs to that user.
 
 | Column | Type | Notes |
 | --- | --- | --- |
@@ -209,30 +209,47 @@ These add to doc 2. Shared tables hold public facts only. Private tables carry `
 | source | text | `socialcrawl`, `apify`, `composio:x`, `composio:instagram`, `export`, `kernel` |
 | kind | text | `following`, `profile`, `posts`, `comments`, `mentions`, `guest_list` |
 | subject | text | `platform:handle` or platform id the call was about |
-| user_id | uuid fk → users, null | Set when the data came from a user's own sign-in, so it is private to them |
+| user_id | uuid fk → users, null | Required when the data came from a user: their sign-in (`composio:*`), an upload (`export`) or a logged-in browser (`kernel`). Null only for public scrapes (`socialcrawl`, `apify`). A check constraint enforces this, and a private row is only ever read for its owner, so an uploaded export's participants and dates never reach the shared cache |
 | payload | jsonb | The response, minus message text |
 | credits | numeric | |
 | fetched_at | timestamptz | |
 | expires_at | timestamptz | |
 
-Index on `(source, kind, subject, fetched_at desc)`, so a fresh observation can be reused before calling again. This replaces `cache.json`.
+Index on `(source, kind, subject, fetched_at desc)`, so a fresh public observation can be reused before calling again. Only rows with a null `user_id` are reused across users. This replaces `cache.json`.
 
 **`follows`**: add `source text not null` and the source to the primary key: `(follower_id, followed_id, platform, source)`. A complete list from one source deletes only that source's rows. This is the exact fix for the second Codex finding on #48.
 
-**`interactions`** (private): one row per user, person and channel.
+**`connections`** stays a table, as in doc 2: one row for everyone the user knows, including someone they only follow or only have as a contact, with the follow flags, the contact's phone and the sources. `saveImport` and `paths_to` keep using it unchanged. Ranking reads the counts below and joins them onto `connections`; it doesn't replace it.
+
+**`engagements`** (shared): public engagement between any two people. A user is also a person, so one table covers user ↔ friend and friend ↔ target, including two people who aren't users.
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| from_person_id | uuid fk → people | Who engaged |
+| to_person_id | uuid fk → people | Whose post or account it was about |
+| platform | text | `x`, `instagram` |
+| kind | text | `reply`, `comment`, `mention`, `quote`, `repost` |
+| count | int | Rows counted, never a post's totals |
+| first_at, last_at | timestamptz | Dates of the posts |
+| source | text | `socialcrawl`, `composio:x`, `composio:instagram` |
+| fetched_at | timestamptz | Reused for 30 days |
+
+Primary key `(from_person_id, to_person_id, platform, kind)`. Index on `to_person_id`. Only public engagement goes here: everything in it can be seen on the platform by anyone.
+
+**`interactions`** (private): ties only the user can see, one row per user, person and channel.
 
 | Column | Type | Notes |
 | --- | --- | --- |
 | user_id | uuid fk → users | |
 | person_id | uuid fk → people | |
-| channel | text | `reply`, `comment`, `mention`, `repost`, `like`, `email`, `meeting`, `card_scan`, and `dm_export` (from an uploaded export; shown in the private brief, never used in ranking) |
+| channel | text | `like` (X likes are private to the liker; Instagram likes come from the export), `email`, `meeting`, `card_scan`, and `dm_export` (from an uploaded export; shown in the private brief, never used in ranking) |
 | count | int | |
 | first_at | timestamptz | |
 | last_at | timestamptz | |
 | direction | text | `from_user`, `to_user` or `both`; engagement that only ever goes one way is a weaker tie |
 | source | text | Where it came from |
 
-Primary key `(user_id, person_id, channel)`. Today's `connections` columns (`dm_count`, `met_count` and so on) become a view over this table, so `paths_to` and ranking keep working while the writers move over.
+Primary key `(user_id, person_id, channel)`. Today's count columns on `connections` (`met_count`, `email_count` and so on) keep working; new writers add rows here, and the columns can move over one at a time.
 
 **`affiliations`**: companies, schools and communities.
 
@@ -265,7 +282,7 @@ Index on `(kind, key)`.
 ### Privacy rules
 
 - **No message text is stored,** only counts, times and who spoke last. Observations drop message text before they are saved.
-- **Private rows never decide what another user sees.** That covers `interactions`, user-scoped `affiliations` and `user_memory`. They can decide whom StanOS asks, because that person answers for themselves. This settles doc 3's open question 1, if the team agrees.
+- **Private rows never decide what another user sees.** That covers `connections`, `interactions`, private `observations`, user-scoped `affiliations` and `user_memory`. They can decide whom StanOS asks, because that person answers for themselves. This settles doc 3's open question 1, if the team agrees.
 - **Users can see and delete their own data:** connected sites, memories, and the data that came from their sign-ins.
 
 ## Demo: "connect once, StanOS already knows your world"
@@ -291,12 +308,12 @@ A connector-app demo would show "ask about your inbox". This one shows that Stan
 | --- | --- | --- | --- |
 | Connect link for X and Instagram | Composio sign-in (`lib/sync/composio.ts`), StanOS X app | One link page for both toolkits; save the connection in `accounts` | Davies |
 | Sign-up import | `saveFollowingList`, `saveImport` (#48) | Who the user follows on X and Instagram, from SocialCrawl, saved with `saveFollowingList` and as `connections` | Davies |
-| Engagement checks for candidate paths | Ranking signals in `rank.ts` | One SocialCrawl search per candidate pair → `interactions` | Davies (fetch), Luke (score) |
+| Engagement checks for candidate paths | Ranking signals in `rank.ts` | One SocialCrawl search per candidate pair → `engagements` | Davies (fetch), Luke (score) |
 | "Here's your world" message | Ranking signals in `rank.ts` | A summary that orders people by tie strength and names the top affiliations | Luke |
 | Identity rules | Merge on handle, email, phone, full name (`lib/ingest/merge.ts`) | Personal-website signal, `identity_links`, the confirm question | Davies |
 | Match over known people | `person_embeddings`, `match_people`, local embedder | Embed every person at import; filters from the parsed request | Davies |
 | Ranking without DMs | `rank.ts` scores "DMed in the last 90 days" from `dm_count` (doc 3) | Score replies, comments and mentions instead; stop reading `dm_count` in ranking and `paths_to` | Luke |
-| Person brief | Model access | `person_briefs` writer; private half from `interactions` | Luke |
+| Person brief | Model access | `person_briefs` writer; private half from `connections`, `engagements` and `interactions` | Luke |
 | Consent loop over iMessage and X DM | Doc 5 flow, X DMs (#52) | Nothing new | Rohan, Luke |
 | Memory | Agent loop | `remember` tool, `user_memory`, retrieval into context | Rohan |
 | Outcomes into ranking | `intros` answers, yes rate | Edge bonus for a connected intro (doc 3 already scores it) | Luke |
