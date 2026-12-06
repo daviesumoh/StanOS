@@ -115,7 +115,11 @@ export async function groupCommand(store: Store, owner: UserRow, text: string, m
   const other = network.users.find((u) => u.person_id === introTo)
   if (!other?.phone || other.phone.startsWith("web:")) return `${first(introTo)} isn't on StanOS yet, so I can't add them to a chat.`
   if (other.id === owner.id) return "That's you! Name a friend to make the group with."
-  if (cacheGet("group-consent", consentKey(other.id))) return `I've already asked ${first(introTo)}. I'll send your QR as soon as they answer.`
+  const pending = cacheGet<{ code: string }>("group-consent", consentKey(other.id))
+  if (pending) {
+    // Theirs: wait. Someone else's: a neutral "later" that doesn't say anyone else asked.
+    return findCard(pending.code)?.owner === owner.id ? `I've already asked ${first(introTo)}. I'll send your QR as soon as they answer.` : `I can't ask ${first(introTo)} right now. Try again in a bit.`
+  }
   if (!underDailyCap("group", owner.id, 10)) return "That's 10 group asks today. Try again tomorrow."
   const card = makeCard(store, owner, introTo, "group")
   cacheSet("group-consent", consentKey(other.id), { code: card.code }, 2 * 86_400_000)
@@ -289,8 +293,8 @@ export async function acceptCard(input: { store: Store; user: UserRow; card: Car
   const draft = web
     ? `Hi ${first(card.introTo)}, ${first(owner.person_id)} met ${safeFirstName(user.name)} in person and wants to introduce you. If you say yes, I'll send ${safeFirstName(user.name)} your number so they can text you. YES or NO.`
     : targetAskText(store, intro, user.name ?? "someone")
-  // Each scan asks the named person, so scans are capped: 5 a day per card and per person.
-  if (!underDailyCap("card-ask", card.code, 5, now) || !underDailyCap("card-target", card.introTo, 5, now)) {
+  // Each scan asks the named person, so scans are capped: 20 a day per card and per person.
+  if (!underDailyCap("card-ask", card.code, 20, now) || !underDailyCap("card-target", card.introTo, 20, now)) {
     store.updateIntro(intro.id, { status: "expired" })
     return { text: `${first(card.introTo)} has had a lot of asks today. Try again tomorrow, or text ${first(owner.person_id)} directly.`, introId: id }
   }

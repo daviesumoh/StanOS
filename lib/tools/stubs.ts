@@ -100,7 +100,8 @@ function searchPeople(ctx: ToolContext, input: SearchPeopleInput): { people: Per
     if (filters?.followers_min != null && followers < filters.followers_min) return false
     if (filters?.followers_max != null && followers > filters.followers_max) return false
     if (filters?.platform && !(handlesByPerson.get(row.id) ?? []).some((handle) => handle.platform === filters.platform)) return false
-    const text = map.has(row.id) ? blob(row) : publicBlob(row)
+    // Search never returns your own ties (they're my_network), so it matches public text only.
+    const text = publicBlob(row)
     return tokens.every((token) => text.includes(token))
   })
   return { people: people.map(toPerson) }
@@ -118,7 +119,9 @@ function lookupPerson(ctx: ToolContext, input: LookupPersonInput): { people: Per
       // (an email, a company or a role must not confirm a guess about someone's private data).
       return Boolean(handle) && handles.some((item) => item.handle.toLowerCase() === handle && PUBLIC_PLATFORMS.has(item.platform)) && isPublicPerson(row.id)
     }
-    if (handle && !handles.some((item) => item.handle.toLowerCase() === handle)) return false
+    // An email or phone matches only for your own ties; for friends' people, public handles only.
+    const own = row.id === self || map.get(row.id) === 1
+    if (handle && !handles.some((item) => item.handle.toLowerCase() === handle && (own || PUBLIC_PLATFORMS.has(item.platform)))) return false
     if (input.name && !row.name?.toLowerCase().includes(input.name.toLowerCase())) return false
     if (input.org && !row.org?.toLowerCase().includes(input.org.toLowerCase())) return false
     if (input.role && !`${row.role ?? ""} ${row.bio ?? ""}`.toLowerCase().includes(input.role.toLowerCase())) return false

@@ -100,3 +100,19 @@ describe("reach policy, review bypasses", () => {
     assert.equal(underDailyCap("t", "k", 5, new Date("2026-12-07T12:00:00Z")), true)
   })
 })
+
+describe("reach policy, second review", () => {
+  it("a friend-of-friend's private email never finds them; their public text does", async () => {
+    const { addConnection } = await import("@/lib/tools/network-data")
+    const { callStub } = await import("@/lib/tools/stubs")
+    const { resetReach } = await import("@/lib/policy/reach")
+    addConnection({ user_id: "ru-me", person_id: "rp-ff", source: "contacts" }) // ru-ff's contacts (rp-secret) are now degree 2 for ru-me
+    resetReach()
+    const byEmail = callStub("lookup_person", { userId: "ru-me", now: new Date() }, { handle: "MAYA@secretco.com" } as never) as { people: unknown[] }
+    assert.equal(byEmail.people.length, 0)
+    const search = callStub("search_people", { userId: "ru-me", now: new Date() }, { query: "secretco.com" } as never) as { people: unknown[] }
+    assert.equal(search.people.length, 0)
+    const byOrg = callStub("search_people", { userId: "ru-me", now: new Date() }, { query: "secretco" } as never) as { people: { name: string }[] }
+    assert.deepEqual(byOrg.people.map((p) => p.name), ["Maya Secret"], "company is profile text")
+  })
+})
