@@ -63,7 +63,7 @@ export async function routeShortReply(input: {
     }
     const opened = await openIntro({ store, intro: store.findIntro(ask.id) as IntroRow, messenger })
     if (requester) await messenger.send(requester.phone, opened)
-    return { reply: "Thanks. I'll pass the intro along.", introId: null }
+    return { reply: /is emailing/.test(opened) ? "Thanks! Send that email when you're ready, and they'll take it from there." : "Thanks. I'll pass the intro along.", introId: null }
   }
 
   if (ask && ask.target_id === user.person_id && ask.status === "asking_target") {

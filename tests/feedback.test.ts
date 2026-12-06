@@ -1,0 +1,51 @@
+// Tapbacks and verbal feedback on StanOS's replies.
+import assert from "node:assert/strict"
+import { mkdtempSync } from "node:fs"
+import { tmpdir } from "node:os"
+import path from "node:path"
+import { describe, it } from "node:test"
+
+process.env.STANOS_DATA_DIR = mkdtempSync(path.join(tmpdir(), "stanos-fb-"))
+delete process.env.STANOS_NETWORK
+
+describe("feedback", () => {
+  it("parses a reaction.added webhook, and skips StanOS's own", async () => {
+    const { parseReaction } = await import("@/lib/linq/parse")
+    const body = { event_type: "reaction.added", event_id: "ev1", data: { chat_id: "c1", message_id: "m-out", reaction_type: "dislike", is_from_me: false, from: "+14165559900", reacted_at: "2026-12-06T08:00:00Z" } }
+    assert.deepEqual(parseReaction(body), { eventId: "ev1", chatId: "c1", messageId: "m-out", type: "dislike", from: "+14165559900", at: "2026-12-06T08:00:00Z" })
+    assert.equal(parseReaction({ ...body, data: { ...body.data, is_from_me: true } }), null)
+    assert.equal(parseReaction({ event_type: "message.received" }), null)
+  })
+
+  it("👎 asks why; the answer is saved with the reply and the question, and steers the agent", async () => {
+    const { createMemoryStore } = await import("@/lib/db/memory")
+    const { handleInbound } = await import("@/lib/gateway/handle-inbound")
+    const { onReaction, readFeedback, feedbackNotes } = await import("@/lib/feedback")
+    const store = createMemoryStore()
+    const me = "+14165559900"
+    let k = 0
+    const send = async () => ({ messageId: `out-${++k}`, chatId: "c1" })
+    const say = async (text: string) => {
+      const id = `in-${++k}`
+      const r = await handleInbound({ store, deliveryId: id, send, group: send as never, now: new Date(), message: { eventId: id, messageId: id, chatId: "c1", isGroup: false, from: me, text, sentAt: new Date().toISOString() } })
+      return r.status === "replied" ? r.reply : ""
+    }
+    await say("hi")
+    const user = store.findUserByPhone(me)!
+    const out = store.snapshot().messages.filter((m) => m.direction === "out").at(-1)!
+    assert.equal(onReaction(store, { user, chatLinqId: "c1", messageLinqId: out.linq_message_id!, type: "like", now: new Date() }), null)
+    assert.equal(onReaction(store, { user, chatLinqId: "c1", messageLinqId: out.linq_message_id!, type: "dislike", now: new Date() }), "Thanks for flagging that. What should I have said?")
+    assert.equal(await say("way too formal, just ask my name casually"), "Got it, thanks. I'll keep that in mind.")
+    const log = readFeedback()
+    assert.equal(log.length, 2)
+    assert.deepEqual([log[0].rating, log[1].rating], ["good", "bad"])
+    assert.equal(log[1].asked, "hi")
+    assert.equal(log[1].reply, out.body)
+    assert.equal(log[1].comment, "way too formal, just ask my name casually")
+    assert.deepEqual(feedbackNotes(user.id), ["way too formal, just ask my name casually"])
+    // The next text is handled normally again.
+    assert.notEqual(await say("Sam"), "Got it, thanks. I'll keep that in mind.")
+    assert.equal(await say("feedback: love the short replies"), "Got it, thanks. I'll keep that in mind.")
+    assert.equal(readFeedback().at(-1)?.comment, "love the short replies")
+  })
+})

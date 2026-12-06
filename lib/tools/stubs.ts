@@ -144,7 +144,8 @@ function myNetwork(ctx: ToolContext, input: MyNetworkInput): { people: Person[];
         if (!handles.some((handle) => handle.platform === input.filter?.platform)) return false
       }
       if (input.about) {
-        const words = input.about.toLowerCase().split(/\s+/).filter((w) => w.length > 2)
+        const stem = (w: string) => w.replace(/(ies)$/, "y").replace(/(ing|es|s)$/, "")
+        const words = input.about.toLowerCase().split(/\s+/).filter((w) => w.length > 2).map((w) => (w.length > 4 ? stem(w) : w))
         const t = ties.get(row.id)!
         const text = [...(t.topics ?? []), t.label, row.bio, row.role, row.org].filter(Boolean).join(" ").toLowerCase()
         if (!words.every((w) => text.includes(w))) return false
