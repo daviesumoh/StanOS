@@ -45,11 +45,8 @@ export function continueSignup(state: SignupState, text: string): SignupAdvance 
   if (!state.email) {
     const email = message.toLowerCase()
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { done: false, reply: "What's your email?" }
-    return { done: false, reply: "Set a password for this account. Use at least 8 characters.", email }
-  }
-  if (!state.hasPassword) {
-    if (message.length < 8) return { done: false, reply: "Use at least 8 characters for the password." }
-    return { done: false, reply: SOCIAL_ASK, password: message }
+    // No password over text: it would sit in the chat forever. "web login" sets one when wanted.
+    return { done: false, reply: SOCIAL_ASK, email }
   }
 
   if (SKIP.test(message)) {

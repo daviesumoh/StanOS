@@ -77,7 +77,7 @@ describe("accounts", () => {
 describe("signup over text", () => {
   const blank = { name: null, email: null, hasPassword: false, handles: [] }
 
-  it("asks for name, email, and a password before socials", () => {
+  it("asks for name and email, then socials: no password over text", () => {
     const named = continueSignup(blank, "hi")
     assert.equal(named.done, false)
     if (named.done) return
@@ -86,11 +86,8 @@ describe("signup over text", () => {
     assert.equal(email.done, false)
     if (email.done) return
     assert.equal(email.email, "alex@example.com")
-    const socials = continueSignup({ ...blank, name: "Alex", email: "alex@example.com" }, "correct-horse")
-    assert.equal(socials.done, false)
-    if (socials.done) return
-    assert.equal(socials.password, "correct-horse")
-    assert.match(socials.reply, /LinkedIn, X, Instagram/)
+    assert.match(email.reply, /LinkedIn, X, Instagram/)
+    assert.doesNotMatch(email.reply, /password/i)
   })
 
   it("keeps someone who already connected accounts out of signup", () => {
