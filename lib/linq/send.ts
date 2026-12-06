@@ -57,6 +57,28 @@ export async function sendLinqMessage(to: string, text: string): Promise<SentMes
     console.warn(`[linq] not sending to ${to}: not opted in and not in STANOS_SEND_ONLY_TO`)
     return { messageId: `blocked-${crypto.randomUUID()}`, chatId: `blocked-${to}` }
   }
+  // Each link in its own bubble, so iMessage shows its preview card (it only does for a link
+  // that's alone in a message); the text around it goes in order between them.
+  let last: SentMessage | null = null
+  for (const part of bubbles(text)) last = await postLinq(to, part)
+  return last ?? postLinq(to, text)
+}
+
+const URL_IN_TEXT = /(?:https?:\/\/|mailto:)[^\s]*[^\s.,;:!?)\]"']/g
+
+/** "Card: https://a\nPhoto: https://b. Enjoy" → ["Card:", "https://a", "Photo:", "https://b", ". Enjoy"] (trimmed, empties dropped). */
+export function bubbles(text: string): string[] {
+  const out: string[] = []
+  let at = 0
+  for (const m of text.matchAll(URL_IN_TEXT)) {
+    out.push(text.slice(at, m.index!).trim(), m[0])
+    at = m.index! + m[0].length
+  }
+  out.push(text.slice(at).replace(/^[.,;!?\s]+(?=\S)/, "").trim())
+  return out.filter((p) => p && !/^[.,;:!?\s]+$/.test(p))
+}
+
+async function postLinq(to: string, text: string): Promise<SentMessage> {
   const key = process.env.LINQ_API_KEY
   if (!key) {
     return { messageId: `local-${crypto.randomUUID()}`, chatId: `local-${to}` }
