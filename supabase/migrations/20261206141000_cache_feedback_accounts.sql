@@ -34,12 +34,14 @@ alter table feedback      enable row level security;
 -- A user can connect several Gmail, Google Calendar and Outlook accounts: each is its own row,
 -- named by the account's id (lib/account/composio-connect.ts, lib/sync/flow.ts). An Apple
 -- Calendar link is named by a hash of the link (lib/account/ics-connect.ts), and an uploaded
--- export by its kind (lib/ingest/detect.ts).
+-- export by its kind (lib/ingest/detect.ts). Bare 'outlook' and 'contacts' are the rows the
+-- Postgres store's connect flow writes (20261206140000_messaging_store.sql); this check replaces
+-- that one and keeps them.
 alter table accounts drop constraint accounts_provider_check;
 alter table accounts add constraint accounts_provider_check check (
   provider in (
     'x', 'instagram', 'linkedin', 'gmail', 'stan', 'kernel:luma', 'kernel:linkedin', 'kernel:instagram',
-    'google_calendar', 'luma_host', 'eventbrite', 'browser:luma'
+    'google_calendar', 'luma_host', 'eventbrite', 'browser:luma', 'outlook', 'contacts'
   )
   or provider ~ '^(gmail|google_calendar|outlook):[^[:space:]:]+$'
   or provider ~ '^ics:[0-9a-f]{10}$'

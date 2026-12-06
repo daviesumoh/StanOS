@@ -5,7 +5,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path to public, extensions;
 
-select plan(24);
+select plan(25);
 
 insert into people (id, name) values ('eeeeeeee-0000-4000-8000-000000000301', 'Maya');
 insert into users (id, person_id, phone) values
@@ -98,6 +98,11 @@ select throws_ok(
 select lives_ok(
   $$insert into accounts (user_id, provider, external_id) values ('ffffffff-0000-4000-8000-000000000302', 'eventbrite', 'acct-1')$$,
   'the providers allowed before are still allowed');
+select lives_ok(
+  $$insert into accounts (user_id, provider, external_id) values
+    ('ffffffff-0000-4000-8000-000000000302', 'outlook', 'o-1'),
+    ('ffffffff-0000-4000-8000-000000000302', 'contacts', 'c-1')$$,
+  'bare outlook and contacts rows, as the Postgres store writes them, are still allowed');
 
 select * from finish();
 rollback;

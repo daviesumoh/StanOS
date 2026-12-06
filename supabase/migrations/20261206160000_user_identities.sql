@@ -3,7 +3,11 @@
 -- a web page (a card scanned on the web: StanOS never texts them, and a random token stands in
 -- for a number). Each has its own column; every user has at least one. The app names a user by
 -- one string ("+1…", "a@icloud.com", "x:<id>", "web:<token>"): lib/db/user-address.ts maps it.
+-- 20261206140000_messaging_store.sql let users.phone hold all four kinds; with a column each,
+-- phone is a number again.
 alter table users alter column phone drop not null;
+alter table users drop constraint users_phone_check;
+alter table users add constraint users_phone_check check (phone ~ '^\+[1-9][0-9]{6,14}$');
 
 alter table users
   add column imessage_email text unique check (imessage_email = lower(imessage_email) and imessage_email ~ '^[^@\s]+@[^@\s]+\.[^@\s]+$'),

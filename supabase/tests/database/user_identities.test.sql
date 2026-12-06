@@ -5,7 +5,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path to public, extensions;
 
-select plan(11);
+select plan(12);
 
 insert into people (id, name) values
   ('eeeeeeee-0000-4000-8000-000000000501', 'Xavi'),
@@ -41,6 +41,9 @@ select throws_ok(
 select throws_ok(
   $$insert into users (id, person_id, phone) values ('ffffffff-0000-4000-8000-000000000505', 'eeeeeeee-0000-4000-8000-000000000505', 'x:99')$$,
   '23514', null, 'phone still holds only E.164 numbers');
+select throws_ok(
+  $$insert into users (id, person_id, phone) values ('ffffffff-0000-4000-8000-000000000505', 'eeeeeeee-0000-4000-8000-000000000505', 'twin@icloud.com')$$,
+  '23514', null, 'an Apple ID email goes in imessage_email, not phone');
 select lives_ok(
   $$update users set phone = '+14165550555' where id = 'ffffffff-0000-4000-8000-000000000501'$$,
   'an X user can add a phone later');
