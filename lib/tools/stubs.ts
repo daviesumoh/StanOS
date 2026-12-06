@@ -38,6 +38,7 @@ const handlesByPerson = {
 }
 
 const userPersonIds = new Set(seed.users.map((user) => user.person_id))
+const PRIVATE_PLATFORMS = new Set(["email", "phone"])
 
 function followerCount(row: SeedPerson): number | null {
   const listed = (handlesByPerson.get(row.id) ?? [])
@@ -56,7 +57,10 @@ export function toPerson(row: SeedPerson): Person {
     city: row.city,
     org: row.org,
     role: row.role,
-    handles: (handlesByPerson.get(row.id) ?? []).map((handle) => ({
+    // Public handles only. Emails and numbers come from someone's Gmail or phone and are shared
+    // only through an intro both sides agreed to (lib/intros/flow.ts), never in a reply. Search
+    // still matches on them (blob below), so finding people works the same.
+    handles: (handlesByPerson.get(row.id) ?? []).filter((handle) => !PRIVATE_PLATFORMS.has(handle.platform)).map((handle) => ({
       platform: handle.platform as Platform,
       handle: handle.handle,
       followers: "followers" in handle && typeof handle.followers === "number" ? handle.followers : count,
