@@ -27,8 +27,10 @@ if (!process.env.STANOS_DEMO_TEAM) refuse("STANOS_DEMO_TEAM is not set: copy it 
 if (process.env.STANOS_NETWORK) refuse("STANOS_NETWORK is set: the server doesn't use it, so unset it here")
 if (!process.env.DATABASE_URL) refuse("DATABASE_URL is not set")
 
-// The loader reads these when it is first imported.
+// The loader reads these when it is first imported. STANOS_STORE=memory makes it read the files
+// even though DATABASE_URL is set.
 process.env.STANOS_DATA_DIR = path.resolve(dir)
+process.env.STANOS_STORE = "memory"
 delete process.env.STANOS_PERSIST
 
 async function main() {
