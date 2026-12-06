@@ -3,15 +3,16 @@
 // replies, quotes, reposts and mentions between known people (lib/network/save-engagements.ts).
 //
 //   npm run x-engagements                       # dry run: reads X, saves nothing
-//   npm run x-engagements -- --write [--pages=1] [--limit=200]
+//   npm run x-engagements -- --write [--posts=20] [--days=30] [--limit=200]
 //
-// Needs DATABASE_URL and X_BEARER_TOKEN. One lookup per 100 handles, then --pages calls of 100
-// posts per public account. Saves every 100 accounts in its own transaction, so a stop part way
-// keeps what was saved. Prints counts only, never post text.
+// Needs DATABASE_URL and X_BEARER_TOKEN. Only accounts with something not read in the last --days
+// days are touched: a profile lookup (100 per call) when the profile is stale or the X id unknown,
+// and the latest --posts posts when the posts are stale. Saves every 100 accounts in its own
+// transaction, so a stop part way keeps what was saved. Prints counts only, never post text.
 
 import { db } from "../lib/db/client.ts"
-import { engagementsFromTimeline, type XProfile } from "../lib/ingest/x-posts.ts"
-import { saveXActivity, type XActivity } from "../lib/network/save-engagements.ts"
+import { engagementsFromTimeline } from "../lib/ingest/x-posts.ts"
+import { saveXActivity, staleXHandles, type XActivity } from "../lib/network/save-engagements.ts"
 import { XApiError, xPublic } from "../lib/x/public.ts"
 
 const args = process.argv.slice(2)
@@ -22,8 +23,9 @@ const num = (name: string, fallback: number) => {
   if (!Number.isInteger(n) || n < 1) { console.error(`--${name} must be a whole number of at least 1`); process.exit(2) }
   return n
 }
-const pages = num("pages", 1)
-const limit = num("limit", 100_000)
+const posts = num("posts", 20)
+const days = num("days", 30)
+const limit = num("limit", 10_000)
 if (!process.env.DATABASE_URL) { console.error("DATABASE_URL is not set"); process.exit(2) }
 if (!process.env.X_BEARER_TOKEN) { console.error("X_BEARER_TOKEN is not set"); process.exit(2) }
 
@@ -34,34 +36,38 @@ async function main() {
   const sql = db()
   const x = xPublic({ token: process.env.X_BEARER_TOKEN! })
   try {
-    const handles = (await sql<{ handle: string }[]>`
-      select handle from handles where platform = 'x' order by handle limit ${limit}`).map((h) => h.handle)
     // Handles saved from old exports can be longer than X allows today; X would refuse the batch.
-    const usable = handles.filter((h) => /^\w{1,15}$/.test(h))
-    console.log(`${handles.length} X handles, ${usable.length} usable${write ? "" : " (dry run)"}`)
+    const stale = (await staleXHandles(sql, { days, limit })).filter((h) => /^\w{1,15}$/.test(h.handle))
+    const toLookUp = stale.filter((h) => h.profile || !h.x_id).map((h) => h.handle)
+    const postsWanted = new Set(stale.filter((h) => h.posts).map((h) => h.handle))
+    console.log(`${stale.length} X accounts need a refresh: ${toLookUp.length} profiles, ${postsWanted.size} post reads${write ? "" : " (dry run)"}`)
 
-    const totals = { looked_up: 0, missing: 0, protected: 0, unreadable: 0, posts_pages: 0, with_bio: 0, with_badge: 0, engagement_rows: 0 }
+    const totals = { looked_up: 0, missing: 0, protected: 0, unreadable: 0, accounts_read: 0, posts_read: 0, with_bio: 0, with_badge: 0, engagement_rows: 0 }
     const byKind: Record<string, number> = {}
     const saved = { profiles_matched: 0, ids_conflicting: 0, bios_added: 0, affiliations: 0, engagements_saved: 0, engagements_unknown_target: 0, unknown_authors: 0 }
 
-    for (let i = 0; i < usable.length; i += BATCH) {
-      const { profiles, missing } = await x.lookup(usable.slice(i, i + BATCH))
+    // Accounts whose X id is already saved and whose profile is fresh skip the lookup.
+    const known = stale.filter((h) => !h.profile && h.x_id).map((h) => ({ id: h.x_id!, username: h.handle, protected: false }))
+    for (let i = 0; i < Math.max(toLookUp.length, known.length); i += BATCH) {
+      const { profiles, missing } = toLookUp.length > i ? await x.lookup(toLookUp.slice(i, i + BATCH)) : { profiles: [], missing: [] }
       totals.looked_up += profiles.length
       totals.missing += missing.length
       totals.with_bio += profiles.filter((p) => p.bio).length
       totals.with_badge += profiles.filter((p) => p.affiliation).length
 
       const activity: XActivity = { profiles, engagements: [] }
-      const open = profiles.filter((p) => !p.protected)
-      totals.protected += profiles.length - open.length
-      await pool(open, CONCURRENCY, async (p: XProfile) => {
+      const readable = [...profiles.filter((p) => !p.protected), ...known.slice(i, i + BATCH)].filter((p) => postsWanted.has(p.username))
+      totals.protected += profiles.filter((p) => p.protected).length
+      await pool(readable, CONCURRENCY, async (p) => {
         try {
-          const raw = await x.posts(p.id, pages)
-          totals.posts_pages += raw.length
+          const raw = await x.posts(p.id, posts)
+          const read = raw.reduce<number>((n, page) => n + (Array.isArray((page as { data?: unknown }).data) ? (page as { data: unknown[] }).data.length : 0), 0)
+          totals.accounts_read++
+          totals.posts_read += read
           const rows = engagementsFromTimeline(p.id, raw)
           for (const r of rows) byKind[r.kind] = (byKind[r.kind] ?? 0) + r.count
           totals.engagement_rows += rows.length
-          activity.engagements.push({ from_user_id: p.id, rows })
+          activity.engagements.push({ from_user_id: p.id, posts: read, rows })
         } catch (e) {
           // An account X won't show (suspended, or private since the lookup) is skipped. Anything
           // about our own access (credits, token, rate limit) stops the run.
@@ -73,7 +79,7 @@ async function main() {
         const s = await saveXActivity(sql, activity)
         for (const k of Object.keys(saved) as (keyof typeof saved)[]) saved[k] += s[k]
       }
-      console.log(`  ${Math.min(i + BATCH, usable.length)}/${usable.length} accounts read`)
+      console.log(`  batch ${i / BATCH + 1}: ${activity.profiles.length} profiles, ${activity.engagements.length} accounts' posts`)
     }
 
     console.log("\nRead from X:", totals)

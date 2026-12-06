@@ -7,7 +7,7 @@ import { lockPeople } from "@/lib/network/save-import"
 export type XActivity = {
   profiles: XProfile[]
   /** Keyed by the author's X user id. Only accounts whose posts were read: their old rows are replaced. */
-  engagements: Array<{ from_user_id: string; rows: XEngagement[] }>
+  engagements: Array<{ from_user_id: string; posts: number; rows: XEngagement[] }>
 }
 
 export type XActivitySummary = {
@@ -51,6 +51,7 @@ function validate(a: XActivity) {
   let total = 0
   a.engagements.forEach((e, i) => {
     if (!/^\d+$/.test(e.from_user_id)) throw new Error(`invalid X activity: engagements[${i}].from_user_id must be an X user id`)
+    if (!(Number.isInteger(e.posts) && e.posts >= 0)) throw new Error(`invalid X activity: engagements[${i}].posts must be a count`)
     e.rows.forEach((r, j) => {
       const where = `engagements[${i}].rows[${j}]`
       if (!/^\d+$/.test(r.to_user_id)) throw new Error(`invalid X activity: ${where}.to_user_id must be an X user id`)
@@ -88,9 +89,9 @@ async function save(tx: postgres.TransactionSql, a: XActivity): Promise<XActivit
     )
     select (select count(*)::int from updated) as set, (select count(*)::int from m) - (select count(*)::int from updated) as conflicting`
   await tx`
-    update handles h set followers = p.followers, updated_at = now()
+    update handles h set followers = coalesce(p.followers, h.followers), profile_read_at = now()
     from jsonb_to_recordset(${tx.json(profiles)}) as p (id text, followers int)
-    where h.platform = 'x' and h.platform_user_id = p.id and p.followers is not null and h.followers is distinct from p.followers`
+    where h.platform = 'x' and h.platform_user_id = p.id`
   const bios = await tx`
     update people pe set bio = p.bio
     from jsonb_to_recordset(${tx.json(profiles)}) as p (id text, bio text)
@@ -133,11 +134,13 @@ async function save(tx: postgres.TransactionSql, a: XActivity): Promise<XActivit
 
   let unknownTarget = 0, unknownAuthors = 0
   const authors: string[] = []
+  const reads: { person_id: string; posts: number }[] = []
   const rows = new Map<string, { from: string; to: string; kind: string; count: number; first_at: string; last_at: string }>()
   for (const e of a.engagements) {
     const from = person.get(e.from_user_id)
     if (!from) { unknownAuthors++; continue }
     authors.push(from)
+    reads.push({ person_id: from, posts: e.posts })
     for (const r of e.rows) {
       const to = person.get(r.to_user_id)
       if (!to) { unknownTarget++; continue }
@@ -165,6 +168,13 @@ async function save(tx: postgres.TransactionSql, a: XActivity): Promise<XActivit
         set count = excluded.count, first_at = excluded.first_at, last_at = excluded.last_at, source = excluded.source, fetched_at = now()`
   }
 
+  if (reads.length) {
+    await tx`
+      insert into post_scrapes (person_id, platform, scraped_at, posts)
+      select person_id, 'x', now(), max(posts) from jsonb_to_recordset(${tx.json(reads)}) as r (person_id uuid, posts int) group by person_id
+      on conflict (person_id, platform) do update set scraped_at = excluded.scraped_at, posts = excluded.posts`
+  }
+
   return {
     profiles_matched: matched.length,
     ids_conflicting: ids.conflicting,
@@ -174,4 +184,35 @@ async function save(tx: postgres.TransactionSql, a: XActivity): Promise<XActivit
     engagements_unknown_target: unknownTarget,
     unknown_authors: unknownAuthors,
   }
+}
+
+export type StaleXHandle = {
+  handle: string
+  /** Known when an earlier lookup saved it; then posts can be read without a lookup. */
+  x_id: string | null
+  /** The profile hasn't been read within the window (or ever). */
+  profile: boolean
+  /** The person's posts haven't been read within the window (or ever). */
+  posts: boolean
+}
+
+/**
+ * X handles with anything to refresh: a profile or posts not read in the last `days` days. Never
+ * read first, then oldest first, so a limited run covers the most out-of-date accounts.
+ */
+export async function staleXHandles(sql: postgres.Sql | postgres.TransactionSql, o: { days: number; limit?: number }): Promise<StaleXHandle[]> {
+  if (!Number.isInteger(o.days) || o.days < 1) throw new Error("days must be a whole number of at least 1")
+  const limit = Math.min(Math.max(o.limit ?? 10_000, 1), 10_000)
+  const rows = await sql<StaleXHandle[]>`
+    select h.handle, h.platform_user_id as x_id,
+           coalesce(h.profile_read_at < now() - make_interval(days => ${o.days}), true) as profile,
+           coalesce(s.scraped_at < now() - make_interval(days => ${o.days}), true) as posts
+    from handles h
+    left join post_scrapes s on s.person_id = h.person_id and s.platform = 'x'
+    where h.platform = 'x'
+      and (coalesce(h.profile_read_at < now() - make_interval(days => ${o.days}), true)
+           or coalesce(s.scraped_at < now() - make_interval(days => ${o.days}), true))
+    order by (h.profile_read_at is null or s.scraped_at is null) desc, least(h.profile_read_at, s.scraped_at), h.handle
+    limit ${limit}`
+  return [...rows]
 }
