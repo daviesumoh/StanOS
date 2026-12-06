@@ -252,6 +252,15 @@ export function networkStoreStatus() {
   return { store: usesPostgres() ? "postgres" : "files", pending_writes: state.writes?.pending ?? 0, write_error: state.writes?.lastError ?? null }
 }
 
+/** A durable import must save its page before advancing its queued cursor. */
+export async function flushNetworkWrites(): Promise<void> {
+  if (!persistent()) return
+  if (!usesPostgres()) { saveOverlay(); return }
+  if (!state.writes) return
+  await state.writes.flush()
+  if (state.writes.pending || state.writes.lastError) throw new Error("Network writes are still pending")
+}
+
 function record(op: Op): void {
   if (state.replaying) return
   const dbOp = usesPostgres() ? toDatabaseOp(op) : null

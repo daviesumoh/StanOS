@@ -54,7 +54,7 @@ describe("network home", () => {
     assert.deepEqual(graph.links, [{ a: "you", b: "p1" }])
   })
 
-  it("ties a cluster of people to one hub", () => {
+  it("does not invent relationships between people on the same platform", () => {
     const people = Array.from({ length: 6 }, (_, index) => ({
       id: `p${index}`,
       name: `Person ${index}`,
@@ -70,7 +70,8 @@ describe("network home", () => {
     const graph = graphFromNetwork("Rohan", people, [])
     assert.equal(graph.nodes.length, 7)
     assert.ok(graph.links.some((link) => link.a === "you" && link.b === "p0"))
-    assert.ok(graph.links.some((link) => (link.a === "p0" && link.b === "p3") || (link.a === "p3" && link.b === "p0")))
+    assert.equal(graph.links.length, 6)
+    assert.ok(graph.links.every((link) => link.a === "you"))
   })
 
   it("keeps the Stan demo for a new account and never draws connected sources as people", () => {

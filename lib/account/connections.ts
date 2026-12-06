@@ -25,7 +25,7 @@ export function connectedSourceNames(rows: ConnectRow[]) {
   return rows.filter((row) => row.group !== "Messaging" && row.group !== "Store" && NETWORK_STATES.has(row.state)).map((row) => row.name)
 }
 
-export function connectionRows(user: PublicUser, accounts: AccountRow[]): ConnectRow[] {
+export function connectionRows(user: PublicUser, accounts: AccountRow[], xSync?: { state: string; message: string }): ConnectRow[] {
   const active = accounts.filter((account) => account.status === "active")
   const linked = new Set(active.map((account) => account.provider))
   const imported = (kind: string) => {
@@ -40,7 +40,7 @@ export function connectionRows(user: PublicUser, accounts: AccountRow[]): Connec
     const lead = handle ? `@${handle} · ` : ""
     return {
       group: "Network", name,
-      detail: count !== null ? `${lead}${people(count)}` : `${lead}${benefit}`,
+      detail: authorized && xSync ? xSync.message : count !== null ? `${lead}${people(count)}` : `${lead}${benefit}`,
       state: authorized ? "Account connected" : count !== null ? "Connections imported" : handle ? "Profile added" : "Not added",
       action: provider === "x"
         ? { kind: "x", label: authorized ? "Reconnect" : "Connect" }

@@ -54,6 +54,7 @@ export type AccountPerson = {
   source: string
   profileUrl: string | null
   audience?: string
+  direct?: boolean
 }
 
 export type AccountActivity = {

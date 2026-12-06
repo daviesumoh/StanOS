@@ -743,7 +743,8 @@ export function MapSheet({ node, shown, counts, onClose, onGo, onView, compact =
 }
 
 function clip(text: string, max: number) {
-  return text.length > max ? `${text.slice(0, max - 1)}…` : text
+  const characters = Array.from(text)
+  return characters.length > max ? `${characters.slice(0, max - 1).join("")}…` : text
 }
 
 function curve(from: Point, to: Point, r1: number, r2: number, bend: number) {

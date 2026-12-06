@@ -8,6 +8,9 @@ import { xConnected } from "@/lib/x/client"
 import { startXPolling } from "@/lib/x/poll"
 import { startXChatStream } from "@/lib/x/stream"
 
+import { ensureJobLoop } from "@/lib/jobs/runner"
+import { createLinqGroup, sendLinqMessage } from "@/lib/linq/send"
+
 export async function start(): Promise<void> {
   // Before the first request, and before X, whose sign-in state is in the cache. If the database
   // can't be read the server doesn't start, rather than run, and save new changes, without them.
@@ -27,6 +30,7 @@ export async function start(): Promise<void> {
       },
     })
   }
+  ensureJobLoop(getStore(), { send: sendLinqMessage, group: createLinqGroup })
   if (xConnected()) {
     startXPolling(getStore())
     startXChatStream(getStore()) // only once X Chat keys are set up

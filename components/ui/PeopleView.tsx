@@ -7,12 +7,13 @@ import type { AccountPerson } from "@/lib/account/activity"
 import { Avatar, EmptyState, SearchField, useListKeys } from "@/components/ui/workspace"
 
 export function PeopleView({ people, selected }: { people: AccountPerson[]; selected?: string }) {
-  const [picked, setPicked] = useState(selected && people.some((person) => person.id === selected) ? selected : people[0]?.id ?? "")
+  const [picked, setPicked] = useState(selected || people[0]?.id || "")
   const [query, setQuery] = useState("")
   const [showList, setShowList] = useState(!selected)
   const searchRef = useRef<HTMLInputElement>(null)
   const shown = people.filter((item) => `${item.name} ${item.line} ${item.handle}`.toLowerCase().includes(query.trim().toLowerCase()))
-  const person = shown.find((item) => item.id === picked) ?? shown[0]
+  const unavailable = Boolean(picked) && !people.some((item) => item.id === picked)
+  const person = shown.find((item) => item.id === picked) ?? (query.trim() || !unavailable ? shown[0] : undefined)
   const pick = useCallback((id: string) => {
     setPicked(id)
     setShowList(false)
@@ -41,7 +42,7 @@ export function PeopleView({ people, selected }: { people: AccountPerson[]; sele
           </li>)}
         </ul> : people.length
           ? <EmptyState icon={Users} title="No matches">Try another name, role, or handle.</EmptyState>
-          : <EmptyState icon={Users} title="No people yet">People from your introductions will appear here.</EmptyState>}
+          : <EmptyState icon={Users} title="No people yet">Your imported contacts and people from introductions will appear here.</EmptyState>}
       </div>
     </section>
 
@@ -83,12 +84,15 @@ export function PeopleView({ people, selected }: { people: AccountPerson[]; sele
           {person.source ? <details className="evidence mt-6"><summary><ChevronRight aria-hidden />Connection evidence</summary><p className="mt-3 text-[13px] leading-[1.6] text-ink-soft">{person.source}</p></details> : null}
         </div>
       </div>
-    </section> : <section className="profile-pane hidden min-w-0 flex-1 flex-col md:flex">
+    </section> : <section className={`${showList ? "hidden" : "flex"} profile-pane min-w-0 flex-1 flex-col md:flex`}>
+      <header className="detail-header md:hidden">
+        <button type="button" onClick={() => setShowList(true)} className="icon-btn" aria-label="Back to people"><ChevronLeft /></button>
+      </header>
       <div className="welcome">
         <div className="welcome-inner text-center">
           <span className="welcome-mark"><Users className="size-[18px] text-brand" strokeWidth={1.75} /></span>
-          <h2>Your people, in one place</h2>
-          <p className="welcome-lede">{query ? "Try another name, role, or handle to find who you're looking for." : "Keep the context behind every connection. People appear here as your introductions take shape."}</p>
+          <h2>{unavailable && !query.trim() ? "Person unavailable" : "Your people, in one place"}</h2>
+          <p className="welcome-lede">{query ? "Try another name, role, or handle to find who you're looking for." : unavailable ? "This person is no longer in your network. Choose someone from People or connect a source to import your contacts." : "Your imported contacts and introduction profiles appear here, with the context behind each connection."}</p>
           <Link href="/inbox?view=stan" className="btn btn-secondary mt-6">Ask StanOS</Link>
         </div>
       </div>

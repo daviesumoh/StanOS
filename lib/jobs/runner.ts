@@ -12,6 +12,8 @@ import { apifyOn, scrapeUserNetwork } from "@/lib/tools/scrape"
 import { isGoogleJob, runGoogleJob } from "@/lib/sync/flow"
 import { agentSuggester, isPostWatchJob, queuePostWatch, runPostWatch, socialcrawlPostReader } from "@/lib/onboarding/post-watch"
 
+import { isXNetworkJob, runXNetworkJob } from "@/lib/sync/x-network"
+
 let running: Promise<void> | null = null
 
 export function runDue(store: LiveStore, messenger: Messenger, now = new Date()): Promise<void> {
@@ -59,6 +61,11 @@ async function runDueOnce(store: LiveStore, messenger: Messenger, now: Date): Pr
     if (!job) break
     const user = await store.findUserById(job.user_id)
     if (!user) {
+      await store.completeJob(job.id, now.toISOString())
+      continue
+    }
+    if (job.kind === "scrape" && isXNetworkJob(job.payload)) {
+      await runXNetworkJob(store, user, job.payload, now)
       await store.completeJob(job.id, now.toISOString())
       continue
     }

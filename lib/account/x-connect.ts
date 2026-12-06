@@ -4,6 +4,8 @@ import type { LiveStore } from "@/lib/db/memory"
 import { publicAppUrl } from "@/lib/public-url"
 import { accountStatus, connectLink, type ComposioOptions } from "@/lib/sync/composio"
 
+import { ensureXNetworkSync } from "@/lib/sync/x-network"
+
 const ATTEMPTS = "x-connect-attempt"
 export const X_CONNECT_COOKIE = "stanos_x_connect"
 export const X_CONNECT_TTL = 10 * 60
@@ -27,6 +29,7 @@ export async function completeXConnect(store: LiveStore, state: string, browserS
   if (!attempt || accountId !== attempt.accountId || !await store.findUserById(attempt.userId)) return false
   if (await accountStatus(attempt.accountId, options) !== "ACTIVE") return false
   await store.upsertAccount({ userId: attempt.userId, provider: "x", externalId: attempt.accountId })
+  await ensureXNetworkSync(store, attempt.userId)
   cacheSet(ATTEMPTS, state, null, 1)
   return true
 }

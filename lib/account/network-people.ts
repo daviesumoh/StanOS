@@ -6,12 +6,16 @@ import type { Person } from "@/lib/tools/types"
 export function networkPeople(activity: AccountPerson[], imported: Person[]): AccountPerson[] {
   const people = new Map(activity.map((person) => [person.id, person]))
   for (const person of imported) {
-    if (people.has(person.id)) continue
+    if (people.has(person.id)) {
+      people.set(person.id, { ...people.get(person.id)!, direct: Boolean(person.tie) })
+      continue
+    }
     const handle = person.handles[0]
     const name = person.name?.trim() || (handle ? `@${handle.handle}` : "")
     if (!name) continue
     people.set(person.id, {
       id: person.id,
+      direct: Boolean(person.tie),
       name,
       line: [person.role, person.org].filter(Boolean).join(" · ") || person.bio || "In your network",
       tone: "",
