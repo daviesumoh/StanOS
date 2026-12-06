@@ -96,13 +96,16 @@ Primary key `(person_id, platform)`.
 
 ### Per user
 
-**`users`**
+**`users`**: a StanOS user. Every user has at least one way StanOS reaches them: `phone`, `imessage_email`, `x_user_id` or `web_token`. The app names a user by one string (`+1…`, `a@icloud.com`, `x:<id>`, `web:<token>`), mapped to these columns by `lib/db/user-address.ts`.
 
 | Column | Type | Notes |
 | --- | --- | --- |
 | id | uuid pk | |
 | person_id | uuid fk → people, unique | |
-| phone | text, unique | E.164; taken from the first iMessage |
+| phone | text, null, unique | E.164; taken from the first iMessage or text |
+| imessage_email | text, null, unique | Lowercased Apple ID email, for an iMessage sender with no number |
+| x_user_id | text, null, unique | Digits; for a user who DMs @stanos__ on X |
+| web_token | text, null, unique | 32 hex characters; for a web card sign-up, whom StanOS never texts |
 | name | text | |
 | city | text | |
 | email | text, null, unique | Lowercased; from web sign-up. iMessage sign-up has none |
