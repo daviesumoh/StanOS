@@ -28,16 +28,11 @@ export type SignupAdvance =
       askApp?: string
     }
 
-/** Same account order on every surface. Text already has the phone, so it asks for the rest. */
+/** Text already has the phone, so the agent collects the remaining details here. */
 export function continueSignup(state: SignupState, text: string): SignupAdvance {
   if (state.handles.length > 0 || state.socialsSkipped) return { done: true }
 
   const message = text.trim()
-  // A name we already have (a card or a text) plus handles with their apps is the social step.
-  if (state.name && !state.hasPassword) {
-    const early = parseSocials(message)
-    if (early.length && !bareHandles(message).length) return { done: false, reply: savedHandles(early), handles: early }
-  }
   if (!state.name) {
     if (!isName(message)) return { done: false, reply: "What's your name?" }
     return { done: false, reply: "What's your email?", name: cleanName(message) }

@@ -245,6 +245,7 @@ function labelPlatform(platform: string) {
   if (platform === "linkedin") return "LinkedIn"
   if (platform === "luma") return "Luma"
   if (platform === "contacts") return "Contacts"
+  if (platform === "mutuals") return "Mutuals"
   return platform
 }
 

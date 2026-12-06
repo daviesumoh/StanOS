@@ -18,11 +18,13 @@ describe("auth paths", () => {
     assert.equal(isGatedPath("/graph"), true)
     assert.equal(isGatedPath("/connect/x"), true)
     assert.equal(isGatedPath("/inbox"), true)
+    assert.equal(isGatedPath("/network"), true)
     assert.equal(isGatedPath("/people-public"), false)
   })
 
   it("keeps next inside the app", () => {
     assert.equal(safeNext("/graph"), "/graph")
+    assert.equal(safeNext("/network"), "/network")
     assert.equal(safeNext("/connect/export"), "/connect/export")
     assert.equal(safeNext("https://evil.test"), "/inbox")
     assert.equal(safeNext("//evil.test"), "/inbox")
@@ -96,6 +98,33 @@ describe("signup over text", () => {
       "Find a designer",
     )
     assert.equal(ready.done, true)
+  })
+
+  it("collects email before accepting social profiles", () => {
+    const early = continueSignup({ ...blank, name: "Alex" }, "ig @alex")
+    assert.equal(early.done, false)
+    if (early.done) return
+    assert.equal(early.reply, "What's your email?")
+    assert.equal(early.handles, undefined)
+  })
+
+  it("finishes entirely in messages, with optional social profiles", () => {
+    const name = continueSignup(blank, "Kai Lee")
+    assert.equal(name.done, false)
+    if (name.done) return
+    assert.equal(name.name, "Kai Lee")
+    assert.equal(name.reply, "What's your email?")
+    const state = { ...blank, name: name.name!, email: "kai@example.com" }
+    const skip = continueSignup(state, "SKIP")
+    assert.equal(skip.done, false)
+    if (skip.done) return
+    assert.equal(skip.socialsSkipped, true)
+    assert.equal(continueSignup({ ...state, socialsSkipped: true }, "Find a designer").done, true)
+    const handles = continueSignup(state, "x @kaicodes")
+    assert.equal(handles.done, false)
+    if (handles.done) return
+    assert.deepEqual(handles.handles, [{ platform: "x", handle: "kaicodes" }])
+    assert.equal(continueSignup({ ...state, handles: handles.handles! }, "Find a designer").done, true)
   })
 })
 

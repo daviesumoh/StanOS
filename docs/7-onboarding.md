@@ -6,6 +6,11 @@ This is a living spec: amend the "Later" table as sources land (Davies, #1 and #
 
 ## The first texts
 
+On mobile, the site's entry point opens Messages. Login, signup, and profile onboarding URLs
+show the same messaging handoff instead of web forms. The agent gets the phone identity from
+the incoming message, then asks for the remaining details below; no web account or password
+is required to start or resume the conversation. Desktop web authentication remains available.
+
 1. **"What's your name?"**, then **"What's your email?"**.
 2. **Handles:** "Send whichever you want to connect: LinkedIn, X, Instagram, or TikTok", or SKIP.
    Instagram + X start the public following-list read (Apify, cached 7 days).

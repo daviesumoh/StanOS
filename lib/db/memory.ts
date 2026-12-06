@@ -215,6 +215,8 @@ export type Store = {
     createdAt?: string
   }): MessageRow
   deleteMessageByLinqId(linqMessageId: string): void
+  /** Drop the user's own StanOS thread. Introduction threads stay. */
+  clearStanThread(userId: string): number
   listMessages(chatId: string, limit: number): MessageRow[]
   listOpenRequests(userId: string): RequestRow[]
   findRequest(id: string): RequestRow | null
@@ -402,6 +404,17 @@ export function createMemoryStore(saved?: {
     deleteMessageByLinqId(linqMessageId) {
       const index = messages.findIndex((message) => message.linq_message_id === linqMessageId)
       if (index >= 0) messages.splice(index, 1)
+    },
+    clearStanThread(userId) {
+      const chatIds = new Set(chats.filter((chat) => chat.user_id === userId).map((chat) => chat.id))
+      let cleared = 0
+      for (let index = messages.length - 1; index >= 0; index--) {
+        const message = messages[index]
+        if (!chatIds.has(message.chat_id) || message.intro_id) continue
+        messages.splice(index, 1)
+        cleared++
+      }
+      return cleared
     },
     listMessages(chatId, limit) {
       return messages.filter((message) => message.chat_id === chatId).slice(-limit)
@@ -661,7 +674,7 @@ export function getStore(): LiveStore {
   // between Postgres and files.
   if (usesPostgres()) return postgresStore()
   // A dev server keeps this object across hot reloads. Rebuild it when a new method is missing.
-  if (globalStore.__stanosStore && typeof globalStore.__stanosStore.updateUser === "function" && typeof globalStore.__stanosStore.upsertPerson === "function") {
+  if (globalStore.__stanosStore && typeof globalStore.__stanosStore.updateUser === "function" && typeof globalStore.__stanosStore.upsertPerson === "function" && typeof globalStore.__stanosStore.clearStanThread === "function") {
     return globalStore.__stanosStore
   }
   globalStore.__stanosStore = undefined
