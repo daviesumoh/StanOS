@@ -217,6 +217,98 @@ describe("saveFollowingList", () => {
   })
 })
 
+describe("saveFollowingList and the owner's connections", () => {
+  // Avery is a user. On Instagram she follows Priya, Sam, Noor and Omar; Priya, Sam, Theo and Omar
+  // follow her. Her connections hold Mia (person 7) only as a phone contact.
+  const MIA = 7, NOOR = 5, THEO = 6
+  const avery = { owner_id: person(AVERY), platform: "instagram" }
+  const all = ["priya_shah_demo", "sam_okafor_demo", "noor_haddad_demo", "omar_diallo_demo"]
+  const list = (handles: string[], complete = true) => ({ ...avery, complete, accounts: handles.map((handle) => ({ handle, name: null })) })
+  type Row = { person_id: string; i_follow: boolean; follows_me: boolean; phone: string | null; sources: string[] }
+  const connectionsOf = async (tx: postgres.TransactionSql, owner = user(AVERY)) =>
+    new Map((await tx<Row[]>`
+      select person_id, i_follow, follows_me, phone, sources from connections where user_id = ${owner}`).map((r) => [r.person_id, r]))
+
+  test("each account the user follows becomes a connection; an existing one keeps its phone and gains the source", async () => {
+    await inRollback(async (tx) => {
+      await tx`insert into handles (platform, handle, person_id) values ('instagram', 'mia_demo', ${person(MIA)})`
+      await saveFollowingList(tx, list([...all, "mia_demo", "glow_new_demo"]))
+      const rows = await connectionsOf(tx)
+      const [glow] = await tx<{ person_id: string }[]>`select person_id from handles where handle = 'glow_new_demo'`
+      assert.deepEqual(rows.get(glow.person_id), { person_id: glow.person_id, i_follow: true, follows_me: false, phone: null, sources: ["ig_scrape"] })
+      assert.deepEqual(rows.get(person(MIA)), { person_id: person(MIA), i_follow: true, follows_me: false, phone: "+14165550107", sources: ["contacts", "ig_scrape"] })
+      assert.deepEqual(rows.get(person(PRIYA))?.sources, ["ig_export", "ig_scrape"], "a source isn't added twice")
+    })
+  })
+
+  test("a target's list writes follows but no connections: only users have them", async () => {
+    await inRollback(async (tx) => {
+      const before = (await tx<{ n: number }[]>`select count(*)::int as n from connections`)[0].n
+      await saveFollowingList(tx, { owner_id: person(JESS), platform: "instagram", complete: true, accounts: [{ handle: "glow_new_demo", name: null }] })
+      assert.equal((await tx<{ n: number }[]>`select count(*)::int as n from connections`)[0].n, before)
+    })
+  })
+
+  test("saving the same list again leaves the connections as they were", async () => {
+    await inRollback(async (tx) => {
+      await saveFollowingList(tx, list(all))
+      const first = await connectionsOf(tx)
+      await saveFollowingList(tx, list(all))
+      assert.deepEqual(await connectionsOf(tx), first)
+    })
+  })
+
+  test("an unfollow with no other tie removes the connection", async () => {
+    await inRollback(async (tx) => {
+      await saveFollowingList(tx, list(all.filter((h) => h !== "noor_haddad_demo")))
+      assert.equal((await connectionsOf(tx)).has(person(NOOR)), false)
+    })
+  })
+
+  test("an unfollow keeps the connection while they still follow the user, or come from another source", async () => {
+    await inRollback(async (tx) => {
+      await saveFollowingList(tx, list(["omar_diallo_demo", "noor_haddad_demo"]))
+      const rows = await connectionsOf(tx)
+      assert.deepEqual(rows.get(person(SAM)), { person_id: person(SAM), i_follow: false, follows_me: true, phone: null, sources: ["ig_scrape"] },
+        "Sam still follows Avery on Instagram")
+      assert.deepEqual(rows.get(person(PRIYA))?.sources, ["ig_scrape", "ig_export"])
+      assert.equal(rows.get(person(PRIYA))?.i_follow, false)
+      assert.deepEqual(rows.get(person(THEO)), { person_id: person(THEO), i_follow: false, follows_me: true, phone: null, sources: ["ig_scrape"] },
+        "a follower Avery never followed is untouched")
+    })
+  })
+
+  test("an unfollow on Instagram keeps i_follow while the user still follows them on X", async () => {
+    await inRollback(async (tx) => {
+      await tx`insert into follows (follower_id, followed_id, platform) values (${person(AVERY)}, ${person(NOOR)}, 'x')`
+      await tx`update connections set sources = '{ig_scrape,x_scrape}' where user_id = ${user(AVERY)} and person_id = ${person(NOOR)}`
+      await saveFollowingList(tx, list(all.filter((h) => h !== "noor_haddad_demo")))
+      const noor = (await connectionsOf(tx)).get(person(NOOR))
+      assert.equal(noor?.i_follow, true)
+      assert.deepEqual(noor?.sources, ["x_scrape"])
+    })
+  })
+
+  test("an unfollowed phone contact stays a contact", async () => {
+    await inRollback(async (tx) => {
+      await tx`insert into handles (platform, handle, person_id) values ('instagram', 'mia_demo', ${person(MIA)})`
+      await saveFollowingList(tx, list([...all, "mia_demo"]))
+      await saveFollowingList(tx, list(all))
+      assert.deepEqual((await connectionsOf(tx)).get(person(MIA)), { person_id: person(MIA), i_follow: false, follows_me: false, phone: "+14165550107", sources: ["contacts"] })
+    })
+  })
+
+  test("a partial list only adds connections", async () => {
+    await inRollback(async (tx) => {
+      const before = await connectionsOf(tx)
+      await saveFollowingList(tx, list(["glow_new_demo"], false))
+      const after = await connectionsOf(tx)
+      for (const [id, row] of before) assert.deepEqual(after.get(id), row)
+      assert.equal(after.size, before.size + 1)
+    })
+  })
+})
+
 describe("the following-list platforms", () => {
   test("match the schema's check on follows", async () => {
     const [row] = await sql<{ def: string }[]>`select pg_get_constraintdef(oid) as def from pg_constraint where conname = 'follows_platform_check'`
