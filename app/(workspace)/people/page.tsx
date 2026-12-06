@@ -1,9 +1,13 @@
 import { PeopleView } from "@/components/ui/PeopleView"
-import { loadSignedInActivity } from "@/lib/account/activity"
+import { loadSignedInActivity, messagingUserFor } from "@/lib/account/activity"
+import { accountNetworkGraph } from "@/lib/account/network-graph"
 
 export const dynamic = "force-dynamic"
 
 export default async function PeoplePage({ searchParams }: { searchParams: Promise<{ person?: string }> }) {
-  const { activity } = await loadSignedInActivity("/people")
-  return <PeopleView people={activity.people} selected={(await searchParams).person} />
+  const { user, activity } = await loadSignedInActivity("/people")
+  const owner = (await messagingUserFor(user)).row
+  const people = owner ? accountNetworkGraph(owner, activity.people).people : activity.people
+  const selected = (await searchParams).person
+  return <PeopleView key={selected ?? "people"} people={people} selected={selected} />
 }

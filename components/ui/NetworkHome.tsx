@@ -10,6 +10,8 @@ import type { LivingModel } from "@/components/ui/living-graph-data"
 import { matchNetworkAsk, type AskPerson } from "@/lib/network/ask-graph"
 import { Avatar } from "@/components/ui/workspace"
 
+import type { XNetworkStatus } from "@/lib/sync/x-network"
+
 type Note = { id: string; from: "you" | "stan"; text: string; followId?: string }
 
 const HELLO: Note = {
@@ -26,16 +28,23 @@ const IDEAS = [
 
 export function NetworkHome({
   connected,
+  sync,
   model,
   nodes,
   counts,
 }: {
   connected: boolean
+  sync?: XNetworkStatus
   model: LivingModel
   nodes: GraphNode[]
   counts: GraphModel["counts"]
 }) {
   const router = useRouter()
+  useEffect(() => {
+    if (!sync || (sync.state === "complete" || sync.state === "partial")) return
+    const timer = setInterval(() => router.refresh(), 10_000)
+    return () => clearInterval(timer)
+  }, [router, sync])
   const [chatOpen, setChatOpen] = useState(false)
   const [focus, setFocus] = useState<{ id: string; token: number } | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -194,6 +203,7 @@ export function NetworkHome({
 
   return (
     <div className="network-home" data-foot={connected ? undefined : "true"}>
+      {sync && sync.state !== "complete" ? <p role="status" className="absolute bottom-6 left-24 z-20 max-w-md rounded-xl border bg-white px-4 py-3 text-sm">{sync.message} {sync.state === "error" ? <a href="/connect" className="underline">Connections</a> : null}</p> : null}
       <LivingNetwork
         model={model}
         profiles={nodes}

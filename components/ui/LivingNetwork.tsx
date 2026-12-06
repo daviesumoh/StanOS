@@ -6,7 +6,6 @@ import { ArrowRight, Minus, Plus, Search, X } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
 import type { GraphModel, GraphNode } from "@/components/ui/graph-data"
 import type { LivingModel } from "@/components/ui/living-graph-data"
-import { GRAPH_STAFF } from "@/lib/network/stan-people"
 import { MapSheet } from "@/components/ui/NetworkGraph"
 import { hueOf, initialsOf } from "@/components/ui/workspace"
 
@@ -35,7 +34,8 @@ type Seat = {
 type Arc = { a: string; b: string; tone: Tone; bend: number }
 
 function clip(text: string, max: number) {
-  return text.length > max ? `${text.slice(0, max - 1)}…` : text
+  const characters = Array.from(text)
+  return characters.length > max ? `${characters.slice(0, max - 1).join("")}…` : text
 }
 
 /** Same digits on the server and the client, so hydration does not fight the last float bit. */
@@ -48,18 +48,9 @@ function scene(model: LivingModel): { seats: Seat[]; arcs: Arc[] } {
   const rest = model.nodes.filter((node) => node.id !== "you")
   const clusters = [...new Set(rest.map((node) => node.cluster))].sort((a, b) => a - b)
   const label = new Map(model.groups.map((group) => [group.id, group.label]))
-  const perCluster = rest.length <= 28 ? rest.length : 5
-  const staffOrder = new Map(GRAPH_STAFF.map((person, index) => [person.name, index]))
-  const staffNodes = rest
-    .filter((node) => staffOrder.has(node.name))
-    .sort((a, b) => (staffOrder.get(a.name) ?? 0) - (staffOrder.get(b.name) ?? 0))
-    .slice(0, 31)
   const picked: Array<{ id: string; name: string; line: string; role: Seat["role"]; tone: Tone; cluster: number; index: number; count: number }> = []
   if (you) picked.push({ id: you.id, name: you.name, line: "You", role: "you", tone: "progress", cluster: -1, index: 0, count: 1 })
-  const pool = staffNodes.length
-    ? staffNodes
-    : clusters.flatMap((cluster) => rest.filter((node) => node.cluster === cluster).sort((a, b) => b.weight - a.weight).slice(0, perCluster))
-  const limited = staffNodes.length ? pool : pool.slice(0, 31)
+  const limited = rest
   clusters.forEach((cluster, clusterIndex) => {
     const group = limited.filter((node) => node.cluster === cluster)
     group.forEach((node, index) => {
@@ -110,36 +101,6 @@ function scene(model: LivingModel): { seats: Seat[]; arcs: Arc[] } {
   }
   for (const link of model.links) {
     add(link.a, link.b, toneOf.get(link.a) ?? toneOf.get(link.b) ?? "progress")
-  }
-  // A link through someone who is not drawn still joins the people who are.
-  const neighbors = new Map<string, string[]>()
-  for (const link of model.links) {
-    const left = neighbors.get(link.a) ?? []
-    left.push(link.b)
-    neighbors.set(link.a, left)
-    const right = neighbors.get(link.b) ?? []
-    right.push(link.a)
-    neighbors.set(link.b, right)
-  }
-  for (const [id, next] of neighbors) {
-    if (ids.has(id)) continue
-    const ends = next.filter((other) => ids.has(other))
-    const hub = ends[0]
-    if (!hub) continue
-    for (const other of ends.slice(1)) add(hub, other, toneOf.get(other) ?? toneOf.get(hub) ?? "progress")
-  }
-  const byCluster = new Map<number, string[]>()
-  for (const node of shown) {
-    if (node.role === "you") continue
-    const list = byCluster.get(node.cluster) ?? []
-    list.push(node.id)
-    byCluster.set(node.cluster, list)
-  }
-  for (const members of byCluster.values()) {
-    const hub = members[0]
-    if (!hub) continue
-    add("you", hub, toneOf.get(hub) ?? "progress")
-    for (const id of members.slice(1)) add(hub, id, toneOf.get(id) ?? "progress")
   }
   return { seats, arcs }
 }

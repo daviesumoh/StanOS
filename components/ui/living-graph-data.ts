@@ -116,8 +116,9 @@ export function graphFromNetwork(
   selfName: string,
   people: AccountPerson[],
   threads: AccountThread[],
+  relationships: LivingLink[] = [],
 ): LivingModel {
-  const named = people.filter((person) => person.name.trim()).slice(0, 360)
+  const named = people.filter((person) => person.name.trim())
   if (!named.length) {
     return demoGraph()
   }
@@ -161,28 +162,15 @@ export function graphFromNetwork(
     if (thread.friendId && thread.personId && known.has(thread.friendId) && known.has(thread.personId)) add(thread.friendId, thread.personId)
     else if (thread.personId && known.has(thread.personId)) add("you", thread.personId)
   }
-  const members = new Map<number, string[]>()
-  for (const person of named) {
-    const cluster = PLATFORM_CLUSTER[person.platform] ?? 3
-    const list = members.get(cluster) ?? []
-    list.push(person.id)
-    members.set(cluster, list)
-  }
-  for (const ids of members.values()) {
-    if (ids.length < 2) continue
-    const hub = ids[0]
-    add("you", hub)
-    for (let index = 1; index < ids.length; index++) {
-      add(hub, ids[index])
-      if (index % 5 === 0) add(ids[index], ids[index - 1])
-    }
+  for (const link of relationships) {
+    if ((link.a === "you" || known.has(link.a)) && (link.b === "you" || known.has(link.b))) add(link.a, link.b)
   }
   for (const person of named) {
     const via = person.tie.match(/^Via ([^.]+)\./)
     const mutual = via && via[1] !== person.name ? byName.get(via[1]) : undefined
     if (mutual) add(mutual.id, person.id)
     const linked = links.some((link) => link.a === person.id || link.b === person.id)
-    if (!linked) add("you", person.id)
+    if (person.direct || (!linked && relationships.length === 0)) add("you", person.id)
   }
   return { nodes, links, groups: groupsOf(nodes) }
 }

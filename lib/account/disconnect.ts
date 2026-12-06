@@ -31,6 +31,7 @@ export async function disconnectProvider(store: LiveStore, userId: string, provi
     await store.revokeAccount(userId, row.provider)
   }
   if (target.ties.length) forgetSources(userId, [...target.ties])
+  if (provider === "x") cacheSet("x-network", userId, null, 1)
   if (provider === "stan") cacheSet("stan-store", userId, null, 1)
   return true
 }
