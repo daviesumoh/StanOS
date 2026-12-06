@@ -10,7 +10,7 @@ after(() => sql.end())
 
 const seedPerson = (n: number) => `10000000-0000-4000-8000-${String(n).padStart(12, "0")}`
 const id = (n: number) => `d0000000-0000-4000-8000-${String(n).padStart(12, "0")}`
-const PRIYA = 2, JESS = 9
+const PRIYA = 2, SAM = 3, JESS = 9
 const AVA_USER = id(1), AVA = id(2), GUEST = id(10), PRIYA_ON_DISK = id(11), NEW_FRIEND = id(12)
 const at = "2026-12-01T00:00:00.000Z"
 
@@ -143,6 +143,16 @@ describe("saveDiskMigration", () => {
       const [scrape] = await tx<{ n: number }[]>`
         select count(*)::int as n from following_scrapes where person_id = ${seedPerson(PRIYA)} and platform = 'instagram' and not complete`
       assert.equal(scrape.n, 1)
+    })
+  })
+
+  test("a list's owner already in the database by id is found even with no handle on that platform", async () => {
+    await inRollback(async (tx) => {
+      const summary = await saveDiskMigration(tx, planDiskMigration({
+        ...disk,
+        follows: [{ follower_id: seedPerson(SAM), followed_id: GUEST, platform: "instagram", seen_at: at }],
+      }))
+      assert.deepEqual([summary.lists_saved, summary.lists_without_owner], [1, 0])
     })
   })
 
