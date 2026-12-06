@@ -241,6 +241,9 @@ export type ConnectionWrite = {
   last_dm_at?: string | null
   comment_count?: number
   like_count?: number
+  /** Private to user_id: what they talk about (tags only, never messages) and how they know them. */
+  topics?: string[]
+  label?: string | null
 }
 
 export function addConnection(row: ConnectionWrite): void {
@@ -258,6 +261,8 @@ export function addConnection(row: ConnectionWrite): void {
   if (row.phone && !prev.phone) prev.phone = row.phone
   for (const k of ["email_count", "met_count", "dm_count", "comment_count", "like_count"] as const) if (row[k] != null) prev[k] = Math.max(Number(prev[k] ?? 0), row[k]!)
   for (const k of ["last_email_at", "last_met_at", "last_dm_at"] as const) if (row[k] && (!prev[k] || String(prev[k]) < row[k]!)) prev[k] = row[k]
+  if (row.topics?.length) prev.topics = row.topics.slice(0, 6)
+  if (row.label) prev.label = row.label
   prev.sources = [...new Set([...((prev.sources as string[]) ?? []), row.source])].sort()
   prev.updated_at = new Date().toISOString()
 }
