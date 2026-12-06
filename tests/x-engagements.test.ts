@@ -90,7 +90,7 @@ describe("profilesFromLookup", () => {
       errors: [{ value: "gone_account", title: "Not Found Error" }],
     })
     assert.deepEqual(profiles, [
-      { id: "200", username: "jess_m", name: "Jess", bio: "Makeup tutorials", followers: 64000, protected: false, affiliation: { name: "Glow Studio", org_user_id: "555" } },
+      { id: "200", username: "jess_m", name: "Jess", bio: "Makeup tutorials", followers: 64000, protected: false, affiliation: { name: "Glow Studio", key: "x:555" } },
       { id: "300", username: "sam", name: "Sam", bio: null, followers: 12, protected: true, affiliation: null },
     ])
     assert.deepEqual(missing, ["gone_account"])

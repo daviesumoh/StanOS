@@ -28,8 +28,8 @@ export interface XProfile {
   bio: string | null
   followers: number | null
   protected: boolean
-  /** The organisation on the account's affiliate badge. */
-  affiliation: { name: string; org_user_id: string } | null
+  /** The organisation on the account's affiliate badge. key: what two people's badges match on. */
+  affiliation: { name: string; key: string } | null
 }
 
 type Obj = Record<string, unknown>
@@ -120,7 +120,7 @@ export function profilesFromLookup(body: unknown): { profiles: XProfile[]; missi
       bio: text(u.description),
       followers: typeof metrics.followers_count === "number" ? metrics.followers_count : null,
       protected: u.protected === true,
-      affiliation: orgName && orgId ? { name: orgName, org_user_id: orgId } : null,
+      affiliation: orgName && orgId ? { name: orgName, key: `x:${orgId}` } : null,
     }
   })
   const missing = list(body.errors).flatMap((e) => (isObj(e) && typeof e.value === "string" ? [e.value] : []))
