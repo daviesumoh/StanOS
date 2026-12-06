@@ -169,8 +169,11 @@ function write(userId: string, self: Set<string>, rows: Contact[], source: strin
   let n = 0
   for (const c of rows) {
     if (c.emails.some((e) => self.has(e))) continue
+    const id = personFor(c, userId)
+    const p = network.people.find((x) => x.id === id) as { org?: string | null } | undefined
+    if (p && !p.org) p.org = c.org ?? orgFromEmail(c.emails[0])
     addConnection({
-      user_id: userId, person_id: personFor(c, userId), source, phone: c.phones[0] ?? null,
+      user_id: userId, person_id: id, source, phone: c.phones[0] ?? null,
       email_count: c.email_count, last_email_at: c.last_email_at, met_count: c.met_count, last_met_at: c.last_met_at,
     })
     n++

@@ -69,3 +69,20 @@ describe("another user's contacts never decide who your contact is", () => {
     assert.equal(network.connections.filter((x) => x.user_id === "u-bob" && x.person_id === pid("u-bob")).length, 1)
   })
 })
+
+describe("my_network: your own ties, with how you know them", () => {
+  it("recent first, with email domain and dates; companies filled from the domain", async () => {
+    const { saveContacts } = await import("@/lib/sync/google")
+    const { contact } = await import("@/lib/ingest/types")
+    const { callStub } = await import("@/lib/tools/stubs")
+    const mk = (name: string, email: string, last: string) => ({ ...contact("gmail", { name, emails: [email] }), email_count: 4, last_email_at: last }) as never
+    saveContacts("u-net", new Set(), [mk("Jake Flancer", "jake@rockets.com", "2026-11-01T00:00:00Z"), mk("Ana Old", "ana@gmail.com", "2026-01-01T00:00:00Z")], "gmail")
+    const out = callStub("my_network", { userId: "u-net", now: new Date() }, {}) as unknown as { people: { name: string; org: string | null; tie?: { email_domain: string | null; last_email_at: string | null } }[]; total: number }
+    assert.equal(out.total, 2)
+    assert.deepEqual(out.people.map((p) => p.name), ["Jake Flancer", "Ana Old"])
+    assert.equal(out.people[0].tie?.email_domain, "rockets.com")
+    assert.equal(out.people[0].tie?.last_email_at, "2026-11-01T00:00:00Z")
+    assert.equal(out.people[0].org, "Rockets")
+    assert.doesNotMatch(JSON.stringify(out.people.map((p) => (p as unknown as { handles: unknown }).handles)), /@/)
+  })
+})
