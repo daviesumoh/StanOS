@@ -67,7 +67,7 @@ describe("StanOS cards", () => {
     const bob = network.users.find((u) => u.phone === BOB)!
     const luke = network.users.find((u) => u.phone === LUKE)!
     assert.ok(network.connections.some((c) => c.user_id === luke.id && c.person_id === bob.person_id && (c as { met_count?: number }).met_count === 1))
-    assert.match(await say(BOB, "@bobby @bobby_x"), /On it/) // then normal sign-up continues
+    assert.match(await say(BOB, "ig @bobby x @bobby_x"), /On it/) // then normal sign-up continues
   })
 
   it("unknown codes and your own card are handled", async () => {

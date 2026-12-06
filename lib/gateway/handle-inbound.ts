@@ -12,7 +12,8 @@ import { DISCONNECT, WEB_LOGIN, WHAT_DO_YOU_KNOW, disconnect, noPathNudge, offer
 import { shortReply, parseHandles } from "@/lib/approval"
 import { hashPassword } from "@/lib/auth/password"
 import { EmailTakenError, PhoneInvalidError, createAccount, updateProfile } from "@/lib/auth/store"
-import { continueSignup } from "@/lib/auth/signup-turn"
+import { appAnswer, continueSignup, parseSocials, savedHandles } from "@/lib/auth/signup-turn"
+import { cacheGet, cacheSet } from "@/lib/cache"
 import { fixtureUserByPhone } from "@/lib/directory"
 import type { Store, UserRow } from "@/lib/db/memory"
 import { runDue } from "@/lib/jobs/runner"
@@ -128,6 +129,16 @@ async function decideReply(input: {
   // Works at any point, sign-up included.
   if (WHAT_DO_YOU_KNOW.test(input.text)) return { text: whatDoYouKnow(input.store, input.user), introId: null }
   if (CONTACTS_ASK.test(input.text)) return { text: CONTACTS_HOW, introId: null }
+  if (HANDLE_EDIT.test(input.text) && !continueSignupPending(input)) {
+    const edits = parseSocials(input.text)
+    if (edits.length) {
+      const kept = input.store.listHandles(input.user.person_id).filter((h) => !edits.some((e) => e.platform === h.platform))
+      input.store.setHandles(input.user.person_id, [...kept.map((h) => ({ platform: h.platform, handle: h.handle })), ...edits])
+      const ig = edits.find((e) => e.platform === "instagram")?.handle, x = edits.find((e) => e.platform === "x")?.handle
+      if (ig || x) input.store.enqueueJob({ kind: "scrape", userId: input.user.id, runAt: input.now.toISOString(), payload: { ...(ig ? { instagram: ig } : {}), ...(x ? { x } : {}) } })
+      return { text: savedHandles(edits).replace(" To fix or add one later, text it with its app, like \"x @name\".", ""), introId: null }
+    }
+  }
   if (SYNC_X.test(input.text)) return { text: syncX(input.store, input.user, input.now), introId: null }
   // StanOS cards (lib/cards): "my card" / "card for @x", and onboarding someone who scanned one.
   if (CARD_COMMAND.test(input.text)) return { text: cardCommand(input.store, input.user, input.text), introId: null }
@@ -188,6 +199,12 @@ async function decideReply(input: {
     }
   }
 
+  // The answer to "Which app is @name on?": "ig" becomes "ig @name".
+  const askedApp = cacheGet<string>("ask-app", input.user.id)
+  const app = askedApp ? appAnswer(input.text) : null
+  if (askedApp) cacheSet("ask-app", input.user.id, null, 1)
+  const signupText = app && askedApp ? `${app} @${askedApp}` : input.text
+
   const signup = continueSignup(
     {
       name: input.user.name,
@@ -200,8 +217,9 @@ async function decideReply(input: {
           : [],
       ),
     },
-    input.text,
+    signupText,
   )
+  if (!signup.done && signup.askApp) cacheSet("ask-app", input.user.id, signup.askApp, 3_600_000)
   if (!signup.done) {
     // Someone answering an ask, or deciding on a relay, is never sent into sign-up.
     if (openAskFor(input.store, input.user.person_id)) return { text: "Just reply YES or NO.", introId: null }
@@ -229,12 +247,13 @@ async function decideReply(input: {
       input.store.setHandles(input.user.person_id, signup.handles)
       const instagram = signup.handles.find((handle) => handle.platform === "instagram")?.handle
       const x = signup.handles.find((handle) => handle.platform === "x")?.handle
-      if (instagram && x) {
+      // Either one is enough to read who they follow (X also gives mutuals).
+      if (instagram || x) {
         input.store.enqueueJob({
           kind: "scrape",
           userId: input.user.id,
           runAt: input.now.toISOString(),
-          payload: { instagram, x },
+          payload: { ...(instagram ? { instagram } : {}), ...(x ? { x } : {}) },
         })
       }
     }
@@ -280,4 +299,13 @@ async function decideReply(input: {
   const turned = await runAgent({ store: input.store, userId: input.user.id, chatId: input.chatId, now: input.now })
   const nudge = noPathNudge(input.store, input.user, turned.reply)
   return { text: nudge ? `${turned.reply}\n\n${nudge}` : turned.reply, introId: turned.introId }
+}
+
+/** "x @name", "my ig is @foo", or a profile link: an edit to one app's handle. */
+const HANDLE_EDIT = /^\s*(?:my\s+)?(?:instagram|insta|ig|x|twitter|tiktok|tt|linkedin|li)\b\s*(?:is|:|=)?\s*@?[\w.-]+\s*$|^\s*(?:https?:\/\/)?(?:www\.)?(?:instagram|x|twitter|tiktok|linkedin)\.com\/\S+\s*$/i
+
+/** Still mid-sign-up: the sign-up step owns handle texts then. */
+function continueSignupPending(input: { store: Store; user: UserRow }): boolean {
+  const handles = input.store.listHandles(input.user.person_id)
+  return handles.length === 0 && !input.user.socials_skipped
 }

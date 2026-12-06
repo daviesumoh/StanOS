@@ -36,7 +36,7 @@ describe("live team demo", () => {
     for (const [who, phone] of [["luke", LUKE], ["rohan", ROHAN], ["davies", DAVIES]]) {
       await say(phone, `${who}.user@example.com`)
       await say(phone, "correct-horse")
-      await say(phone, `@${who}.stanos @${who}_x`)
+      await say(phone, `ig @${who}.stanos x @${who}_x`)
     }
     const proposal = await say(LUKE, "I want to meet @davies.u")
     assert.match(proposal, /Rohan/)

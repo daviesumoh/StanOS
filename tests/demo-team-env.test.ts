@@ -33,7 +33,7 @@ describe("demo team from env", () => {
     }
     await say(LUKE, "luke.user@example.com")
     await say(LUKE, "correct-horse")
-    await say(LUKE, "@luke.stanos @luke_x")
+    await say(LUKE, "ig @luke.stanos x @luke_x")
     assert.match(await say(LUKE, "I want to meet @davies.u about a collab"), /Ask Rohan to introduce you to @davies\.u/)
   })
 })

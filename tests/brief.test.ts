@@ -22,7 +22,7 @@ describe("walk-up brief", () => {
       const r = await handleInbound({ store, deliveryId: id, send, group, now: new Date(), message: { eventId: id, messageId: id, chatId: `chat-${from}`, isGroup: false, from, text, sentAt: new Date().toISOString() } })
       return r.status === "replied" ? r.reply : ""
     }
-    for (const [who, phone] of [["luke", LUKE], ["rohan", ROHAN], ["davies", DAVIES]]) await say(phone, `@${who}.stanos @${who}_x`)
+    for (const [who, phone] of [["luke", LUKE], ["rohan", ROHAN], ["davies", DAVIES]]) await say(phone, `ig @${who}.stanos x @${who}_x`)
     await say(LUKE, "I want to meet @davies.stanos about a collab")
     await say(LUKE, "yes"); await say(LUKE, "send"); await say(ROHAN, "yes"); await say(DAVIES, "yes")
     const toLuke = out.filter((l) => l.startsWith(`${LUKE}: Before you meet`)).at(-1) ?? ""
