@@ -3,7 +3,7 @@ import { currentUser } from "@/lib/auth/cookie"
 import { connectSecret, verifyConnectToken } from "@/lib/connect-token"
 import { getStore } from "@/lib/db/memory"
 import { importExport } from "@/lib/ingest/upload"
-import { readStore, storeUrl } from "@/lib/stan/store-page"
+import { readStore, storeUrl } from "@/lib/stan/store-offerings"
 
 const MAX_EXPORT_BYTES = 20 * 1024 * 1024
 const ACCOUNT_PROVIDERS = new Set(["x", "gmail", "stan", "kernel:luma", "kernel:linkedin", "kernel:instagram"])

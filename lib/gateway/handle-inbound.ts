@@ -6,6 +6,7 @@ import { CARD_COMMAND, cardCommand, GROUP_COMMAND, groupCommand, routeCard, rout
 import { CONNECT_GOOGLE, startGoogleConnect } from "@/lib/sync/flow"
 import { CONNECT_EVENTBRITE, startEventbriteConnect } from "@/lib/sync/eventbrite"
 import { resetCommand, testingFresh } from "@/lib/onboarding/reset"
+import { CONNECT_STAN, MY_STAN, SEND_LINK, connectStan, myStan, sendStanLink } from "@/lib/stan/links"
 import { CONTACTS_ASK, CONTACTS_HOW, importContactFiles } from "@/lib/onboarding/contacts"
 import { SYNC_X, syncX } from "@/lib/onboarding/sync-x"
 import { DISCONNECT, WEB_LOGIN, WHAT_DO_YOU_KNOW, disconnect, noPathNudge, offerConnections, routeOptin, routeWebLogin, startWebLogin, whatDoYouKnow } from "@/lib/onboarding/optin"
@@ -146,6 +147,10 @@ async function decideReply(input: {
   // Works at any point, sign-up included.
   if (WHAT_DO_YOU_KNOW.test(input.text)) return { text: whatDoYouKnow(input.store, input.user), introId: null }
   if (CONTACTS_ASK.test(input.text)) return { text: CONTACTS_HOW, introId: null }
+  // Stan payment links (lib/stan/links.ts).
+  if (MY_STAN.test(input.text)) return { text: myStan(input.user), introId: null }
+  if (CONNECT_STAN.test(input.text)) return { text: await connectStan(input.user, input.text, input.now), introId: null }
+  if (SEND_LINK.test(input.text)) return { text: await sendStanLink({ store: input.store, user: input.user, text: input.text, messenger: input.messenger, now: input.now }), introId: null }
   if (HANDLE_EDIT.test(input.text) && !continueSignupPending(input)) {
     const edits = parseSocials(input.text)
     if (edits.length) {

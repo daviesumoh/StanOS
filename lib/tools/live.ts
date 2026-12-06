@@ -5,7 +5,7 @@
 //   keyword stub. The local model downloads once (~25 MB) on first use.
 // - load_event: reads the public event page (lib/ingest/load-event.ts), turns hosts and
 //   featured guests into people, and ranks paths to them. STANOS_EVENTS=stub keeps the stub.
-// - get_offerings: the products on the user's saved Stan store page (lib/stan/store-page.ts).
+// - get_offerings: the products on the user's saved Stan store page (lib/stan/store-offerings.ts).
 
 import { guestsFromImages } from "@/lib/ingest/vision"
 import { createHash } from "node:crypto"
@@ -19,7 +19,7 @@ import { proposal } from "@/lib/ranking/drafts.ts"
 import { cacheGet, cacheSet, HOUR } from "@/lib/cache"
 import { type ApifyOptions } from "@/lib/ingest/apify.ts"
 import { saveProposed } from "@/lib/intros/flow"
-import { readStore, storeUrl } from "@/lib/stan/store-page"
+import { readStore, storeUrl } from "@/lib/stan/store-offerings"
 import { purposeOf } from "@/lib/intros/wording"
 import { scrapeTargets } from "@/lib/tools/scrape"
 import { findPathsTool } from "@/lib/tools/network"
