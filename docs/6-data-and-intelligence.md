@@ -1,0 +1,254 @@
+# 6. Data and intelligence
+
+How StanOS turns the accounts people connect into a picture of who they know, and how close they are. Also how it uses that picture to rank, match, brief and remember.
+
+This is a proposal. The sources section reports API tests run on 5 and 6 December 2026. The schema changes are not migrated yet.
+
+Related docs: [Data model](2-data-model.md) · [Agent and ranking](3-agent-and-ranking.md) · [Ingestion](4-ingestion.md)
+
+## What makes this more than a connector app
+
+A connector app reads your Gmail or Instagram and lets a model answer questions about it, one account at a time. Four things StanOS does need data no single connector has.
+
+1. **One person across every platform.** The same human appears as an Instagram handle, an X account, an email address, a phone number and an Eventbrite attendee. StanOS resolves all of these to a single row in `people`. Every signal then adds up on that one person, instead of being split across five records.
+2. **How close you are, from what you do.** Following someone says little. Twenty DMs last month, two meetings and a shared event say a lot. StanOS scores how close two people are (tie strength) from interactions on every channel, weighted by how recent they are. It never stores message text.
+3. **A graph shared across users.** Public facts, such as who follows whom and who works where, sit in one cache that every user's requests use. Each new user adds their public edges, and as a StanOS user they become a friend StanOS can ask directly. A path for user A can run through user B. Only B's own YES moves it forward, and A never sees B's private ties.
+4. **Outcomes it learns from.** Every ask ends as yes, no, or no reply, and every intro ends connected or not. A connector app never sees those labels. They tune ranking and pick which kind of ask to send.
+
+On top of that, StanOS acts and doesn't only answer. It runs the double opt-in over iMessage and X DM (doc 3, Approval).
+
+## Pipeline
+
+```mermaid
+flowchart LR
+    subgraph Connect
+      C1["Composio sign-ins<br/>X, Instagram, Google,<br/>Eventbrite"]
+      C2["Public data<br/>SocialCrawl, Apify"]
+      C3["Exports<br/>IG zip, LinkedIn CSV,<br/>contacts"]
+      C4["Kernel<br/>mutuals, guest lists"]
+    end
+    C1 & C2 & C3 & C4 --> O["observations<br/>raw responses, source,<br/>fetched_at, cost"]
+    O --> R["Resolve<br/>handle, platform id,<br/>email, phone → person"]
+    R --> G["Graph<br/>follows, interactions,<br/>affiliations"]
+    R --> P["Profiles<br/>handles, people,<br/>embeddings, briefs"]
+    G & P --> D["Decide<br/>find_paths, rank,<br/>match_people"]
+    D --> A["Act<br/>asks over iMessage / X DM,<br/>YES gates"]
+    A --> L["Learn<br/>intro outcomes,<br/>user_memory"]
+    L --> D
+```
+
+**The rule: collect once, derive many times.**
+- **Fetchers write raw results to `observations` and nothing else.** One job then turns observations into rows in the graph and profile tables.
+- **Ranking, matching and briefs read only the derived tables.** They never call an API, so a request costs nothing beyond the enrichment it explicitly asks for.
+- **Observations are kept 30 days,** so a bug in derivation can be fixed and replayed without paying for the data again.
+
+## Sources, tested
+
+Each source does one job. "Tested" means a real call was made on 5 or 6 December 2026, on a team member's account or a public profile.
+
+| Source | What it gives StanOS | Limits found | Cost | Status |
+| --- | --- | --- | --- | --- |
+| **X, via Composio** (StanOS's own X app) | Who the user follows, as full profile rows. DM threads with sender and time. Sending DMs as the user. | DM history goes back 30 days only. A DM to someone who doesn't follow the user can be refused, depending on their settings. | X bills per item returned; $0.01 per DM event (#53) | Tested: sign-in, following, DM read, DM send |
+| **Instagram, via Composio** | DM threads with participants and times, years deep. Comments on the user's posts. Profile and media. | Business and Creator accounts only. Sending only within 24 hours of the other person's last message. No following list. | Free | Tested: DMs, profile, send |
+| **Eventbrite, via Composio** | Every event the user registered for, with venue and organiser. The upcoming events of any organiser. | Guest lists only for the event's organiser. No public event search. | Free | Tested: orders, organiser events |
+| **Google, via Composio** | Email and meeting counts per person, and contacts | Headers only, never message bodies | Free | In `lib/sync` (Luke) |
+| **SocialCrawl** | Following lists for Instagram and X, profiles (with engagement rate and category), LinkedIn people search | No LinkedIn connections or mutuals | Instagram following: 5 credits a page (~50–75 rows). X: 1 credit a page. Profile: 1 credit. LinkedIn search: 10 credits per 10 people. About $0.003 a credit | Tested: matched 100% of Apify's rows on the same list |
+| **Apify** | Instagram and X following lists | Slower. Profile scraper costs more ($2.60 per 1,000) | ~$0.0005 a row | In `lib/ingest/apify.ts` (Luke); keep as backup |
+| **Exports** | Instagram DMs and comments; LinkedIn connections with company and title; phone contacts | The user has to download and send a file | Free | Parsers in `lib/ingest` |
+| **Kernel** | LinkedIn mutuals, Instagram "Followed by", Luma guest lists | A logged-in browser per user; slow | Per browser minute | Not tested; last resort, one target at a time |
+| **Exa, Apollo** | Open-web people search; company and role lookup | Not tested | Not measured | Need `EXA_API_KEY`, `APOLLO_API_KEY` |
+
+What was left out, and why:
+- **Composio LinkedIn:** returns only the user's own profile.
+- **Instagram business discovery:** the Instagram Login token is refused.
+- **X following lists without the user signing in:** the user's own sign-in covers their list. For a target's list, SocialCrawl's 1 credit a page is cheaper.
+
+## Spending only where it matters
+
+A person moves up a tier only when the product is about to use them.
+
+| Tier | What we hold | Triggered by | Cost per person |
+| --- | --- | --- | --- |
+| 0 | Handle and name from a list | Appears in anyone's following list or export | Free |
+| 1 | Profile: bio, counts, location, category | Shown to a user as a candidate | 1 credit |
+| 2 | Recent posts and topics, embedded | Proposed as a target | ~5 credits |
+| 3 | Following list; LinkedIn role; mutuals | A path to them is being ranked | 5–20 credits |
+
+Rough costs:
+- **Signing up a user with ~600 accounts followed:** about 50 credits for the Instagram list, plus a few X calls. Roughly $0.25.
+- **A request that ranks 5 targets:** roughly $0.05 to $0.10.
+
+`api_usage` records every paid call. A per-user and a per-request cap are checked before each call, and a call over a cap is refused and logged, not retried.
+
+## How each feature uses the data
+
+### Ranking
+
+Doc 3's formula stays: tie(user → friend) × tie(friend → target) × availability. What changes is where the ties come from:
+- **user → friend** comes from `interactions`, per channel, with recency decay. DMs and meetings count most, then email and comments, then likes and a shared event, then a follow. A friend with no interactions falls back to doc 3's follow points.
+- **friend → target** comes from `follows` (now with a source per follow), shared `affiliations` (same company, school, event), and past intros between them.
+- **availability** is unchanged.
+
+**Reason line.** It names the strongest real signal: "you DMed Jess 14 times this month, and Priya follows her back". Each signal in it comes from a row we can point to, never from the model.
+
+**Learning.** Once there are outcomes, a logistic regression over the same signals replaces the hand-set points, refitted weekly.
+
+### Paths
+
+- **Direct:** the target is a StanOS user.
+- **Two hops:** user → friend → target through `follows` and `interactions`. This is `paths_to` today.
+- **Shared context:** the friend and target share a company, school or event in `affiliations`. This is a weaker edge, used when there's no follow path.
+- **Mutuals from Kernel:** only for the target being proposed, and only when the other paths are thin.
+
+### Match (pgvector)
+
+`person_embeddings` and `match_people` already exist: a 384-dimension embedding from a local model, so embeddings cost nothing. The proposal adds:
+- **A second embedding per person,** built from their recent posts and topics (Tier 2), next to the profile one. Matching averages the two when both exist.
+- **Requests embedded the same way.** "Toronto skincare creator, 20k–100k" becomes a vector search plus filters (city, follower range, platform) over people StanOS already knows. Only if that returns too few does it search outside, with SocialCrawl or Exa.
+- **Look-alikes:** "more people like Priya" is a nearest-neighbour search on Priya's vector.
+- **Users who should meet:** for each user, the other users closest to their goals, with a warm path between them.
+
+### Person brief (the contact card)
+
+Shown when StanOS proposes someone. Named "brief" because "card" already means the StanOS QR card (#45).
+
+- **Public half (`person_briefs`, shared):**
+  - who they are and what they post about;
+  - audience size and location;
+  - links.
+
+  A model writes it from the profile and posts. It's stored with a hash of its inputs and rewritten only when they change.
+- **Private half (computed on read, never stored):**
+  - how this user knows them, from `interactions` and `affiliations` ("DMed 14 times, last on 2 Dec; both at an event on 29 Mar");
+  - mutual friends;
+  - your last interaction;
+  - past intros involving them.
+
+### Memory
+
+`user_memory` holds what StanOS learns about each user:
+- **preferences:** "prefers brand collabs to paid shoutouts";
+- **avoid:** "don't ask Priya again";
+- **goals:** "10 sponsor intros by March";
+- **facts about people:** "Jess is moving to LA in January".
+
+**Writing.** The agent saves a memory with a tool (`remember`). Each memory points to the message that taught it, so the user can ask "what do you know about me" and delete any of it.
+
+**Reading.** The 8 memories closest to the current message are added to the agent's context.
+
+**Effects on ranking and drafts.** An `avoid` memory removes that person from ranking. A `goal` memory shapes what proactive suggestions StanOS makes.
+
+## Schema changes
+
+These add to doc 2. Shared tables hold public facts only. Private tables carry `user_id`, and the tool layer scopes every query to the sender, as today.
+
+**`observations`** (shared, kept 30 days): raw API responses.
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| id | uuid pk | |
+| source | text | `socialcrawl`, `apify`, `composio:x`, `composio:instagram`, `composio:eventbrite`, `export`, `kernel` |
+| kind | text | `following`, `profile`, `posts`, `dm_threads`, `orders`, `guest_list` |
+| subject | text | `platform:handle` or platform id the call was about |
+| user_id | uuid fk → users, null | Set when the data came from a user's own sign-in, so it is private to them |
+| payload | jsonb | The response, minus message text |
+| credits | numeric | |
+| fetched_at | timestamptz | |
+| expires_at | timestamptz | |
+
+Index on `(source, kind, subject, fetched_at desc)`, so a fresh observation can be reused before calling again. This replaces `cache.json`.
+
+**`follows`**: add `source text not null` and the source to the primary key: `(follower_id, followed_id, platform, source)`. A complete list from one source deletes only that source's rows. This is the exact fix for the second Codex finding on #48.
+
+**`interactions`** (private): one row per user, person and channel.
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| user_id | uuid fk → users | |
+| person_id | uuid fk → people | |
+| channel | text | `dm_instagram`, `dm_x`, `email`, `meeting`, `comment`, `like`, `event`, `card_scan`, `sms` |
+| count | int | |
+| first_at | timestamptz | |
+| last_at | timestamptz | |
+| last_from_user | bool | Who spoke last; an unanswered DM is a weaker tie |
+| source | text | Where it came from |
+
+Primary key `(user_id, person_id, channel)`. Today's `connections` columns (`dm_count`, `met_count` and so on) become a view over this table, so `paths_to` and ranking keep working while the writers move over.
+
+**`affiliations`**: companies, schools, communities and events.
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| id | uuid pk | |
+| person_id | uuid fk → people | |
+| kind | text | `company`, `school`, `community`, `event` |
+| name | text | |
+| key | text | Normalised name or platform id (Eventbrite event id, LinkedIn company id), so two people at one event match |
+| role | text, null | |
+| starts_on, ends_on | date, null | |
+| user_id | uuid fk → users, null | Null for a public fact (a LinkedIn job). Set when only that user's sign-in revealed it (their Eventbrite orders); such rows are used only in that user's own ranking. |
+| source | text | |
+
+Index on `(kind, key)`.
+
+**`person_embeddings`**: add `kind` (`profile`, `content`) and make the primary key `(person_id, model, kind)`.
+
+**`person_briefs`** (shared): `person_id` pk, `text`, `inputs_hash`, `model`, `written_at`.
+
+**`user_memory`** (private): `id`, `user_id`, `kind` (`preference`, `avoid`, `goal`, `person_fact`), `text`, `person_id` (null), `embedding vector(384)`, `source_message_id`, `created_at`, `expires_at`. HNSW index on `embedding`, like `person_embeddings`.
+
+**`api_usage`** (private): `id`, `user_id`, `request_id` (null), `provider`, `operation`, `units`, `cost_usd`, `at`. Per-user and per-request totals are summed from it before each paid call.
+
+**`people`**: add `suppressed_at timestamptz`. When someone asks to be left out, StanOS stops fetching data about them and they never appear as a candidate.
+
+### Privacy rules
+
+- **No message text is stored,** only counts, times and who spoke last. Observations drop message text before they are saved.
+- **Private rows never decide what another user sees.** That covers `interactions`, user-scoped `affiliations` and `user_memory`. They can decide whom StanOS asks, because that person answers for themselves. This settles doc 3's open question 1, if the team agrees.
+- **Users can see and delete their own data:** connected sites, memories, and the data that came from their sign-ins.
+
+## Demo: "connect once, StanOS already knows your world"
+
+A connector-app demo would show "ask about your inbox". This one shows that StanOS understands relationships across platforms and acts on them with consent. It runs with the three of us, on our real accounts.
+
+1. **Connect.** Luke texts StanOS. It replies with one link that connects X, Instagram and Eventbrite through Composio, using the StanOS X app.
+2. **"Here's your world."** Within a minute, StanOS texts back what it worked out, not a list of what it imported:
+   > You're closest to Rohan (DMs on X and Instagram, last this week) and Davies (mutual on both, met twice). You keep going to student-org and startup events in Toronto; one of those organisers has an event on the 11th.
+
+   This is the first differentiating moment. It merges X, Instagram and Eventbrite for one person, reads tie strength from behaviour, and ranks people with a reason.
+3. **Ask.** Luke: "find me a Toronto skincare creator, 20k–100k, for a collab."
+   - StanOS matches against people it already knows, with pgvector plus filters (free).
+   - It returns three candidates, each with a brief and the best warm path.
+   - One path runs through **Davies's** network, not Luke's. That's the shared graph at work: Luke never sees Davies's private ties, only "Davies can introduce you".
+4. **Consent loop.** Luke says YES, and StanOS asks Davies in Davies's own thread. Davies says YES, and StanOS asks the creator. In the demo, the creator is Rohan playing the target, reached by X DM. Rohan says YES, and the group opens. This is the flow from doc 5, unchanged.
+5. **It remembers.** Luke: "don't suggest anyone with under 10k again." StanOS saves the memory. Asking again gives a different list, and StanOS says why.
+6. **It learns.** The intro is marked connected. Davies's yes rate and the Davies → Rohan edge go up. The next ranking for Luke shows this in the score.
+
+### What it takes to build
+
+| Piece | Exists | To build | Owner |
+| --- | --- | --- | --- |
+| Connect link for X, Instagram, Eventbrite | Composio sign-in (`lib/sync/composio.ts`), StanOS X app | One link page for three toolkits; save the connection in `accounts` | Davies |
+| Sign-up import | `saveFollowingList`, `saveImport` (#48) | X following and DM counts; Instagram DM counts; Eventbrite orders → `interactions` and `affiliations` | Davies |
+| "Here's your world" message | Ranking signals in `rank.ts` | A summary that orders people by tie strength and names the top affiliations | Luke |
+| Match over known people | `person_embeddings`, `match_people`, local embedder | Embed every person at import; filters from the parsed request | Davies |
+| Person brief | Model access | `person_briefs` writer; private half from `interactions` | Luke |
+| Consent loop over iMessage and X DM | Doc 5 flow, X DMs (#52) | Nothing new | Rohan, Luke |
+| Memory | Agent loop | `remember` tool, `user_memory`, retrieval into context | Rohan |
+| Outcomes into ranking | `intros` answers, yes rate | Edge bonus for a connected intro (doc 3 already scores it) | Luke |
+
+The demo needs the store in Postgres (#2), because the import writes to Postgres. Until then, the import can also write into the network overlay the in-memory store reads, as the Apify sign-up scrape does today.
+
+**What can wait until after the demo:**
+- **Learned weights:** they need dozens of outcomes first.
+- **Kernel mutuals.**
+- **Exa and Apollo.**
+- **Content embeddings:** post text costs credits per person.
+- **Observations replay:** start writing observations now, and add replay when a derivation bug needs it.
+
+## Open questions
+
+1. **One X app or two.** Luke's app sends @StanOS's DMs and Davies's app handles user sign-in through Composio. Asked on #1.
+2. **Private ties across users.** Can user B's private ties decide that StanOS asks B on user A's behalf (rule above)?
+3. **X cost per following page.** X bills per item returned. This needs measuring on the first 10 sign-ups before reading followers too.
+4. **Instagram for personal accounts.** Composio's Instagram works only for Business and Creator accounts. Personal accounts fall back to SocialCrawl for following, and to the Instagram export for DMs.
