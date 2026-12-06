@@ -11,8 +11,8 @@ export async function start(): Promise<void> {
   // Before the first request, and before X, whose sign-in state is in the cache. If the database
   // can't be read the server doesn't start, rather than run, and save new changes, without them.
   if (usesPostgres()) await Promise.all([loadNetworkFromDatabase(), loadCacheFromDatabase()])
-  // Embed the network in the background so the first semantic search isn't a cold one.
-  if (process.env.STANOS_SEARCH === "hybrid") {
+  // Opt-in: embed the network in the background so the first semantic search isn't a cold one.
+  if (process.env.STANOS_SEARCH === "hybrid" && process.env.STANOS_EMBED_WARMUP === "1") {
     void import("@/lib/embed/warm").then((m) => m.startWarmup()).catch((error) => console.warn(`[embed] warm-up not started: ${String(error).slice(0, 200)}`))
   }
   if (xConnected()) {

@@ -90,9 +90,9 @@ async function searchPeople(ctx: ToolContext, input: SearchPeopleInput): Promise
   const tokens = input.query.toLowerCase().split(/\s+/).filter(Boolean)
   const filters = input.filters
   const friends = new Set(connectionsFor(ctx.userId).map((connection) => connection.person_id))
-  const { map } = await reach(ctx.userId)
+  const { map, self } = await reach(ctx.userId)
   const people = seed.people.filter((row) => {
-    if (friends.has(row.id)) return false
+    if (friends.has(row.id) || row.id === self) return false
     if (!((map.get(row.id) ?? 0) >= 2 || (!map.has(row.id) && isPublicPerson(row.id)))) return false // within reach, or public
     if (filters?.city && row.city?.toLowerCase() !== filters.city.toLowerCase()) return false
     const followers = followerCount(row) ?? 0

@@ -41,6 +41,8 @@ export function localEmbedder(model = DEFAULT_MODEL, cacheDir = modelCacheDir())
       t.env.cacheDir = cacheDir
       return t.pipeline("feature-extraction", model, { dtype: "q8" })
     })()
+    // A failed load (no network, bad cache) is retried on the next call, not kept forever.
+    extractor.catch(() => { extractor = null })
     return extractor
   }
   return {
@@ -104,17 +106,27 @@ export function cosine(a: Float32Array, b: Float32Array): number {
   return s
 }
 
-/** Memoizes vectors by text, so a person's vector is computed once per process. */
+/**
+ * Memoizes vectors by text, so a person's vector is computed once per process. In-flight texts
+ * are shared: concurrent callers (a search, the boot warm-up, a search that timed out) wait on
+ * one computation. A failed embed is forgotten so it can be retried.
+ */
 export function cached(inner: Embedder): Embedder {
-  const memo = new Map<string, Float32Array>()
+  const memo = new Map<string, Promise<Float32Array>>()
   return {
     model: inner.model,
     dim: inner.dim,
     async embed(texts) {
       const missing = [...new Set(texts.filter((t) => !memo.has(t)))]
-      const got = await inner.embed(missing)
-      missing.forEach((t, i) => memo.set(t, got[i]))
-      return texts.map((t) => memo.get(t)!)
+      if (missing.length) {
+        const run = inner.embed(missing)
+        missing.forEach((t, i) => {
+          const v = run.then((got) => got[i])
+          memo.set(t, v)
+          v.catch(() => { if (memo.get(t) === v) memo.delete(t) })
+        })
+      }
+      return Promise.all(texts.map((t) => memo.get(t)!))
     },
   }
 }

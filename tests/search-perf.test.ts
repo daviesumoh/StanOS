@@ -101,3 +101,47 @@ describe("embedding warm-up and model cache", () => {
     assert.match(modelCacheDir({}), /\.cache\/stanos-models$/)
   })
 })
+
+describe("review fixes", () => {
+  it("cached() shares in-flight embeds and forgets failures", async () => {
+    const { cached } = await import("@/lib/embed/embedder.ts")
+    const inner = hashEmbedder()
+    let calls = 0, fail = true
+    const e = cached({ ...inner, embed: async (t: string[]) => { calls += t.length; await new Promise((r) => setTimeout(r, 5)); return inner.embed(t) } })
+    await Promise.all([e.embed(["a b", "c d"]), e.embed(["a b", "c d"]), e.embed(["c d"])])
+    assert.equal(calls, 2, "each text embedded once across concurrent callers")
+    const flaky = cached({ ...inner, embed: async (t: string[]) => { if (fail) { fail = false; throw new Error("model down") } return inner.embed(t) } })
+    await assert.rejects(flaky.embed(["x y"]))
+    assert.equal((await flaky.embed(["x y"])).length, 1, "retried after a failure")
+  })
+
+  it("boot warm-up is off unless STANOS_EMBED_WARMUP=1", async () => {
+    const { warmupEnabled } = await import("@/lib/embed/warm")
+    assert.equal(warmupEnabled({}), false)
+    assert.equal(warmupEnabled({ STANOS_EMBED_WARMUP: "1" }), true)
+  })
+
+  it("falls back to keyword search when nothing is close enough by meaning", async () => {
+    addPerson(person("p-perf-kw", "Keyword Quokka", "quokkaologist"),
+      [{ platform: "instagram", handle: "kwquokka", person_id: "p-perf-kw", url: null } as unknown as NetHandle])
+    ;(globalThis as { __stanosStore?: unknown }).__stanosStore = createMemoryStore()
+    resetReach()
+    // Every text orthogonal to the query: semantic 0, keyword boost alone (0.3) is under SEARCH_MIN.
+    let n = 0
+    const orthogonal = { model: "orth", dim: 4096, embed: async (t: string[]) => t.map(() => { const v = new Float32Array(4096); v[n++ % 4096] = 1; return v }) }
+    const out = await runTool(createMemoryStore(), ctx, "search_people", { query: "quokkaologist" }, { embedder: orthogonal })
+    assert.ok(out.people.some((p) => p.id === "p-perf-kw"))
+  })
+
+  it("a user only the store knows doesn't find themselves", async () => {
+    const store = createMemoryStore()
+    const { user } = store.createUser({ phone: "+14165550177" })
+    addPerson(person(user.person_id, "Selfie Wombat", "wombatologist"),
+      [{ platform: "instagram", handle: "selfiewombat", person_id: user.person_id, url: null } as unknown as NetHandle])
+    ;(globalThis as { __stanosStore?: unknown }).__stanosStore = store
+    resetReach()
+    const me = { userId: user.id, now: ctx.now }
+    const semantic = await runTool(store, me, "search_people", { query: "wombatologist" }, { embedder: hashEmbedder() })
+    assert.ok(!semantic.people.some((p) => p.id === user.person_id))
+  })
+})

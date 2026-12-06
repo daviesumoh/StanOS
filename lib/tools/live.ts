@@ -63,7 +63,9 @@ export async function runTool<K extends ToolName>(
   }
   if (name === "search_people" && (deps.embedder || process.env.STANOS_SEARCH === "hybrid")) {
     try {
-      return (await Promise.race([searchPeople(ctx, input as ToolInput["search_people"], embedderFor(deps)), timeout(SEARCH_TIMEOUT_MS)])) as ToolOutput[K]
+      const found = await Promise.race([searchPeople(ctx, input as ToolInput["search_people"], embedderFor(deps)), timeout(SEARCH_TIMEOUT_MS)])
+      // Nothing close enough by meaning: the keyword search below may still have an exact match.
+      if (found.people.length) return found as ToolOutput[K]
     } catch (error) {
       // The model is an optional dependency; without it, keyword search still works.
       console.warn(`[search] semantic search unavailable, using keywords: ${String(error).slice(0, 200)}`)
@@ -177,10 +179,10 @@ export const MEANING_TIMEOUT_MS = 3000
 /** Niche search over people the user doesn't already know. */
 async function searchPeople(ctx: ToolContext, input: ToolInput["search_people"], embedder: Embedder): Promise<ToolOutput["search_people"]> {
   const friends = new Set(connectionsFor(ctx.userId).map((c) => c.person_id))
-  const self = network.users.find((u) => u.id === ctx.userId)?.person_id
   // Only people within reach (degree 2–3), or strangers with a public account: the rule in
   // lib/policy/reach.ts `searchable`, over one reach() for the whole search (as the stub does).
-  const { map } = await reach(ctx.userId)
+  // reach's self also covers a user only the store knows.
+  const { map, self } = await reach(ctx.userId)
   const isPublic = publicPeople()
   const pool = network.people.filter((p) => !friends.has(p.id) && p.id !== self && (((map.get(p.id) ?? 0) >= 2) || (!map.has(p.id) && isPublic.has(p.id)))).map(toPerson)
   // Follower counts live on handles. The embedding filter still reads a single number.
@@ -192,8 +194,12 @@ async function searchPeople(ctx: ToolContext, input: ToolInput["search_people"],
   const byId = new Map(pool.map((p) => [p.id, p]))
   return { people: hits.map((h) => byId.get(h.id)!).filter(Boolean) }
 }
-/** Hybrid score a search hit needs. At 0.3 the keyword boost let a bare first-name match ("Dave", empty bio) in at 0.34. */
-export const SEARCH_MIN = 0.4
+/**
+ * Hybrid score a search hit needs. At 0.3 the keyword boost let a bare first-name match ("Dave",
+ * empty bio) in at 0.34; real matches start near 0.4 ("AI researchers" vs "Research Scientist,
+ * Cohere" 0.396). With no hit, runTool falls back to keyword search.
+ */
+export const SEARCH_MIN = 0.35
 /** Past this, search_people answers with keywords instead (cold model, first embed of a big network). */
 export const SEARCH_TIMEOUT_MS = 3500
 
