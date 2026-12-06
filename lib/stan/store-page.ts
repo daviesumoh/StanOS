@@ -27,7 +27,9 @@ export function parseStanStore(html: string, username: string): StanProduct[] {
   const seen = new Set<string>()
   for (const m of text.matchAll(/"slug":"([^"]+)","type":"([\w-]+)","order":\d+,"status":(\d+),"data":\{/g)) {
     const [, slug, type] = m
-    if (seen.has(slug)) continue
+    // Link products have no page of their own (slug "$undefined"); several can share that slug.
+    const linkOnly = slug.startsWith("$")
+    if (!linkOnly && seen.has(slug)) continue
     const after = text.slice(m.index! + m[0].length, m.index! + m[0].length + 6000)
     const product = after.indexOf('"product":{')
     if (product < 0) continue
@@ -36,13 +38,16 @@ export function parseStanStore(html: string, username: string): StanProduct[] {
     if (!title) continue
     const amount = p.match(/"price":\{"amount":([\d.]+)/)?.[1]
     const currency = p.match(/"price":\{[^}]*"currency":"(\w+)"/)?.[1] ?? "USD"
-    seen.add(slug)
+    const external = linkOnly ? p.match(/"link":\{"url":"(https?:\/\/[^"\\]+)"/)?.[1] : null
+    if (linkOnly && !external) continue // nothing to send someone to
+    if (linkOnly ? seen.has(`link:${external}`) : false) continue
+    seen.add(linkOnly ? `link:${external}` : slug)
     out.push({
       title: JSON.parse(`"${title}"`) as string,
       type,
       price_cents: amount ? Math.round(Number(amount) * 100) : null,
       currency: currency.toUpperCase(),
-      url: `https://stan.store/${encodeURIComponent(username)}/p/${encodeURIComponent(slug)}`,
+      url: external ?? `https://stan.store/${encodeURIComponent(username)}/p/${encodeURIComponent(slug)}`,
     })
   }
   return out
