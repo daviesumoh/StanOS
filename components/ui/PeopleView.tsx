@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { useCallback, useRef, useState } from "react"
-import { ArrowUpRight, AtSign, ChevronLeft, ChevronRight, Map as MapIcon, MapPin, Sparkles, Users, Waypoints } from "lucide-react"
+import { ArrowUpRight, AtSign, ChevronLeft, ChevronRight, Map as MapIcon, MapPin, QrCode, Sparkles, Users, Waypoints } from "lucide-react"
 import type { AccountPerson } from "@/lib/account/activity"
 import { Avatar, EmptyState, SearchField, useListKeys } from "@/components/ui/workspace"
 
@@ -60,6 +60,7 @@ export function PeopleView({ people, selected }: { people: AccountPerson[]; sele
           <Avatar name={person.name} size={56} />
           <h1 className="profile-name">{person.name}</h1>
           <p className="profile-line">{roleLine(person)}</p>
+          {person.stanCard ? <div className="mt-4"><Link href={`/c/${person.stanCard}`} className="btn btn-secondary btn-sm"><QrCode />View Stan card</Link></div> : null}
 
           {person.city || person.handle || person.audience ? <section className="mt-8">
             <h2 className="section-title">About</h2>

@@ -2,6 +2,7 @@ import { runAgent } from "@/lib/agent/run"
 import { parseRules, type Goal } from "@/lib/ranking/parse-request.ts"
 import { isNewAsk, mergeGoal } from "@/lib/agent/goal"
 import { SPOT_COMMAND, routeSpot, spotCommand } from "@/lib/intros/spot"
+import { FRIEND_CARD_COMMAND, friendCardCommand } from "@/lib/cards/friend"
 import { CARD_COMMAND, cardCommand, GROUP_COMMAND, groupCommand, routeCard, routeGroupConsent, setHasSocials, tellOwnerSignedUp } from "@/lib/cards/cards"
 import { CONNECT_GOOGLE, startGoogleConnect } from "@/lib/sync/flow"
 import { CONNECT_EVENTBRITE, startEventbriteConnect } from "@/lib/sync/eventbrite"
@@ -178,6 +179,8 @@ async function decideReply(input: {
   if (SYNC_X.test(input.text)) return { text: await syncX(input.store, input.user, input.now), introId: null }
   // StanOS cards (lib/cards): "my card" / "card for @x", and onboarding someone who scanned one.
   if (CARD_COMMAND.test(input.text)) return { text: await cardCommand(input.store, input.user, input.text), introId: null }
+  // "Rohan's card": a first-degree friend's card (lib/cards/friend.ts).
+  if (FRIEND_CARD_COMMAND.test(input.text)) return { text: await friendCardCommand(input.store, input.user, input.text), introId: null }
   if (GROUP_COMMAND.test(input.text)) return { text: await groupCommand(input.store, input.user, input.text, input.messenger), introId: null }
   if (SPOT_COMMAND.test(input.text)) return { text: await spotCommand(input.user, input.text, input.messenger), introId: null }
   // A YES or NO to "OK to share your number for Luke's group?", unless an intro ask is open.

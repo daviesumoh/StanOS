@@ -10,6 +10,8 @@ import { getStore, type IntroRow, type PersonRow, type RequestRow } from "@/lib/
 import { relevantAudience, requesterDraft, requesterIntroStatus } from "@/lib/account/intro-view"
 import type { Goal } from "@/lib/ranking/parse-request.ts"
 import { profileLink } from "@/lib/account/profile-link"
+import { friendCardCodes } from "@/lib/cards/friend"
+import { network } from "@/lib/tools/network-data"
 
 const TONES = ["#6E5CFF", "#5B4BFF", "#2E2A6B", "#3D3858", "#8B7CFF"]
 
@@ -54,6 +56,8 @@ export type AccountPerson = {
   source: string
   profileUrl: string | null
   audience?: string
+  /** Plain StanOS card code, only for first-degree people who are on StanOS (lib/cards/friend.ts). */
+  stanCard?: string
 }
 
 export type AccountActivity = {
@@ -159,6 +163,7 @@ export async function accountActivity(user: PublicUser): Promise<AccountActivity
   }
 
   const people = peopleFor(messaging.person_id, snap.people, snap.handles, snap.intros.filter((intro) => intro.user_id === messaging.id), snap.requests.filter((request) => request.user_id === messaging.id))
+  await addFriendCards(messaging.id, people)
   const needsYou = threads.filter((thread) => thread.needsYes).length
   return { threads, people, counts: { all: threads.length, needsYou } }
 }
@@ -184,6 +189,32 @@ export async function linkMessagingAccount(user: PublicUser) {
   if (!saved.length && connected.length) await store.setHandles(row.person_id, connected)
   return row
 }
+
+/** Mark first-degree people on StanOS with their card, and list the ones not shown yet. No phones. */
+async function addFriendCards(userId: string, people: AccountPerson[]) {
+  const codes = await friendCardCodes(userId).catch(() => new Map<string, string>())
+  for (const [id, code] of codes) {
+    const listed = people.find((person) => person.id === id)
+    if (listed) { listed.stanCard = code; continue }
+    const person = network.people.find((row) => row.id === id)
+    if (!person?.name) continue
+    const handle = network.handles.find((row) => row.person_id === id && PUBLIC_PLATFORMS.has(row.platform) && !row.handle.startsWith("id:"))
+    people.push({
+      id,
+      name: person.name,
+      line: person.bio || "On StanOS",
+      tone: tone(id),
+      city: person.city ?? "",
+      handle: handle ? `@${handle.handle}` : "",
+      platform: handle ? labelPlatform(handle.platform) : "",
+      tie: "",
+      source: "",
+      profileUrl: handle ? profileLink(handle.platform, handle.handle) : null,
+      stanCard: code,
+    })
+  }
+}
+const PUBLIC_PLATFORMS = new Set(["instagram", "x", "linkedin"])
 
 function lookupPerson(
   id: string,
