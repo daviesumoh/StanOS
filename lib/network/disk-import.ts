@@ -57,7 +57,10 @@ export type DiskMigration = {
   followingLists: Array<FollowingList & { owner_handle: string | null; account_ids: string[] }>
   skipped: {
     users_without_phone: number
+    /** Emails and phones with no tie to go on: the person is untied, or only followed. */
     private_handles: number
+    /** Emails and phones that two users' contacts could each have brought: put on neither. */
+    private_handles_ambiguous: number
     unknown_platform_handles: number
     connections_without_person: number
     unknown_sources: number
@@ -75,11 +78,14 @@ export type DiskMigration = {
 }
 
 const sharedPlatform = (p: string) => HANDLE_PLATFORMS.includes(p as Platform)
+// Sources that read the user's own contacts or messages, so they can bring an email or phone.
+// A follow (ig_scrape, x_scrape) or an export of DMs can't.
+const CONTACT_SOURCES = ["contacts", "phone_contacts", "gmail", "calendar", "linkedin", "imessage"]
 const knownSource = (s: string) => (CONNECTION_SOURCES as string[]).includes(s)
 
 export function planDiskMigration(net: DiskNetwork): DiskMigration {
   const skipped: DiskMigration["skipped"] = {
-    users_without_phone: 0, private_handles: 0, unknown_platform_handles: 0, connections_without_person: 0, unknown_sources: 0, connections_without_source: 0,
+    users_without_phone: 0, private_handles: 0, private_handles_ambiguous: 0, unknown_platform_handles: 0, connections_without_person: 0, unknown_sources: 0, connections_without_source: 0,
     follows_without_platform: 0, follows_without_handle: 0, people_unreached: 0,
     bad_phones: 0, bad_handles: 0, handles_of_another_person: 0, bad_topics: 0, bad_labels: 0, bad_emails: 0,
   }
@@ -97,7 +103,17 @@ export function planDiskMigration(net: DiskNetwork): DiskMigration {
   })
   const handlesOf = Map.groupBy(shared, (h) => h.person_id)
   const privateHandles = net.handles.filter((h) => h.platform === "email" || h.platform === "phone")
-  const privateOf = Map.groupBy(privateHandles, (h) => h.person_id)
+  // The disk doesn't say whose contacts an email or phone came from. It goes on the one tie
+  // to its person from a contact source; with none or several, on no tie (counted below).
+  const contactTiesTo = Map.groupBy(net.connections.filter((c) => c.sources.some((s) => CONTACT_SOURCES.includes(s))), (c) => c.person_id)
+  const privateOf = new Map<string, Handle[]>()
+  for (const h of privateHandles) {
+    const owners = new Set((contactTiesTo.get(h.person_id) ?? []).map((c) => c.user_id))
+    if (owners.size > 1) { skipped.private_handles_ambiguous++; continue }
+    if (owners.size === 0) { skipped.private_handles++; continue }
+    const key = `${[...owners][0]}|${h.person_id}`
+    privateOf.set(key, [...(privateOf.get(key) ?? []), h])
+  }
   skipped.unknown_platform_handles = net.handles.filter((h) => !sharedPlatform(h.platform)).length - privateHandles.length
   const tiesOf = Map.groupBy(net.connections, (c) => c.user_id)
   const reached = new Set<string>()
@@ -111,7 +127,7 @@ export function planDiskMigration(net: DiskNetwork): DiskMigration {
       if (!sources.length) { skipped.connections_without_source++; return [] }
       if (c.person_id === u.person_id) return []
       if (!personById.has(c.person_id)) { skipped.connections_without_person++; return [] }
-      return [{ ...c, sources, ...cleanTie(c, privateOf.get(c.person_id) ?? [], (reason, n = 1) => { skipped[reason] += n }) }]
+      return [{ ...c, sources, ...cleanTie(c, privateOf.get(`${u.id}|${c.person_id}`) ?? [], (reason, n = 1) => { skipped[reason] += n }) }]
     })
     const ids = [...new Set([u.person_id, ...ties.map((c) => c.person_id)])]
     for (const pid of ids) reached.add(pid)
@@ -144,8 +160,6 @@ export function planDiskMigration(net: DiskNetwork): DiskMigration {
     reached.add(f.follower_id).add(f.followed_id)
   }
   skipped.people_unreached = net.people.filter((p) => !reached.has(p.id)).length
-  const tied = new Set(imports.flatMap((i) => (i.connections as Array<{ person_id: string }>).map((c) => c.person_id)))
-  skipped.private_handles = privateHandles.filter((h) => !tied.has(h.person_id)).length
 
   return { imports, followingLists: [...lists.values()], skipped }
 }
