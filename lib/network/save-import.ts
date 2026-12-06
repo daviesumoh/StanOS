@@ -59,7 +59,7 @@ const FOLLOW_PLATFORM: Array<[source: string, platform: string]> = [
   ["bluesky", "bluesky"], ["github", "github"], ["mastodon", "mastodon"],
 ]
 
-const PHONE = /^\+[1-9][0-9]{6,14}$/
+export const PHONE = /^\+[1-9][0-9]{6,14}$/
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /** Checks an import file's shape; the error names the first bad field. */
