@@ -41,6 +41,8 @@ export type ImportSummary = {
   handles_added: number
   connections: number
   follows: number
+  /** Incoming person ids saved as an existing person with another id: incoming id -> saved id. */
+  remapped: Record<string, string>
 }
 
 // The same lists as the schema's check constraints; tests/db/save-import.test.ts compares them.
@@ -403,6 +405,7 @@ async function save(tx: postgres.TransactionSql, file: NetworkImport): Promise<I
     handles_added: added,
     connections: connections.length,
     follows: follows.length,
+    remapped: Object.fromEntries([...resolved].filter(([incoming, saved]) => incoming !== saved)),
   }
 }
 

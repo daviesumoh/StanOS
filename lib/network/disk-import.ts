@@ -50,8 +50,11 @@ export function withStoreUsers(net: DiskNetwork, store: { users?: unknown }): Di
 export type DiskMigration = {
   /** One raw import per user, for parseImport. */
   imports: Array<Record<string, unknown>>
-  /** owner_handle finds the owner again if saveImport matched them to a person with another id. */
-  followingLists: Array<FollowingList & { owner_handle: string | null }>
+  /**
+   * owner_handle finds the owner again if saveImport matched them to a person with another id;
+   * account_ids are the disk ids of the accounts, in order, for the id map.
+   */
+  followingLists: Array<FollowingList & { owner_handle: string | null; account_ids: string[] }>
   skipped: {
     users_without_phone: number
     private_handles: number
@@ -135,8 +138,9 @@ export function planDiskMigration(net: DiskNetwork): DiskMigration {
     if (!h) { skipped.follows_without_handle++; continue }
     const key = `${f.follower_id}:${f.platform}`
     const ownerHandle = (handlesOf.get(f.follower_id) ?? []).find((x) => x.platform === f.platform)?.handle ?? null
-    const list = lists.get(key) ?? lists.set(key, { owner_id: f.follower_id, owner_handle: ownerHandle, platform: f.platform, accounts: [], complete: false }).get(key)!
+    const list = lists.get(key) ?? lists.set(key, { owner_id: f.follower_id, owner_handle: ownerHandle, platform: f.platform, accounts: [], account_ids: [], complete: false }).get(key)!
     list.accounts.push({ handle: h.handle, name: personById.get(f.followed_id)?.name ?? null })
+    list.account_ids.push(f.followed_id)
     reached.add(f.follower_id).add(f.followed_id)
   }
   skipped.people_unreached = net.people.filter((p) => !reached.has(p.id)).length
@@ -182,6 +186,11 @@ export type DiskMigrationSummary = {
   lists_without_owner: number
   follows: number
   people_created_by_lists: number
+  /**
+   * Disk ids saved under another id (old -> new), for copying what refers to them: conversations
+   * (store.json) and the cache. Ids saved as they were are left out.
+   */
+  id_map: { people: Record<string, string>; users: Record<string, string> }
 }
 
 /**
@@ -192,15 +201,34 @@ export type DiskMigrationSummary = {
  */
 export async function saveDiskMigration(tx: postgres.TransactionSql, plan: DiskMigration): Promise<DiskMigrationSummary> {
   const imports: ImportSummary[] = []
-  for (const file of plan.imports) imports.push(await saveImport(tx, parseImport(file)))
-  const summary: DiskMigrationSummary = { users: imports.length, imports, lists_saved: 0, lists_without_owner: 0, follows: 0, people_created_by_lists: 0 }
-  for (const { owner_handle, ...list } of plan.followingLists) {
+  const people: Record<string, string> = {}
+  const users: Record<string, string> = {}
+  for (const file of plan.imports) {
+    const parsed = parseImport(file)
+    const saved = await saveImport(tx, parsed)
+    imports.push(saved)
+    Object.assign(people, saved.remapped)
+    if (saved.user_id !== parsed.user.id) users[parsed.user.id] = saved.user_id
+  }
+  const summary: DiskMigrationSummary = {
+    users: imports.length, imports, lists_saved: 0, lists_without_owner: 0, follows: 0, people_created_by_lists: 0, id_map: { people, users },
+  }
+  for (const { owner_handle, account_ids, ...list } of plan.followingLists) {
     const [owner] = await tx<{ id: string | null }[]>`
       select coalesce(
         (select id from people where id = ${list.owner_id}),
         (select person_id from handles where platform = ${list.platform} and handle = ${owner_handle})) as id`
     if (!owner.id) { summary.lists_without_owner++; continue }
     const saved = await saveFollowingList(tx, { ...list, owner_id: owner.id })
+    if (owner.id !== list.owner_id) people[list.owner_id] ??= owner.id
+    // A list matches its accounts by handle, and creates the ones it doesn't know under new ids.
+    const found = await tx<{ handle: string; person_id: string }[]>`
+      select handle, person_id from handles where platform = ${list.platform} and handle = any(${list.accounts.map((a) => a.handle)}::text[])`
+    const byHandle = new Map(found.map((h) => [h.handle, h.person_id]))
+    list.accounts.forEach((a, i) => {
+      const now = byHandle.get(a.handle)
+      if (now && now !== account_ids[i]) people[account_ids[i]] ??= now
+    })
     summary.lists_saved++
     summary.follows += saved.follows
     summary.people_created_by_lists += saved.people_created

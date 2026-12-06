@@ -87,6 +87,7 @@ describe("saveImport", () => {
       assert.deepEqual(summary, {
         user_id: id(1001), user_created: true, people_created: 2, people_matched: 2, people_unmerged: 0,
         handles_added: 2, connections: 3, follows: 5,
+        remapped: { [id(1)]: seedPerson(PRIYA), [id(2)]: seedPerson(JESS) },
       })
       assert.equal(await count(tx, "people"), peopleBefore + 2, "the user and Rae are new; Priya and Jess are not")
 
