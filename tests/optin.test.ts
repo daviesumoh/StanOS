@@ -42,12 +42,12 @@ describe("opt-in onboarding", () => {
     const done = await say(me, "skip")
     assert.match(done, /Want better intros\?[^]*\n1\. Google: who you email and meet \(names and dates only, never what you wrote\)/)
     assert.match(done, /3\. Eventbrite: your upcoming tickets/)
-    const links = await say(me, "both")
+    const links = await say(me, "all")
     assert.match(links, /connect\.example\/gmail/)
     assert.match(links, /connect\.example\/googlecalendar/)
     assert.match(links, /connect\.example\/eventbrite/)
     // The offer is answered once; a later "yes" is not read as opting in again.
-    assert.doesNotMatch(await say(me, "both"), /connect\.example/)
+    assert.doesNotMatch(await say(me, "all"), /connect\.example/)
   })
 
   it("SKIP connects nothing; a real request goes to the agent instead", async () => {
@@ -125,5 +125,20 @@ describe("offer option 3", () => {
     offerConnections(user, new Date())
     const all = await routeOptin(store, user, "all", new Date()) ?? ""
     assert.match(all, /connect\.example\/gmail[^]*connect\.example\/eventbrite[^]*Open Contacts and tap Lists/)
+  })
+})
+
+describe("offer picks, Outlook", () => {
+  it("\"outlook\" and \"2\" start Outlook; \"both\" isn't everything", async () => {
+    const { routeOptin, offerConnections } = await import("@/lib/onboarding/optin")
+    const { createMemoryStore } = await import("@/lib/db/memory")
+    const store = createMemoryStore()
+    const user = { id: "u-ol", person_id: "p-ol", phone: "+1", name: "O" } as never
+    for (const t of ["outlook", "2", "connect outlook"]) {
+      offerConnections(user, new Date())
+      assert.match(await routeOptin(store, user, t, new Date()) ?? "", /connect\.example\/outlook/, t)
+    }
+    offerConnections(user, new Date())
+    assert.equal(await routeOptin(store, user, "both", new Date()), null)
   })
 })

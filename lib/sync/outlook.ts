@@ -71,7 +71,7 @@ export async function outlookSync(userId: string, account: string, now = new Dat
 
 // ---- As a job (queued by the web connect): sync, text what was found, re-sync every 30 min.
 
-export type OutlookJob = { outlook: { account: string; synced?: boolean; told?: string[] } }
+export type OutlookJob = { outlook: { account: string; synced?: boolean; told?: string[]; waitUntil?: string } }
 export const isOutlookJob = (p: unknown): p is OutlookJob => Boolean(p && typeof p === "object" && "outlook" in (p as object))
 
 export async function runOutlookJob(store: Store, user: UserRow, job: OutlookJob, now: Date, messenger: Messenger, o: ComposioOptions = {}): Promise<void> {
@@ -79,10 +79,13 @@ export async function runOutlookJob(store: Store, user: UserRow, job: OutlookJob
   const j = job.outlook
   const status = await accountStatus(j.account, o).catch(() => "UNKNOWN")
   if (["FAILED", "EXPIRED", "REVOKED"].includes(status)) return
+  // Never finished signing in: stop once the link has had its 20 minutes.
+  if (status !== "ACTIVE" && !j.synced && j.waitUntil && now.toISOString() > j.waitUntil) return
   const told = new Set(j.told ?? [])
   let ok = false
   try {
     if (status !== "ACTIVE") return
+    store.upsertAccount({ userId: user.id, provider: `outlook:${j.account}`, externalId: j.account })
     const r = await outlookSync(user.id, j.account, now, o)
     if (!j.synced) await messenger.send(user.phone, `Outlook is synced: ${r.emailed} people you've emailed, ${r.met} you've met. I'll keep it up to date.`).catch(() => undefined)
     ok = true
@@ -92,11 +95,13 @@ export async function runOutlookJob(store: Store, user: UserRow, job: OutlookJob
   }
 }
 
+export const CONNECT_OUTLOOK = /^\s*(please\s+)?(connect|link|sync|add)\s+(my\s+)?(outlook|microsoft|hotmail|office ?365)\b/i
+
 /** "connect outlook" by text, or option 2 in the offer: a Composio link and the sync job. */
 export async function startOutlookConnect(store: Store, user: UserRow, now: Date, o: ComposioOptions = {}): Promise<string> {
   if (!composioOn(o)) return "Outlook isn't switched on for this StanOS yet."
   cacheSet("sync-off", `${user.id}:outlook`, null, 1)
   const link = await connectLink(user.id, "outlook", o, `${publicUrl()}/connected?app=outlook`)
-  store.enqueueJob({ kind: "scrape", userId: user.id, runAt: new Date(now.getTime() + 60_000).toISOString(), payload: { outlook: { account: link.accountId } } satisfies OutlookJob })
+  store.enqueueJob({ kind: "scrape", userId: user.id, runAt: new Date(now.getTime() + 60_000).toISOString(), payload: { outlook: { account: link.accountId, waitUntil: new Date(now.getTime() + 20 * 60_000).toISOString() } } satisfies OutlookJob })
   return `Let's connect Outlook, so I can find the people you actually know. I only look at who you email and meet (names and dates), never what you wrote.\nTap to connect:\n${link.url}\nI'll text you as soon as it's synced.`
 }

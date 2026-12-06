@@ -85,3 +85,17 @@ describe("web connect review fixes", () => {
     assert.ok(!names.includes("Me"), `owner excluded: ${names}`)
   })
 })
+
+describe("Apple owner detection, boss case", () => {
+  it("a boss who organizes all your 1:1s isn't hidden", async () => {
+    const { syncCalendarLink } = await import("@/lib/account/ics-connect")
+    const { createMemoryStore } = await import("@/lib/db/memory")
+    const { network } = await import("@/lib/tools/network-data")
+    const ev = (i: number) => `BEGIN:VEVENT\nUID:b${i}\nDTSTART:2026110${i}T150000Z\nSUMMARY:1:1\nORGANIZER;CN=Boss:mailto:boss@acme.com\nATTENDEE;CN=Boss:mailto:boss@acme.com\nATTENDEE;CN=Me:mailto:me@acme.com\nEND:VEVENT`
+    const ics = `BEGIN:VCALENDAR\n${[1, 2, 3].map(ev).join("\n")}\nEND:VCALENDAR`
+    await syncCalendarLink(createMemoryStore(), "u-boss", new URL("https://p01-caldav.icloud.com/published/2/b"), new Date("2026-12-06"), (async () => ({ ok: true, status: 200, text: async () => ics })) as unknown as typeof fetch, ["me@acme.com"])
+    const names = network.connections.filter((c) => c.user_id === "u-boss").map((c) => network.people.find((p) => p.id === c.person_id)?.name)
+    assert.ok(names.includes("Boss"), `boss kept: ${names}`)
+    assert.ok(!names.includes("Me"))
+  })
+})

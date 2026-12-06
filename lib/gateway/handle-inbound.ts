@@ -5,6 +5,7 @@ import { SPOT_COMMAND, routeSpot, spotCommand } from "@/lib/intros/spot"
 import { CARD_COMMAND, cardCommand, GROUP_COMMAND, groupCommand, routeCard, routeGroupConsent } from "@/lib/cards/cards"
 import { CONNECT_GOOGLE, startGoogleConnect } from "@/lib/sync/flow"
 import { CONNECT_EVENTBRITE, startEventbriteConnect } from "@/lib/sync/eventbrite"
+import { CONNECT_OUTLOOK, startOutlookConnect } from "@/lib/sync/outlook"
 import { resetCommand, testingFresh } from "@/lib/onboarding/reset"
 import { feedbackText } from "@/lib/feedback"
 import { CONNECT_STAN, MY_STAN, SEND_LINK, connectStan, myStan, sendStanLink } from "@/lib/stan/links"
@@ -315,6 +316,7 @@ async function decideReply(input: {
   }
   if (DISCONNECT.test(input.text)) return { text: await disconnect(input.store, input.user, input.text), introId: null }
   if (CONNECT_EVENTBRITE.test(input.text)) return { text: await startEventbriteConnect(input.store, input.user, input.now), introId: null }
+  if (CONNECT_OUTLOOK.test(input.text)) return { text: await startOutlookConnect(input.store, input.user, input.now), introId: null }
 
   // "connect google": Gmail, Calendar and Contacts sync through Composio (lib/sync).
   if (CONNECT_GOOGLE.test(input.text)) return { text: await startGoogleConnect(input.store, input.user, input.now), introId: null }

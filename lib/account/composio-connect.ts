@@ -49,6 +49,6 @@ export async function completeComposioConnect(store: Store, state: string, brows
 
 /** How many of each the user has connected. */
 export function connectedCounts(accounts: { provider: string; status: string }[]): Record<WebToolkit, number> {
-  const n = (p: string) => accounts.filter((x) => x.status === "active" && (x.provider === p || x.provider.startsWith(`${p}:`))).length
+  const n = (p: string) => new Set(accounts.filter((x) => x.status === "active" && (x.provider === p || x.provider.startsWith(`${p}:`))).map((x) => (x as { external_id?: string }).external_id ?? x.provider)).size
   return { gmail: n("gmail"), googlecalendar: n("google_calendar"), outlook: n("outlook") }
 }

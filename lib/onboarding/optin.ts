@@ -49,7 +49,7 @@ export function offerConnections(user: UserRow, now: Date): string | null {
   return [`Want better intros? Connect what you'd like me to use (reply ${picks}, all, or SKIP):`, ...lines, `${c}. Your phone contacts: text "add contacts" and I'll show you how (30 seconds).`, "Text \"what do you know about me\" anytime to see or remove it."].join("\n")
 }
 
-const ALL = /^\s*(both|all|yes|yeah|yep|sure|ok|okay|y)\b/i
+const ALL = /^\s*(all|everything|yes|yeah|yep|sure|ok|okay|y)\b/i
 const SKIP = /^\s*(skip|no|nope|nah|later|not now|none|n)\b/i
 
 /** A reply to the offer. Null if there's no open offer or the text isn't an answer to it. */
@@ -64,10 +64,10 @@ export async function routeOptin(store: Store, user: UserRow, text: string, now:
   else {
     // Only a pure pick ("1", "google", "1 and 2", "connect eventbrite"): "disconnect google" or a
     // question that mentions Google isn't an answer to the offer.
-    const rest = t.replace(/\b(connect|please|and|just|only|the|my|phone)\b|google|gmail|calendar|eventbrite|contacts|[\d,&+.!\s]/g, "")
+    const rest = t.replace(/\b(connect|please|and|just|only|the|my|phone)\b|google|gmail|calendar|outlook|microsoft|eventbrite|contacts|[\d,&+.!\s]/g, "")
     if (rest) return null
     wantsContacts = new RegExp(`(^|[^\\d])${SOURCES.length + 1}([^\\d]|$)|contacts`).test(t)
-    picked = SOURCES.filter((s, i) => new RegExp(`(^|[^\\d])${i + 1}([^\\d]|$)`).test(t) || t.includes(s.key) || (s.key === "google" && /gmail|calendar/.test(t)))
+    picked = SOURCES.filter((s, i) => new RegExp(`(^|[^\\d])${i + 1}([^\\d]|$)`).test(t) || t.includes(s.key) || (s.key === "google" && /gmail|calendar/.test(t)) || (s.key === "outlook" && /microsoft/.test(t)))
     if (!picked.length && !wantsContacts) return null
   }
   cacheSet("optin", user.id, null, 1)

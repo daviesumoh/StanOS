@@ -29,7 +29,7 @@ export function connectionRows(user: PublicUser, accounts: AccountRow[]): Connec
     }
   }
   // Calendars and email (Composio): each connected account is its own row ("gmail:<id>").
-  const count = (p: string) => active.filter((a) => a.provider === p || a.provider.startsWith(`${p}:`)).length
+  const count = (p: string) => new Set(active.filter((a) => a.provider === p || a.provider.startsWith(`${p}:`)).map((a) => a.external_id)).size
   const composio = (name: string, toolkit: string, provider: string, benefit: string): ConnectRow => {
     const n = count(provider)
     const form = { action: "/api/accounts/composio/connect", fields: { toolkit } }

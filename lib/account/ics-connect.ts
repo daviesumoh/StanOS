@@ -26,10 +26,14 @@ export async function syncCalendarLink(store: Store, userId: string, link: URL, 
   if (!/BEGIN:VCALENDAR/i.test(text)) throw new Error("not a calendar")
   const events = parseIcs(text.slice(0, 5_000_000))
   // The calendar's owner is whoever organizes or attends most of its events, plus their emails.
+  const known = self.map((e) => e.toLowerCase())
   const counts = new Map<string, number>()
-  for (const e of events) for (const p of [e.organizer, ...e.attendees]) if (p?.email) counts.set(p.email, (counts.get(p.email) ?? 0) + 1)
-  const owner = [...counts].sort((a, b) => b[1] - a[1])[0]?.[0]
-  const me = [...self, ...(owner && (counts.get(owner) ?? 0) >= Math.max(2, events.length / 3) ? [owner] : [])].map((e) => e.toLowerCase())
+  for (const e of events) for (const em of new Set([e.organizer, ...e.attendees].map((p) => p?.email?.toLowerCase()).filter(Boolean) as string[])) counts.set(em, (counts.get(em) ?? 0) + 1)
+  const ranked = [...counts].filter(([em]) => !known.includes(em)).sort((a, b) => b[1] - a[1])
+  // Only a clear owner: in at least 60% of events and ahead of the next person. A boss who
+  // organizes all your 1:1s ties with you, so nobody is guessed.
+  const clear = !known.some((em) => counts.has(em)) && ranked[0] && ranked[0][1] >= Math.max(2, 0.6 * events.length) && ranked[0][1] > (ranked[1]?.[1] ?? 0)
+  const me = [...known, ...(clear ? [ranked[0][0]] : [])]
   const met = saveContacts(userId, new Set(me), calendarContacts(events, { self: me, now }), "ics_calendar")
   store.upsertAccount({ userId, provider: `ics:${createHash("sha256").update(link.toString()).digest("hex").slice(0, 10)}`, externalId: link.toString() })
   return { events: events.length, met, upcoming: upcomingEventLinks(events, now, 14).length }
