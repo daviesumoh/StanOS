@@ -1,18 +1,21 @@
-// Copy the live server's file-based network into Postgres (DATABASE_URL).
+// Copy the live server's file-based network, cache and feedback into Postgres (DATABASE_URL).
 //
 //   STANOS_DEMO_TEAM=... npm run migrate-disk -- ./railway-data            # dry run: saves nothing
-//   STANOS_DEMO_TEAM=... npm run migrate-disk -- ./railway-data --write
+//   STANOS_DEMO_TEAM=... npm run migrate-disk -- ./railway-data --write --id-map=./id-map.json
 //
 // The folder is a copy of the server's STANOS_DATA_DIR. STANOS_DEMO_TEAM must match the server's,
 // because the server builds the team network from it before replaying network-overlay.json.
 // Everything is saved in one transaction: a failure saves nothing. Only counts are printed.
-// Web accounts (accounts.json) and conversations (store.json) are not copied here.
+// --id-map writes the ids that were saved under other ids ({ people, users }: old -> new), for
+// copying the conversations in store.json, which are not copied here (#66). Web accounts
+// (accounts.json) are not copied either.
 
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
 
 const args = process.argv.slice(2)
 const write = args.includes("--write")
+const idMapFile = args.find((a) => a.startsWith("--id-map="))?.slice("--id-map=".length)
 const dir = args.find((a) => !a.startsWith("--"))
 
 function refuse(message: string): never {
@@ -20,7 +23,8 @@ function refuse(message: string): never {
   process.exit(2)
 }
 
-if (!dir) refuse("usage: npm run migrate-disk -- <copy of STANOS_DATA_DIR> [--write]")
+if (!dir) refuse("usage: npm run migrate-disk -- <copy of STANOS_DATA_DIR> [--write] [--id-map=<file>]")
+if (idMapFile === "") refuse("--id-map needs a file: --id-map=./id-map.json")
 if (!existsSync(path.join(dir, "network-overlay.json"))) refuse(`${dir}/network-overlay.json not found`)
 // Without it the loader falls back to the fixture network, which is fake data.
 if (!process.env.STANOS_DEMO_TEAM) refuse("STANOS_DEMO_TEAM is not set: copy it from the server's variables")
@@ -37,6 +41,12 @@ async function main() {
   const { network } = await import("../lib/tools/network-data.ts")
   const { planDiskMigration, saveDiskMigration, withStoreUsers } = await import("../lib/network/disk-import.ts")
   const { db } = await import("../lib/db/client.ts")
+  const { applyCacheOps, cacheCopy } = await import("../lib/cache-store.ts")
+  const { readFeedback } = await import("../lib/feedback.ts")
+  const { applyFeedbackOps, feedbackCopy } = await import("../lib/feedback-store.ts")
+  const cacheFile = path.join(dir!, "cache.json")
+  const savedCache: unknown = existsSync(cacheFile) ? JSON.parse(readFileSync(cacheFile, "utf8")) : {}
+  const feedback = await readFeedback(Number.MAX_SAFE_INTEGER)
 
   const storeFile = path.join(dir!, "store.json")
   const store = existsSync(storeFile) ? JSON.parse(readFileSync(storeFile, "utf8")) as { users?: unknown } : {}
@@ -59,6 +69,23 @@ async function main() {
       if (s.lists_without_owner) console.log(`  not copied: ${s.lists_without_owner} following lists whose owner isn't in the database`)
       const unmerged = s.imports.reduce((t, i) => t + i.people_unmerged, 0)
       if (unmerged) console.log(`  ${unmerged} people matched two existing people; each was saved under the first`)
+
+      const { people, users } = s.id_map
+      console.log(`Id map: ${Object.keys(people).length} people and ${Object.keys(users).length} users saved under other ids` +
+        (idMapFile ? `, written to ${idMapFile}` : "; pass --id-map=<file> to write it"))
+      if (idMapFile) writeFileSync(idMapFile, JSON.stringify(s.id_map, null, 2) + "\n", { mode: 0o600 })
+
+      const cache = cacheCopy(savedCache, { ...people, ...users }, Date.now())
+      const cacheSaved = await applyCacheOps(tx, cache.ops)
+      console.log(`Cache: ${cacheSaved.applied} entries ${write ? "copied" : "to copy"} (${cache.rewritten} with ids rewritten); ` +
+        `left out ${cache.skipped.expired} expired, ${cache.skipped.cleared} cleared, ${cache.skipped.malformed} malformed`)
+      const fed = await applyFeedbackOps(tx, feedbackCopy(feedback, users))
+      console.log(`Feedback: ${fed.applied} entries ${write ? "copied" : "to copy"}`)
+      const refusals: Array<[string, Array<{ code: string }>]> = [["cache entries", cacheSaved.refused], ["feedback entries", fed.refused]]
+      for (const [label, refused] of refusals) {
+        const byCode = Map.groupBy(refused, (r) => r.code)
+        for (const [code, rows] of byCode) console.log(`  not copied: ${rows.length} ${label} the database refused (${code})`)
+      }
       if (!write) throw dryRun
     })
   } catch (e) {
