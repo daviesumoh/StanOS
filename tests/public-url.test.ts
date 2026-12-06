@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { AsyncLocalStorage } from "node:async_hooks"
 import { afterEach, beforeEach, describe, it } from "node:test"
 import { publicAppUrl, publicOrigin } from "@/lib/public-url"
+import { appUrl } from "@/lib/app-url"
 import { startXConnect, completeXConnect, X_CONNECT_COOKIE } from "@/lib/account/x-connect"
 import { getStore } from "@/lib/db/memory"
 import { clearCache } from "@/lib/cache"
@@ -29,12 +30,15 @@ describe("public app URLs behind Railway", () => {
     process.env.STANOS_PUBLIC_URL = `${origin}/`
     assert.equal(publicOrigin(internal), origin)
     assert.equal(publicAppUrl("/connect?saved=x", internal).href, `${origin}/connect?saved=x`)
+    const spoofed = new Request(internal, { headers: { "x-forwarded-host": "other.example", "x-forwarded-proto": "http" } })
+    assert.equal(appUrl("/login", spoofed).href, `${origin}/login`)
     assert.throws(() => publicAppUrl("//other.example/connect", internal))
   })
 
   it("rejects missing and invalid production settings", () => {
     delete process.env.STANOS_PUBLIC_URL
     assert.throws(() => publicOrigin(internal), /required in production/)
+    assert.throws(() => appUrl("/login", new Request(internal)), /required in production/)
     for (const value of ["http://stanos.example", "https://localhost:8080", "https://127.0.0.1", "https://[::1]", "https://0.0.0.0", "https://app.railway.internal", `${origin}/connect`, `${origin}?x=1`, "https://user:password@stanos.example", "not a URL"]) {
       process.env.STANOS_PUBLIC_URL = value
       assert.throws(() => publicOrigin(internal), value)
