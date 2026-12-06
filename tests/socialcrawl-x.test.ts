@@ -2,7 +2,7 @@
 // client's paging, credit cap and error handling. Shapes follow /v1/twitter/user/following.
 import assert from "node:assert/strict"
 import { describe, test } from "node:test"
-import { SocialCrawlError, postsFromSocialCrawl, profileFromSocialCrawl, socialcrawlXFollowing, socialcrawlXPosts } from "@/lib/ingest/socialcrawl"
+import { SocialCrawlError, postsFromSocialCrawl, profileFromSocialCrawl, socialcrawlXFollowing, socialcrawlXPosts, socialcrawlXPairSearch } from "@/lib/ingest/socialcrawl"
 
 const author = (id: string, username: string, more: Record<string, unknown> = {}) => ({
   id, username, display_name: username.toUpperCase(), bio: `bio of ${username}`, followers: 10, private: false, ext: { affiliate_label: null }, ...more,
@@ -166,5 +166,31 @@ describe("socialcrawlXPosts", () => {
     const { f, urls } = fakeSC([])
     await assert.rejects(() => socialcrawlXPosts("not a handle", { apiKey: "k", fetch: f }), /handle/)
     assert.equal(urls.length, 0)
+  })
+})
+
+describe("socialcrawlXPairSearch", () => {
+  test("searches one page of the target's latest posts naming the friend, key in a header only", async () => {
+    const items = [{ post: { id: "1" } }]
+    const { f, urls, keys } = fakeSC([{ body: { success: true, credits_used: 1, data: { items } } }])
+    assert.deepEqual(await socialcrawlXPairSearch("@Sam_T", "Luke_F", { apiKey: "k", fetch: f }), items)
+    const u = new URL(urls[0])
+    assert.equal(u.pathname, "/v1/twitter/search/tweets")
+    assert.equal(u.searchParams.get("query"), "from:sam_t @luke_f")
+    assert.equal(u.searchParams.get("max_pages"), "1")
+    assert.equal(u.searchParams.get("sort"), "latest")
+    assert.equal(u.searchParams.get("api_key"), null)
+    assert.deepEqual(keys, ["k"])
+  })
+
+  test("a bad handle is refused before any call, so nothing can be added to the query", async () => {
+    const { f, urls } = fakeSC([])
+    await assert.rejects(() => socialcrawlXPairSearch("sam OR @x", "luke", { apiKey: "k", fetch: f }), /handle/)
+    assert.equal(urls.length, 0)
+  })
+
+  test("a refusal is an error, not an empty search", async () => {
+    const { f } = fakeSC([{ status: 402, body: { success: false, error: { type: "INSUFFICIENT_CREDITS" } } }])
+    await assert.rejects(() => socialcrawlXPairSearch("sam", "luke", { apiKey: "k", fetch: f }), /INSUFFICIENT_CREDITS/)
   })
 })
