@@ -166,7 +166,10 @@ async function searchPeople(ctx: ToolContext, input: ToolInput["search_people"],
   const friends = new Set(connectionsFor(ctx.userId).map((c) => c.person_id))
   const self = network.users.find((u) => u.id === ctx.userId)?.person_id
   // Only people within reach (degree 2–3): someone outside anyone's path isn't searchable.
-  const pool = network.people.filter((p) => !friends.has(p.id) && p.id !== self && canSearch(ctx.userId, p.id)).map(toPerson)
+  const candidates = network.people.filter((p) => !friends.has(p.id) && p.id !== self)
+  // searchable is async: a filter on its promise would let everyone through.
+  const allowed = await Promise.all(candidates.map((p) => canSearch(ctx.userId, p.id)))
+  const pool = candidates.filter((_, i) => allowed[i]).map(toPerson)
   // Follower counts live on handles. The embedding filter still reads a single number.
   const searchable = pool.map((person) => {
     const counts = person.handles.map((handle) => handle.followers).filter((count): count is number => count != null)
