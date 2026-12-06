@@ -140,7 +140,7 @@ describe("saveImport", () => {
     })
   })
 
-  test("a contact with only a phone matches a StanOS user, or a person in someone else's contacts", async () => {
+  test("a contact with only a phone matches a StanOS user, but not a person in someone else's contacts", async () => {
     await inRollback(async (tx) => {
       await tx`update connections set phone = '+14165550177' where user_id = ${seedUser(AVERY)} and person_id = ${seedPerson(MIA)}`
       await saveImport(tx, importFile({ n: 4, phone: "+14165550194" }, [
@@ -149,17 +149,30 @@ describe("saveImport", () => {
       ]))
       const rows = await tx<{ person_id: string }[]>`
         select person_id from connections where user_id = ${id(1004)} order by person_id`
-      assert.deepEqual(rows.map((r) => r.person_id), [seedPerson(LENA), seedPerson(MIA)])
+      assert.deepEqual(rows.map((r) => r.person_id).sort(), [seedPerson(LENA), id(32)].sort())
     })
   })
 
-  test("a phone two people share in someone's contacts matches neither", async () => {
+  test("a contact with only a phone matches a person in the user's own earlier contacts", async () => {
+    await inRollback(async (tx) => {
+      await tx`update connections set phone = '+14165550177' where user_id = ${seedUser(AVERY)} and person_id = ${seedPerson(MIA)}`
+      const summary = await saveImport(tx, importFile({ n: 4, phone: "+14165550101" }, [
+        { id: id(32), phone: "+14165550177", met_count: 1, sources: ["contacts"] },
+      ]))
+      assert.equal(summary.people_created, 0)
+      const rows = await tx<{ person_id: string }[]>`
+        select person_id from connections where user_id = ${seedUser(AVERY)} and phone = '+14165550177'`
+      assert.deepEqual(rows.map((r) => r.person_id), [seedPerson(MIA)])
+    })
+  })
+
+  test("a phone two people share in the user's own contacts matches neither", async () => {
     await inRollback(async (tx) => {
       await tx`update connections set phone = '+14165550178' where user_id = ${seedUser(AVERY)} and person_id in (${seedPerson(MIA)}, ${seedPerson(NOOR)})`
-      const summary = await saveImport(tx, importFile({ n: 5, phone: "+14165550195" }, [
+      const summary = await saveImport(tx, importFile({ n: 5, phone: "+14165550101" }, [
         { id: id(41), phone: "+14165550178", sources: ["contacts"] },
       ]))
-      assert.equal(summary.people_created, 2, "the user and a new person for the shared number")
+      assert.equal(summary.people_created, 1, "a new person for the shared number")
     })
   })
 
@@ -256,13 +269,13 @@ describe("saveImport", () => {
     })
   })
 
-  test("a new user already in someone's contacts by phone becomes that person", async () => {
+  test("a new user whose number is in someone else's contacts gets a person of their own", async () => {
     await inRollback(async (tx) => {
       await tx`update connections set phone = '+14165550186' where user_id = ${seedUser(AVERY)} and person_id = ${seedPerson(MIA)}`
       const summary = await saveImport(tx, importFile({ n: 16, phone: "+14165550186" }, []))
-      assert.equal(summary.people_created, 0)
+      assert.equal(summary.people_created, 1)
       const [user] = await tx<{ person_id: string }[]>`select person_id from users where phone = '+14165550186'`
-      assert.equal(user.person_id, seedPerson(MIA))
+      assert.equal(user.person_id, id(2016))
     })
   })
 
