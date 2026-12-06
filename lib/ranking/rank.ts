@@ -33,6 +33,18 @@ export interface FriendTargetSignals {
    * "some" = an email or two, "contact" = saved in their contacts. Worded only as "knows".
    */
   friend_knows_target?: 'well' | 'some' | 'contact' | null;
+  /** What the target did toward the friend on X (lib/network/interactions.ts). null: not read. */
+  interactions?: Interactions | null;
+}
+
+/** Counts of the target's replies, mentions, quotes and reposts of the friend, and likes of the friend's posts. */
+export interface Interactions {
+  replies: number;
+  mentions: number;
+  quotes: number;
+  reposts: number;
+  likes: number;
+  last_at: string | null;
 }
 
 /** From the friend-availability query in docs/2-data-model.md, counted across all users. */
@@ -111,8 +123,34 @@ export function userFriendTie(s: UserFriendSignals, now: Date): number {
   return p;
 }
 
-/** friend → target: the strongest signal. */
+/**
+ * The target's strongest kind of interaction with the friend. Writing to or about someone says more
+ * than amplifying them, and a like says least.
+ */
+function strongestInteraction(i: Interactions | null | undefined): { kind: 'reply' | 'mention' | 'quote' | 'repost' | 'like'; count: number; points: number } | null {
+  if (!i) return null;
+  const kinds = [
+    { kind: 'reply', count: i.replies, points: 2 },
+    { kind: 'mention', count: i.mentions, points: 2 },
+    { kind: 'quote', count: i.quotes, points: 1.5 },
+    { kind: 'repost', count: i.reposts, points: 1.5 },
+    { kind: 'like', count: i.likes, points: 1 },
+  ] as const;
+  return kinds.find((k) => k.count > 0) ?? null;
+}
+
+/** Points interactions add: the strongest kind's, plus half a point for three or more of it. */
+function interactionPoints(i: Interactions | null | undefined): number {
+  const top = strongestInteraction(i);
+  return top ? top.points + (top.count >= 3 ? 0.5 : 0) : 0;
+}
+
+/** friend → target: the strongest relationship signal, plus what the target did toward the friend on X. */
 export function friendTargetTie(s: FriendTargetSignals): number {
+  return relationshipTie(s) + interactionPoints(s.interactions);
+}
+
+function relationshipTie(s: FriendTargetSignals): number {
   if (s.connected_before) return 4;
   // Talking or meeting (from the friend's own Gmail/Calendar) beats any follow.
   if (s.friend_knows_target === 'well') return 3.5;
@@ -142,10 +180,20 @@ function whenLast(last: string, now: Date): string {
   return 'recently';
 }
 
-function friendTargetClause(s: FriendTargetSignals, f: string, t: string): string {
+function interactionClause(top: NonNullable<ReturnType<typeof strongestInteraction>>, last: string | null, f: string, t: string, now: Date): string {
+  const when = last ? whenLast(last, now) : 'recently';
+  if (top.kind === 'like') return `${t} liked ${top.count} of ${f}'s posts ${when}`;
+  const times = top.count === 1 ? 'once' : top.count === 2 ? 'twice' : `${top.count} times`;
+  const verb = { reply: 'replied to', mention: 'mentioned', quote: 'quoted', repost: 'reposted' }[top.kind];
+  return `${t} ${verb} ${f} ${times} ${when}`;
+}
+
+function friendTargetClause(s: FriendTargetSignals, f: string, t: string, now: Date): string {
   if (s.connected_before) return `${f} has introduced people to ${t} before`;
   // Never how (emails, meetings): that's the friend's private data. Only that they know them.
   if (s.friend_knows_target === 'well') return `${f} knows ${t} well`;
+  const top = strongestInteraction(s.interactions);
+  if (top) return interactionClause(top, s.interactions!.last_at, f, t, now);
   if (s.friend_knows_target === 'some' && !s.target_follows_friend) return `${f} knows ${t}`;
   if (s.target_follows_friend && s.friend_follows_target) return `${f} and ${t} follow each other`;
   if (s.target_follows_friend) return `${t} follows ${f}`;
@@ -173,7 +221,7 @@ export function reason(c: Candidate, now: Date): string {
     return c.context ? `${r} ${c.context}.` : r;
   }
   const f = c.names.friend ?? 'Your friend';
-  r = friendTargetClause(c.friend_target, f, t);
+  r = friendTargetClause(c.friend_target, f, t, now);
   const uf = userFriendClause(c.user_friend, f, now);
   if (uf) r += `, and ${uf}`;
   r += '.';

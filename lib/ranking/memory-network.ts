@@ -37,6 +37,7 @@ export interface Tables {
 export class MemoryNetwork implements NetworkReader, IntroWriter {
   t: Tables;
   ensured: Uuid[] = [];
+  interactions?: NetworkReader['interactions'];
   constructor(t: Tables) { this.t = t; }
 
   async ensureFollowing(target: Uuid) { this.ensured.push(target); }
