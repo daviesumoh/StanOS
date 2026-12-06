@@ -319,6 +319,15 @@ async function decideReply(input: {
   // "connect google": Gmail, Calendar and Contacts sync through Composio (lib/sync).
   if (CONNECT_GOOGLE.test(input.text)) return { text: await startGoogleConnect(input.store, input.user, input.now), introId: null }
 
+  // A bare YES or NO with nothing waiting on it (every ask, card and offer was checked above).
+  // If StanOS's last message asked a question, it's the answer: the agent takes it. Otherwise
+  // it's stray, and a new request would make no sense.
+  if (/^\s*(yes|yeah|yep|yup|no|nope|nah)\s*[.!]*\s*$/i.test(input.text)
+    && !input.store.listOpenIntros(input.user.id).length
+    && !input.store.listIntros().some((i) => (i.friend_id === input.user.person_id || i.target_id === input.user.person_id) && !["connected", "declined", "expired", "skipped"].includes(i.status))) {
+    const last = input.store.snapshot().messages.filter((m) => m.chat_id === input.chatId && m.direction === "out").sort((a, b) => a.created_at.localeCompare(b.created_at)).at(-1)
+    if (last && !/\?|YES or NO|reply|text "/i.test(last.body ?? "")) return { text: "Nothing's waiting on you right now. Who do you want to meet?", introId: null }
+  }
   if (input.text.trim()) {
     // A new ask closes the open request; a follow-up ("make it 50k+") refines it.
     const parsed = parseRules(input.text)

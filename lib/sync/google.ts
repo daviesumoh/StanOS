@@ -14,7 +14,8 @@ import { parseMbox } from "@/lib/ingest/mbox.ts"
 import { personId } from "@/lib/ingest/merge.ts"
 import type { Contact } from "@/lib/ingest/types.ts"
 import { e164, normName } from "@/lib/ingest/util.ts"
-import { addConnection, addPerson, network, type NetHandle, type NetPerson } from "@/lib/tools/network-data"
+import { getStore } from "@/lib/db/memory"
+import { addConnection, addPerson, network, updatePerson, type NetHandle, type NetPerson } from "@/lib/tools/network-data"
 import { proxyGet, type ComposioOptions } from "./composio"
 
 const GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me"
@@ -170,8 +171,11 @@ function write(userId: string, self: Set<string>, rows: Contact[], source: strin
   for (const c of rows) {
     if (c.emails.some((e) => self.has(e))) continue
     const id = personFor(c, userId)
+    // A company from this user's private card or email domain fills only this user's own record
+    // of the person, never a StanOS user's own (public) profile. Logged, so restarts keep it.
     const p = network.people.find((x) => x.id === id) as { org?: string | null } | undefined
-    if (p && !p.org) p.org = c.org ?? orgFromEmail(c.emails[0])
+    const org = c.org ?? orgFromEmail(c.emails[0])
+    if (p && !p.org && org && !network.users.some((u) => u.person_id === id) && !getStore().findUserByPersonId(id)) updatePerson(id, { org })
     addConnection({
       user_id: userId, person_id: id, source, phone: c.phones[0] ?? null,
       email_count: c.email_count, last_email_at: c.last_email_at, met_count: c.met_count, last_met_at: c.last_met_at,

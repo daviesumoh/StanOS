@@ -144,10 +144,12 @@ function myNetwork(ctx: ToolContext, input: MyNetworkInput): { people: Person[];
         if (!handles.some((handle) => handle.platform === input.filter?.platform)) return false
       }
       if (input.about) {
-        const words = input.about.toLowerCase().split(/\s+/).filter((w) => w.length > 2)
+        const stem = (w: string) => w.replace(/(ies)$/, "y").replace(/(ing|es|s)$/, "")
+        const words = input.about.toLowerCase().split(/[^a-z0-9+#.]+/).filter((w) => w.length >= 2 && !/^(an|in|at|on|of|to|or|my|me|the|and|who|for|about)$/.test(w)).map((w) => (w.length > 4 ? stem(w) : w))
         const t = ties.get(row.id)!
         const text = [...(t.topics ?? []), t.label, row.bio, row.role, row.org].filter(Boolean).join(" ").toLowerCase()
-        if (!words.every((w) => text.includes(w))) return false
+        // A word start, so "art" doesn't match "startup"; a stem may continue ("hackathon" → "hackathons").
+        if (words.length && !words.every((w) => new RegExp(`(^|[^a-z0-9])${w.replace(/[.+#]/g, "\\$&")}`).test(text))) return false
       }
       return true
     })
@@ -155,7 +157,7 @@ function myNetwork(ctx: ToolContext, input: MyNetworkInput): { people: Person[];
       const ta = ties.get(a.id)!, tb = ties.get(b.id)!
       return input.sort === "strongest" ? strength(tb) - strength(ta) : latest(tb).localeCompare(latest(ta)) || strength(tb) - strength(ta)
     })
-  const limit = Math.min(Math.max(input.limit ?? 40, 1), 200)
+  const limit = Math.min(Math.max(Number.isFinite(Number(input.limit)) ? Number(input.limit) : 40, 1), 200)
   return { people: rows.slice(0, limit).map((row) => ({ ...toPerson(row), tie: ties.get(row.id) })), total: rows.length }
 }
 

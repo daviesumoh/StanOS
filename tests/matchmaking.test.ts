@@ -67,9 +67,41 @@ describe("asking people to ask people", () => {
     assert.match(await say(BEN, "yes"), /I'll ask Cleo and say you suggested it/)
     const toCleo = out.filter((l) => l.startsWith(`${CLEO}: `)).at(-1) ?? ""
     assert.match(toCleo, /Ben suggested you: Ana wants to meet Maya[^]*OK to make the intro\? YES or NO\./)
-    assert.ok(out.some((l) => l.startsWith(`${ANA}: `) && /Ben is in\. I'm asking Cleo now\./.test(l)))
+    assert.ok(out.some((l) => l.startsWith(`${ANA}: `) && /Ben is in\. I'm asking the person they know now\./.test(l)))
+    assert.ok(!out.some((l) => l.startsWith(`${ANA}: `) && /Cleo/.test(l)), "Ana never hears who Ben knows")
     const last = await say(CLEO, "yes")
     assert.ok(last.length > 0)
     delete process.env.STANOS_SEND_ONLY_TO
+  })
+})
+
+describe("review fixes: intros", () => {
+  it("purposes are activities only, never roles, people or private matters", async () => {
+    const { purposeFor } = await import("@/lib/intros/wording")
+    const store = { findRequest: (id: string) => ({ text: id }) } as never
+    const p = (text: string) => purposeFor(store, { request_id: text } as never)
+    assert.equal(p("I need a makeup artist for a brand shoot next week"), "a brand shoot")
+    assert.equal(p("find me a designer for my startup"), "their startup")
+    assert.equal(p("looking for a photographer"), "")
+    assert.equal(p("Who can intro me to Maya? Asking for a friend"), "")
+    assert.equal(p("looking for a lawyer to discuss my divorce"), "")
+  })
+})
+
+describe("review fixes: two-hop rows and stray yes", () => {
+  it("two different vias to the same target are two proposals", async () => {
+    const { createMemoryStore } = await import("@/lib/db/memory")
+    const { saveProposed } = await import("@/lib/intros/flow")
+    const { viaOf } = await import("@/lib/intros/via")
+    const store = createMemoryStore()
+    const { user } = store.createUser({ phone: "+14165553999" })
+    const req = store.insertRequest({ userId: user.id, text: "meet Maya" })
+    saveProposed(store, user.id, req.id, [
+      { intro_id: "a", friend_id: "p-ben", via_id: "p-cleo", target_id: "p-maya", score: 2, reason: "x" },
+      { intro_id: "b", friend_id: "p-ben", via_id: "p-dan", target_id: "p-maya", score: 1, reason: "y" },
+    ])
+    const rows = store.listIntros().filter((i) => i.request_id === req.id)
+    assert.equal(rows.length, 2)
+    assert.deepEqual(rows.map((r) => viaOf(r.id)).sort(), ["p-cleo", "p-dan"])
   })
 })

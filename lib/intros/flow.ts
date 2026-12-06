@@ -1,7 +1,9 @@
 import { createHash, randomUUID } from "node:crypto"
+import { randomBytes } from "node:crypto"
+import { publicUrl } from "@/lib/cards/cards"
+import { cacheSet } from "@/lib/cache"
+import { purposeFor } from "./wording"
 import { rememberVia, viaFriendDraft, viaOf, voucherOf, vouchedDraft } from "@/lib/intros/via"
-import type { Goal } from "@/lib/ranking/parse-request.ts"
-import { purposeOf } from "./wording"
 import { network } from "@/lib/tools/network-data"
 import { safeFirstName } from "@/lib/ranking/safe-text.ts"
 import { fixturePerson } from "@/lib/directory"
@@ -55,7 +57,7 @@ export function saveProposed(store: Store, userId: string, requestId: string | n
   if (!requestId) return null
   let top: IntroRow | null = null
   for (const path of paths) {
-    let id = proposalId(userId, requestId, path.friend_id, path.target_id)
+    let id = proposalId(userId, requestId, path.via_id ? `${path.friend_id}>${path.via_id}` : path.friend_id, path.target_id)
     const existing = store.findIntro(id)
     if (existing && !(existing.user_id === userId && existing.status === "proposed")) id = randomUUID()
     const row = store.insertIntro(blankIntro({ id, userId, requestId, path }))
@@ -187,6 +189,8 @@ export async function openIntro(input: { store: Store; intro: IntroRow; messenge
     return "That's you! Text me who you'd like to meet."
   }
   const result = await openIntroCore(input)
+  // An email intro hasn't connected anyone yet: the brief waits for a real chat.
+  if (/is emailing/.test(result)) return result
   try {
     const intro = input.store.findIntro(input.intro.id) ?? input.intro
     const { briefs } = await import("./brief")
@@ -237,14 +241,21 @@ async function openIntroCore(input: {
   // email ready to send from their own mail app, with the requester cc'd. The target's email goes
   // only to the friend, who already has it; the requester hears back when the target replies.
   const targetEmail = network.handles.find((h) => h.person_id === intro.target_id && h.platform === "email")?.handle
-  if (friend?.phone && targetEmail && requester?.phone) {
+  // Only if the friend actually emails the target (their own Gmail or contacts), so the address
+  // goes to someone who already has it.
+  const friendUser = intro.friend_id ? network.users.find((u) => u.person_id === intro.friend_id) : null
+  const friendTie = friendUser ? network.connections.find((c) => c.user_id === friendUser.id && c.person_id === intro.target_id) as unknown as Record<string, unknown> | undefined : undefined
+  const friendHasEmail = Boolean(friendTie && (Number(friendTie.email_count ?? 0) > 0 || ((friendTie.sources as string[]) ?? []).some((s) => ["gmail", "contacts", "phone_contacts", "outlook"].includes(s))))
+  if (friend?.phone && targetEmail && requester?.phone && friendHasEmail) {
     const t = safeFirstName(target?.name, "there"), r = safeFirstName(requester.name, "my friend"), f = safeFirstName(friend.name, "your friend")
-    const goal = intro.request_id ? (input.store.findRequest(intro.request_id)?.goal as Partial<Goal> | null) : null
-    const about = purposeOf(goal)
+    const about = purposeFor(input.store, intro)
     const reach = requester.email ? "" : `\n\nYou can reach ${r} at ${requester.phone}.`
     const body = `Hi ${t},\n\nI'd love to introduce you to ${requester.name ?? r}${about ? `, who'd like to connect about ${about}` : ""}. I think you two would get along.${reach}\n\n${r}, meet ${t}. I'll let you two take it from here!\n\n${f}`
     const mailto = `mailto:${encodeURIComponent(targetEmail)}?${[requester.email ? `cc=${encodeURIComponent(requester.email)}` : "", `subject=${encodeURIComponent(`Intro: ${t} <> ${r}`)}`, `body=${encodeURIComponent(body)}`].filter(Boolean).join("&")}`
-    await input.messenger.send(friend.phone, `${t} isn't on StanOS, so here's an intro email ready to send from you${requester.email ? ` (${r} is cc'd)` : ""}. Tap to open it in Mail, edit anything, and send:\n${mailto}`)
+    // A short link that opens Mail with it filled in (the raw mailto: is a wall of %20s).
+    const code = randomBytes(5).toString("hex")
+    cacheSet("mailto", code, mailto, 30 * 86_400_000)
+    await input.messenger.send(friend.phone, `${t} isn't on StanOS, so I wrote an intro email for you to send${requester.email ? ` (${r} is cc'd)` : ""}. Tap to open it in Mail, edit anything, and send:\n${publicUrl()}/m/${code}`)
     input.store.updateIntro(intro.id, { status: "connected", channel: "manual" })
     // The caller texts this to the requester.
     return `${f} is emailing ${t} to introduce you${requester.email ? `, cc'ing you at ${requester.email}` : ""}. You'll hear from ${t} directly if they're keen.`

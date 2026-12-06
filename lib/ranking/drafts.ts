@@ -21,6 +21,8 @@ export function tieOf(p: Pick<ScoredPath, 'breakdown'>): Tie {
 }
 
 export interface DraftContext {
+  /** Two hops: the friend asks this person, who knows the target. */
+  via?: string;
   user: string; // first name
   friend?: string; // first name; absent on a direct path
   target: string; // first name or @handle
@@ -55,6 +57,7 @@ export function proposal(raw: DraftContext): string {
   const c = clean(raw);
   const more = c.alternatives ? ` (${c.alternatives} other ${c.alternatives === 1 ? 'path' : 'paths'} if not.)` : '';
   if (!c.friend) return trim(`${c.reason} Want me to ask ${c.target}${about(c)}? YES or NO.${more}`);
+  if (raw.via) return trim(`${c.reason} Want me to ask ${c.friend} to pass it on? YES or NO.${more}`);
   return trim(`${c.reason} Ask ${c.friend} to introduce you to ${c.target}? YES or NO.${more}`);
 }
 
