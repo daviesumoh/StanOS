@@ -4,7 +4,7 @@ import { askDraft, expireDue, retryQueuedRelays, sendAsk, tellUser } from "@/lib
 import { targetAskText } from "@/lib/intros/wording"
 import { fixturePerson } from "@/lib/directory"
 import type { Store, UserRow } from "@/lib/db/memory"
-import { apifyOn, scrapeUserFollowing } from "@/lib/tools/scrape"
+import { apifyOn, scrapeUserNetwork } from "@/lib/tools/scrape"
 import { isGoogleJob, runGoogleJob } from "@/lib/sync/flow"
 
 let running: Promise<void> | null = null
@@ -88,8 +88,8 @@ async function signUpScrape(user: UserRow, handles: { instagram?: string; x?: st
   const ready = "Text me who you want to meet: a person, a niche, or an event link."
   if (!apifyOn()) return `You're set up. ${ready}`
   try {
-    const n = await scrapeUserFollowing(user, handles)
-    return `You're set up. I can see ${n} accounts you follow. ${ready}`
+    const r = await scrapeUserNetwork(user, handles)
+    return `You're set up. I can see ${r.following} accounts you follow${r.mutuals ? `, ${r.mutuals} of them mutuals on X` : ""}. ${ready}`
   } catch {
     return `You're set up, though I couldn't read who you follow just now. ${ready}`
   }
