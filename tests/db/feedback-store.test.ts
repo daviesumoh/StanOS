@@ -32,6 +32,27 @@ describe("feedback in Postgres", () => {
     })
   })
 
+  test("saving the same entry again (a retried batch, a second migrate-disk run) keeps one row", async () => {
+    await inRollback(async (tx) => {
+      await tx`delete from feedback`
+      const once = entry({ comment: "too long" })
+      await applyFeedbackOps(tx, [["feedback", once]])
+      await applyFeedbackOps(tx, [["feedback", once], ["feedback", { ...once }]])
+      assert.equal((await readFeedbackRows(tx, 10)).length, 1)
+      const bare = entry({ rating: null, reaction: null, reply: null, asked: null, comment: null })
+      await applyFeedbackOps(tx, [["feedback", bare], ["feedback", bare]])
+      assert.equal((await readFeedbackRows(tx, 10)).length, 2, "nulls compare as equal")
+    })
+  })
+
+  test("two different entries at the same moment are both kept", async () => {
+    await inRollback(async (tx) => {
+      await tx`delete from feedback`
+      await applyFeedbackOps(tx, [["feedback", entry({ comment: "one" })], ["feedback", entry({ comment: "two" })]])
+      assert.deepEqual((await readFeedbackRows(tx, 10)).map((e) => e.comment).sort(), ["one", "two"])
+    })
+  })
+
   test("reads the newest entries, oldest first, up to the limit", async () => {
     await inRollback(async (tx) => {
       await tx`delete from feedback`
