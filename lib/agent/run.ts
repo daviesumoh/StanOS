@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs"
+import { feedbackNotes } from "@/lib/feedback"
 import path from "node:path"
 import { runTool, type LiveEventOutput } from "@/lib/tools/live"
 import type { Store } from "@/lib/db/memory"
@@ -61,6 +62,7 @@ export async function runAgent(input: {
     SYSTEM_PROMPT,
     `Open requests: ${JSON.stringify(openRequests.map((request) => ({ id: request.id, text: request.text })))}`,
     `Open intros: ${JSON.stringify(openIntros.map((intro) => ({ id: intro.id, status: requesterView(intro.status, intro.friend_id), reason: intro.reason })))}`,
+    ...(feedbackNotes(input.userId).length ? [`This user's feedback on your earlier replies (follow it): ${JSON.stringify(feedbackNotes(input.userId))}`] : []),
   ].join("\n")
 
   const model = input.model ?? modelFromEnv()
