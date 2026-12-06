@@ -184,6 +184,37 @@ describe("applyNetworkOps", () => {
   })
 })
 
+describe("users StanOS reaches without a phone", () => {
+  test("a user who DMs on X, an Apple ID sender and a web card sign-up are saved, with their ties, and load back under the same address", async () => {
+    const xUser = id(30), webUser = id(31), appleUser = id(32)
+    const web = `web:${"cd".repeat(16)}`
+    await inRollback(async (tx) => {
+      const result = await applyNetworkOps(tx, [
+        ["user", { id: xUser, person_id: id(40), phone: "x:1234567890", name: "Xavi" }],
+        ["user", { id: webUser, person_id: id(41), phone: web, name: "Wren" }],
+        ["user", { id: appleUser, person_id: id(42), phone: "Iris@iCloud.com", name: "Iris" }],
+        ["connection", { user_id: xUser, person_id: person(PRIYA), source: "manual" }],
+        ["connection", { user_id: webUser, person_id: person(PRIYA), source: "manual" }],
+      ])
+      assert.deepEqual(result.refused, [])
+      const [x] = await tx<{ phone: string | null; x_user_id: string }[]>`select phone, x_user_id from users where id = ${xUser}`
+      assert.deepEqual(x, { phone: null, x_user_id: "1234567890" })
+      const loaded = await loadNetwork(tx)
+      const phoneOf = (uid: string) => loaded.users.find((u) => u.id === uid)?.phone
+      assert.deepEqual([phoneOf(xUser), phoneOf(webUser), phoneOf(appleUser)], ["x:1234567890", web, "iris@icloud.com"])
+      assert.equal(loaded.connections.filter((c) => c.person_id === person(PRIYA) && [xUser, webUser].includes(c.user_id)).length, 2)
+    })
+  })
+
+  test("a user whose address is none of these is refused and reported, not saved half-way", async () => {
+    await inRollback(async (tx) => {
+      const result = await applyNetworkOps(tx, [["user", { id: id(33), person_id: id(43), phone: "not-an-address", name: "Nope" }]])
+      assert.deepEqual(result.refused, [{ op: "user", code: "22023" }])
+      assert.equal((await tx`select 1 from people where id = ${id(43)}`).length, 0)
+    })
+  })
+})
+
 describe("loadNetwork", () => {
   test("reads back what was written, with a tie's emails and phone as that person's private handles", async () => {
     await inRollback(async (tx) => {

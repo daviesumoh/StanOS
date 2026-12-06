@@ -102,15 +102,21 @@ describe("planDiskMigration", () => {
     assert.equal((plan.imports[0].connections as Array<{ phone: string }>)[0].phone, "+14165550398")
   })
 
-  test("a user whose number is not a phone (an Apple ID email, a web or X sign-in) is skipped and counted", () => {
+  test("a user reached by an Apple ID email or on X is planned like any other", () => {
     const plan = planDiskMigration(network({
       users: [
         { id: AVA_USER, person_id: AVA, phone: "ava@icloud.com", name: "Ava" },
         { id: BEN_USER, person_id: BEN, phone: "x:12345", name: "Ben" },
       ],
     }))
+    assert.equal(plan.imports.length, 2)
+    for (const file of plan.imports) assert.doesNotThrow(() => parseImport(file))
+  })
+
+  test("a user whose address is no phone, Apple ID email, X id or web token is skipped and counted", () => {
+    const plan = planDiskMigration(network({ users: [{ id: AVA_USER, person_id: AVA, phone: "4165550301", name: "Ava" }] }))
     assert.equal(plan.imports.length, 0)
-    assert.equal(plan.skipped.users_without_phone, 2)
+    assert.equal(plan.skipped.users_without_address, 1)
   })
 
   test("a source the database doesn't know is dropped, and a tie left with no source is skipped, not guessed", () => {

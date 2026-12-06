@@ -205,4 +205,13 @@ describe("saveDiskMigration", () => {
       assert.deepEqual(summary.id_map, { people: {}, users: {} })
     })
   })
+
+  test("a user who signed up on X is copied with their ties", async () => {
+    await inRollback(async (tx) => {
+      await saveDiskMigration(tx, planDiskMigration({ ...disk, users: [{ ...disk.users[0], phone: "x:5550410" }] }))
+      const [user] = await tx<{ phone: string | null; x_user_id: string }[]>`select phone, x_user_id from users where id = ${AVA_USER}`
+      assert.deepEqual(user, { phone: null, x_user_id: "5550410" })
+      assert.equal((await tx`select 1 from connections where user_id = ${AVA_USER}`).length, 2)
+    })
+  })
 })
