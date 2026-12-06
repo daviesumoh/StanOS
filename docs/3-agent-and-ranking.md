@@ -76,6 +76,21 @@ The StanOS user bonus applies because StanOS can ask that friend directly. Meeti
 
 "Well", "some", and "contact" come from the friend's own StanOS sync. The reason line says "knows" or "knows well". It does not say email, calendar, or met. A test locks that wording (`tests/matchmaking.test.ts`).
 
+**Interactions on X** add to that score: what the target did toward the friend. Only the strongest kind counts, plus 0.5 when there are 3 or more of it. A route with none keeps its score.
+
+| The target... | Adds |
+| --- | --- |
+| Replied to or mentioned the friend | 2 |
+| Quoted or reposted the friend | 1.5 |
+| Liked the friend's posts | 1 |
+
+When there is one, the reason line names it in place of the follow ("Jess replied to Omar 3 times last week"), below an earlier intro and knowing them well. `find_paths` reads interactions for the top 3 routes of a request only (`lib/network/interactions.ts`), from two paid reads, each run at most once in 30 days and recorded in `interaction_reads`:
+
+- a SocialCrawl search of the target's posts that name the friend (`from:target @friend`): 1 credit per pair, about $0.003;
+- the friend's own last 5 posts, read as them through their X connection, with who liked, reposted, quoted and replied to each (`lib/x/own-posts.ts`): about 22 X calls, $0.10 to $1 depending on how many people interact, once per friend for every target. X shows likes only to a post's author, so likes need this read, and only friends who connected X to StanOS have it. Replies here come from X's recent search, which covers 7 days.
+
+Results are saved in `engagements` from the target to the friend, so later routes are free. A read that fails, or takes more than 12 seconds while a text waits, is logged and the route ranks on follows alone; a failed read is tried again on the next request. Without `SOCIALCRAWL_API_KEY` or `COMPOSIO_API_KEY` that read is skipped, and off Postgres neither runs.
+
 **availability(friend)**
 
 | Condition | Factor |

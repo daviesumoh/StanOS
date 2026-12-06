@@ -93,17 +93,13 @@ DM counts from a user's own data export (already parsed) can still be kept for t
 | Someone liked the user's post on X | person → user | `GET /2/tweets/:id/liking_users`, one call per post | Only for the signed-in user's own posts. X made likes private in 2024: the same call on a friend's post with 40 likes returned no one |
 | Someone commented on the user's Instagram posts | person → user | Composio Instagram, comments on the user's media (Business and Creator accounts) | No |
 | The user commented on or liked someone's Instagram posts | user → person | Instagram export only (`comment_count`, `like_count` today); the API doesn't give it | Yes, export parser |
-| A target comments on, replies to, quotes or reposts a friend's posts | target → friend | Public posts: X replies, quotes and reposts of the friend's posts; SocialCrawl post comments on Instagram. Likes can't be used here, because they're private on X and only counted on Instagram | Reposts on X, yes. The rest, no |
+| A target comments on, replies to, quotes or reposts a friend's posts | target → friend | Public posts: X replies, quotes and reposts of the friend's posts; SocialCrawl post comments on Instagram. On X, likes only when the friend connected X to StanOS: X shows a post's likers to its author alone | Reposts on X, yes. The rest, no |
 
 Count the rows returned, never a post's totals: the totals include people the API won't name.
 
-**When engagement is fetched.** Not at sign-up. Once a request has a few candidate paths, StanOS checks engagement for those people only:
-- whether the user and each candidate friend reply to or mention each other;
-- whether the friend and the target do.
+**When engagement is fetched.** Not at sign-up. Once a request has candidate paths, `find_paths` checks friend → target engagement for the top 3 routes only (built; doc 3 has the scores): one SocialCrawl search of the target's posts naming the friend (`twitter/search/tweets`, 1 credit), and, when the friend connected X, the friend's own last 5 posts read as them, likes included. Results go to `engagements` and each read is reused for 30 days (`interaction_reads`). User → friend engagement isn't fetched yet.
 
-Each check is one SocialCrawl search (`twitter/search/mentions` or `twitter/tweet/replies`, 1 credit), so about 3 to 10 credits per request. Results go to `engagements` and are reused until they're 30 days old.
-
-**What isn't fetched.** Likes are left out: they come only from the X API, cost the most, and are a weak signal. The X API stays for sending as @stanos__.
+**What isn't fetched.** Likes on anyone else's posts: X doesn't show them. The X API stays for sending as @stanos__.
 
 ## Sources, tested
 
