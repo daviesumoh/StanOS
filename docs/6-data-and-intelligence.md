@@ -11,7 +11,7 @@ Related docs: [Data model](2-data-model.md) · [Agent and ranking](3-agent-and-r
 A connector app reads your Gmail or Instagram and lets a model answer questions about it, one account at a time. Four things StanOS does need data no single connector has.
 
 1. **One person across platforms, when the evidence allows it.** The same human can appear as an Instagram handle, an X account, an email address and a phone number. StanOS joins these into one row in `people` only when two independent signals agree (see Identity resolution). Every signal then adds up on that one person instead of being split across several records. A wrong join would send an ask to the wrong person, so one signal alone is never enough.
-2. **How close you are, from what you do.** Following someone says little. Twenty DMs last month, two meetings and an email thread say a lot. StanOS scores how close two people are (tie strength) from interactions on every channel, weighted by how recent they are. It never stores message text.
+2. **How close you are, from what you do in public.** Following someone says little. Replying to their posts every week, and them commenting on yours, says a lot. StanOS scores how close two people are (tie strength) from engagement with each other's public content: replies, comments, mentions, reposts and likes, weighted by how recent they are. Private messages don't decide paths or ranking (see Engagement, not DMs).
 3. **A graph shared across users.** Public facts, such as who follows whom and who works where, sit in one cache that every user's requests use. Each new user adds their public edges, and as a StanOS user they become a friend StanOS can ask directly. A path for user A can run through user B. Only B's own YES moves it forward, and A never sees B's private ties.
 4. **Outcomes it learns from.** Every ask ends as yes, no, or no reply, and every intro ends connected or not. A connector app never sees those labels. They tune ranking and pick which kind of ask to send.
 
@@ -65,18 +65,38 @@ What can link one person's accounts, strongest first:
 - **When a candidate decides the path:** if a candidate pair is the only thing linking a proposed path, StanOS asks the user to confirm ("Is @jess_ig on Instagram the same Jess as @jess on X?"). The answer is saved as a proof signal.
 - **Undoing a join:** every join records its signals, so a wrong one can be split again.
 
+## Engagement, not DMs
+
+Paths and ranking use public engagement, not private messages:
+- **Anyone can see it.** It shows how people relate in public, so a person isn't surprised that it counts.
+- **It works in both directions,** and between two people who aren't users. Whether a target comments on a friend's posts can be read from public posts. A DM between them never can.
+- **DMs are fragile.** X DMs moved to encrypted X Chat can't be read (#60), and Instagram's messaging API is meant for business replies, not mapping relationships.
+
+DM counts from a user's own data export (already parsed) can still be kept for the private half of a person brief ("you message Jess often"). They are never used in paths, ranking or reason lines. StanOS never sends from a user's account; asks come from StanOS's own iMessage line or @stanos__.
+
+| Engagement | Direction | Where it comes from | Tested |
+| --- | --- | --- | --- |
+| The user replied to, quoted, reposted or mentioned someone on X | user → person | The user's own posts, `GET /2/users/:id/tweets` with referenced posts and mentions (user's X sign-in, `tweet.read`) | Yes: each post says whether it's a reply, quote or repost, and of whom |
+| Someone replied to or mentioned the user on X | person → user | `GET /2/users/:id/mentions` (user's X sign-in) | Yes: 13 mentions from 12 people, going back to 2017. Replies auto-mention everyone in a thread, so count the author, not every name mentioned |
+| The user liked someone's posts on X | user → person | `GET /2/users/:id/liked_tweets`; needs the `like.read` scope added to the X sign-in | No |
+| Someone commented on the user's Instagram posts | person → user | Composio Instagram, comments on the user's media (Business and Creator accounts) | No |
+| The user commented on or liked someone's Instagram posts | user → person | Instagram export only (`comment_count`, `like_count` today); the API doesn't give it | Yes, export parser |
+| A target comments on or replies to a friend's posts | target → friend | Public posts and their comments: SocialCrawl post comments, or X replies to the friend's posts | No |
+
+The last row is the strongest new signal for the friend → target side of a path. It is also the most expensive, so it's fetched only for paths being ranked (tier 3).
+
 ## Sources, tested
 
 Each source does one job. "Tested" means a real call was made on 5 or 6 December 2026, on a team member's account or a public profile.
 
 | Source | What it gives StanOS | Limits found | Cost | Status |
 | --- | --- | --- | --- | --- |
-| **X, via Composio** (StanOS's own X app) | Who the user follows, as full profile rows. DM threads with sender and time. Sending DMs as the user. | The classic DM API returns only the last 30 days, and nothing from conversations X has moved to encrypted X Chat (#60). The test account's inbox came back empty, so X DM counts can't be relied on at sign-up. A DM to someone who doesn't follow the user can be refused, depending on their settings. | X bills per item returned; $0.01 per DM event (#53) | Tested: sign-in, following, DM read (empty), DM send |
-| **Instagram, via Composio** | DM threads with participants and times, years deep. Comments on the user's posts. Profile and media. | Business and Creator accounts only. Sending only within 24 hours of the other person's last message. No following list. | Free | Tested: DMs, profile, send |
+| **X, via Composio** (StanOS's own X app) | Who the user follows, as full profile rows. The user's posts and mentions (engagement). DM read and send also work, but StanOS doesn't use them. | The classic DM API returns only the last 30 days, and nothing from conversations X has moved to encrypted X Chat (#60). The test account's inbox came back empty, so X DM counts can't be relied on at sign-up. A DM to someone who doesn't follow the user can be refused, depending on their settings. | X bills per item returned; $0.01 per DM event (#53) | Tested: sign-in, following, DM read (empty), DM send |
+| **Instagram, via Composio** | Comments on the user's posts (engagement). Profile and media. DM threads also readable, but not used. | Business and Creator accounts only. Sending only within 24 hours of the other person's last message. No following list. | Free | Tested: DMs, profile, send |
 | **Google, via Composio** | Email and meeting counts per person, and contacts | Headers only, never message bodies | Free | In `lib/sync` (Luke) |
 | **SocialCrawl** | Following lists for Instagram and X, profiles (with engagement rate and category), LinkedIn people search | No LinkedIn connections or mutuals | Instagram following: 5 credits a page (~50–75 rows). X: 1 credit a page. Profile: 1 credit. LinkedIn search: 10 credits per 10 people. About $0.003 a credit | Tested: matched 100% of Apify's rows on the same list |
 | **Apify** | Instagram and X following lists | Slower. Profile scraper costs more ($2.60 per 1,000) | ~$0.0005 a row | In `lib/ingest/apify.ts` (Luke); keep as backup |
-| **Exports** | Instagram DMs and comments; LinkedIn connections with company and title; phone contacts | The user has to download and send a file | Free | Parsers in `lib/ingest` |
+| **Exports** | Instagram comments, likes and DMs; LinkedIn connections with company and title; phone contacts | The user has to download and send a file | Free | Parsers in `lib/ingest` |
 | **Kernel** | LinkedIn mutuals, Instagram "Followed by", Luma guest lists | A logged-in browser per user; slow | Per browser minute | Not tested; last resort, one target at a time |
 | **Exa, Apollo** | Open-web people search; company and role lookup | Not tested | Not measured | Need `EXA_API_KEY`, `APOLLO_API_KEY` |
 
@@ -107,11 +127,11 @@ Rough costs:
 ### Ranking
 
 Doc 3's formula stays: tie(user → friend) × tie(friend → target) × availability. What changes is where the ties come from:
-- **user → friend** comes from `interactions`, per channel, with recency decay. DMs and meetings count most, then email and comments, then likes, then a follow. A friend with no interactions falls back to doc 3's follow points.
-- **friend → target** comes from `follows` (now with a source per follow), shared `affiliations` (same company or school), and past intros between them.
+- **user → friend** comes from `interactions`, per channel, with recency decay. Engagement in both directions counts most: replies, comments and mentions, then reposts, then likes. Meetings and email (headers only, doc 4) count as well. Then a mutual follow, then a one-way follow. DM counts are never read here. A friend with no interactions falls back to doc 3's follow points.
+- **friend → target** comes from `follows` (now with a source per follow), public engagement between them (the target comments on or replies to the friend's posts), shared `affiliations` (same company or school), and past intros between them.
 - **availability** is unchanged.
 
-**Reason line.** It names the strongest real signal: "you DMed Jess 14 times this month, and Priya follows her back". Each signal in it comes from a row we can point to, never from the model.
+**Reason line.** It names the strongest real signal: "you reply to Jess's posts most weeks, and Priya comments on hers". Each signal in it comes from a row we can point to, never from the model.
 
 **Learning.** Once there are outcomes, a logistic regression over the same signals replaces the hand-set points, refitted weekly.
 
@@ -141,7 +161,7 @@ Shown when StanOS proposes someone. Named "brief" because "card" already means t
 
   A model writes it from the profile and posts. It's stored with a hash of its inputs and rewritten only when they change.
 - **Private half (computed on read, never stored):**
-  - how this user knows them, from `interactions` and `affiliations` ("DMed 14 times, last on 2 Dec; both worked at Shopify");
+  - how this user knows them, from `interactions` and `affiliations` ("you've replied to her 9 times since October; both worked at Shopify");
   - mutual friends;
   - your last interaction;
   - past intros involving them.
@@ -170,7 +190,7 @@ These add to doc 2. Shared tables hold public facts only. Private tables carry `
 | --- | --- | --- |
 | id | uuid pk | |
 | source | text | `socialcrawl`, `apify`, `composio:x`, `composio:instagram`, `export`, `kernel` |
-| kind | text | `following`, `profile`, `posts`, `dm_threads`, `guest_list` |
+| kind | text | `following`, `profile`, `posts`, `comments`, `mentions`, `guest_list` |
 | subject | text | `platform:handle` or platform id the call was about |
 | user_id | uuid fk → users, null | Set when the data came from a user's own sign-in, so it is private to them |
 | payload | jsonb | The response, minus message text |
@@ -188,11 +208,11 @@ Index on `(source, kind, subject, fetched_at desc)`, so a fresh observation can 
 | --- | --- | --- |
 | user_id | uuid fk → users | |
 | person_id | uuid fk → people | |
-| channel | text | `dm_instagram`, `dm_x`, `email`, `meeting`, `comment`, `like`, `card_scan`, `sms` |
+| channel | text | `reply`, `comment`, `mention`, `repost`, `like`, `email`, `meeting`, `card_scan`, and `dm_export` (from an uploaded export; shown in the private brief, never used in ranking) |
 | count | int | |
 | first_at | timestamptz | |
 | last_at | timestamptz | |
-| last_from_user | bool | Who spoke last; an unanswered DM is a weaker tie |
+| direction | text | `from_user`, `to_user` or `both`; engagement that only ever goes one way is a weaker tie |
 | source | text | Where it came from |
 
 Primary key `(user_id, person_id, channel)`. Today's `connections` columns (`dm_count`, `met_count` and so on) become a view over this table, so `paths_to` and ranking keep working while the writers move over.
@@ -237,7 +257,7 @@ A connector-app demo would show "ask about your inbox". This one shows that Stan
 
 1. **Connect.** Luke texts StanOS. It replies with one link that connects X and Instagram through Composio, using the StanOS X app.
 2. **"Here's your world."** Within a minute, StanOS texts back what it worked out, not a list of what it imported:
-   > You're closest to Rohan (DMs on Instagram, last this week, and you follow each other on X) and Davies (mutual on both). You mostly follow Toronto founders and creators.
+   > You're closest to Rohan (you reply to each other on X most weeks) and Davies (mutual on both, comments on your Instagram posts). You mostly follow Toronto founders and creators.
 
    This is the first moment that sets StanOS apart. It reads tie strength from behaviour on both platforms and ranks people with a reason. For the three of us, X and Instagram accounts are joined through the handles listed in `STANOS_DEMO_TEAM`, which counts as proof. For anyone else, the rules in Identity resolution apply, and a join StanOS can't prove shows up as a question to the user instead.
 3. **Ask.** Luke: "find me a Toronto skincare creator, 20k–100k, for a collab."
@@ -253,10 +273,11 @@ A connector-app demo would show "ask about your inbox". This one shows that Stan
 | Piece | Exists | To build | Owner |
 | --- | --- | --- | --- |
 | Connect link for X and Instagram | Composio sign-in (`lib/sync/composio.ts`), StanOS X app | One link page for both toolkits; save the connection in `accounts` | Davies |
-| Sign-up import | `saveFollowingList`, `saveImport` (#48) | X following; Instagram DM counts → `interactions`. X DM counts only if the classic DM API returns any for that user | Davies |
+| Sign-up import | `saveFollowingList`, `saveImport` (#48) | X following, the user's posts and mentions; comments on the user's Instagram posts → `interactions` | Davies |
 | "Here's your world" message | Ranking signals in `rank.ts` | A summary that orders people by tie strength and names the top affiliations | Luke |
 | Identity rules | Merge on handle, email, phone, full name (`lib/ingest/merge.ts`) | Personal-website signal, `identity_links`, the confirm question | Davies |
 | Match over known people | `person_embeddings`, `match_people`, local embedder | Embed every person at import; filters from the parsed request | Davies |
+| Ranking without DMs | `rank.ts` scores "DMed in the last 90 days" from `dm_count` (doc 3) | Score replies, comments and mentions instead; stop reading `dm_count` in ranking and `paths_to` | Luke |
 | Person brief | Model access | `person_briefs` writer; private half from `interactions` | Luke |
 | Consent loop over iMessage and X DM | Doc 5 flow, X DMs (#52) | Nothing new | Rohan, Luke |
 | Memory | Agent loop | `remember` tool, `user_memory`, retrieval into context | Rohan |
@@ -273,8 +294,8 @@ The demo needs the store in Postgres (#2), because the import writes to Postgres
 
 ## Open questions
 
-1. **X DMs for tie strength.** If most X accounts are on encrypted X Chat, the user's X DM history is unreadable: only a device holding the user's keys can decrypt it. X then contributes follows and mutuals, and DM signals come from Instagram and exports.
+1. **What engagement costs.** X bills per post returned. Reading a user's last few hundred posts and mentions at sign-up needs measuring on the first sign-ups, like the following list.
 2. **One X app or two.** Luke's app sends @StanOS's DMs and Davies's app handles user sign-in through Composio. Asked on #1.
 3. **Private ties across users.** Can user B's private ties decide that StanOS asks B on user A's behalf (rule above)?
 4. **X cost per following page.** X bills per item returned. This needs measuring on the first 10 sign-ups before reading followers too.
-5. **Instagram for personal accounts.** Composio's Instagram works only for Business and Creator accounts. Personal accounts fall back to SocialCrawl for following, and to the Instagram export for DMs.
+5. **Instagram for personal accounts.** Composio's Instagram works only for Business and Creator accounts. Personal accounts fall back to SocialCrawl for following, and to the Instagram export for comments and likes.
