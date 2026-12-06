@@ -230,6 +230,8 @@ export type Store = {
   listHandles(personId: string): HandleRow[]
   upsertPerson(row: PersonRow): PersonRow
   upsertAccount(input: { userId: string; provider: string; externalId: string }): AccountRow
+  /** Marks one connection inactive. Active lists no longer include it. */
+  revokeAccount(userId: string, provider: string): AccountRow | null
   listAccounts(userId: string): AccountRow[]
   enqueueJob(input: { kind: JobRow["kind"]; userId: string; runAt: string; payload: unknown }): JobRow
   listDueJobs(now: string): JobRow[]
@@ -535,6 +537,12 @@ export function createMemoryStore(saved?: {
       }
       accounts.push(account)
       return account
+    },
+    revokeAccount(userId, provider) {
+      const existing = accounts.find((account) => account.user_id === userId && account.provider === provider && account.status === "active")
+      if (!existing) return null
+      existing.status = "revoked"
+      return existing
     },
     listAccounts(userId) {
       return accounts.filter((account) => account.user_id === userId && account.status === "active")

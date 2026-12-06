@@ -19,8 +19,10 @@ export function PairStage() {
 
   return (
     <section ref={section} id="private" className="px-2.5 md:px-4">
-      <div className="relative flex h-[calc(100vh-20px)] min-h-[640px] items-center justify-center overflow-hidden rounded-[30px] bg-stage md:h-[calc(100vh-32px)] md:rounded-[44px]">
-        <div className="flex scale-[0.42] items-start gap-6 sm:scale-[0.72] sm:gap-16 lg:scale-[0.92]">
+      <div className="relative flex h-[calc(100svh-20px)] min-h-[520px] items-center justify-center overflow-hidden rounded-[30px] bg-stage sm:min-h-[640px] md:h-[calc(100svh-32px)] md:rounded-[44px]">
+        <div className="absolute inset-0 flex items-center justify-center">
+        <div className="origin-center scale-[0.42] sm:scale-[0.72] lg:scale-[0.92]">
+        <div className="flex items-start gap-6 sm:gap-16">
           <motion.div className="flex flex-col items-center" style={{ y: leftY, rotate: leftRotate }}>
             <Phone>
               <StaticThread title="StanOS" people={[{ letter: "S", tone: TONES.stan }]} messages={YOURS} />
@@ -33,6 +35,8 @@ export function PairStage() {
             </Phone>
             <p className="mt-9 text-[17px] font-medium text-ink-soft">Luke’s thread</p>
           </motion.div>
+        </div>
+        </div>
         </div>
       </div>
       <div className="mx-auto grid max-w-[1180px] gap-6 px-4 pb-28 pt-14 md:grid-cols-[1.5fr_1fr] md:px-6">

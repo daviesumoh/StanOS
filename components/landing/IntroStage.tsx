@@ -28,10 +28,11 @@ export function IntroStage() {
   return (
     <section ref={section} id="intro" className="relative h-[640vh]">
       <h1 className="sr-only">StanOS: text who you want to meet</h1>
-      <div className="sticky top-16 h-[calc(100vh-4rem)] p-2.5 md:p-4">
-        <div className="relative h-full overflow-hidden rounded-[30px] bg-stage md:rounded-[44px]">
-          <motion.div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-center pb-[18%] md:pb-[20%]" style={{ y: wordY }}>
-            <p className="select-none whitespace-nowrap text-[20vw] font-semibold leading-[0.8] tracking-[-0.045em] text-ink md:text-[16vw]">
+      <div className="sticky top-[calc(4rem+env(safe-area-inset-top,0px))] h-[calc(100svh-4rem-env(safe-area-inset-top,0px))] overflow-x-clip p-2.5 md:p-4">
+        <div className="relative flex h-full flex-col overflow-hidden rounded-[30px] bg-stage md:block md:rounded-[44px]">
+          <div className="relative min-h-0 flex-1 overflow-hidden md:absolute md:inset-0">
+          <motion.div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 hidden items-end justify-center md:flex md:pb-[20%]" style={{ y: wordY }}>
+            <p className="select-none whitespace-nowrap text-[16vw] font-semibold leading-[0.8] tracking-[-0.045em] text-ink">
               <motion.span className="inline-block" initial={reduce ? { opacity: 0 } : { opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease: EASE }}>
                 Stan
               </motion.span>
@@ -40,8 +41,8 @@ export function IntroStage() {
               </motion.span>
             </p>
           </motion.div>
-          <div className="absolute inset-0 flex items-center justify-center">
-            <div className="scale-[0.72] [@media(min-width:640px)_and_(max-height:819px)]:scale-[0.82] [@media(min-width:640px)_and_(min-height:820px)]:scale-100">
+          <div className="absolute inset-0 flex items-end justify-center pb-3 md:items-center md:pb-0">
+            <div className="origin-bottom scale-[0.58] min-[420px]:scale-[0.66] sm:origin-center sm:scale-[0.82] [@media(min-width:640px)_and_(min-height:820px)]:scale-100">
               <motion.div
                 initial={reduce ? { opacity: 0 } : { opacity: 0, y: 42, rotateX: 14 }}
                 animate={{ opacity: 1, y: 0, rotateX: 0 }}
@@ -49,6 +50,9 @@ export function IntroStage() {
                 style={{ transformPerspective: 1100, transformOrigin: "50% 88%" }}
               >
                 <motion.div className="relative" style={{ y: phoneY, scale: phoneScale, willChange: "transform" }}>
+                  <p aria-hidden className="pointer-events-none absolute left-1/2 top-1/2 w-[440px] -translate-x-1/2 -translate-y-1/2 select-none whitespace-nowrap text-center text-[132px] font-semibold leading-[0.8] tracking-[-0.045em] text-ink md:hidden">
+                    Stan<span className="text-teal">OS</span>
+                  </p>
                   <motion.div aria-hidden className="absolute -bottom-5 left-[18px] h-8 w-[268px] rounded-[50%] bg-ink/20 blur-[12px]" style={{ opacity: floorOpacity, scaleX: floorScale }} />
                   <motion.div style={{ rotateX: tiltX, rotateY: tiltY, transformPerspective: 1100 }}>
                     <Phone>
@@ -59,9 +63,10 @@ export function IntroStage() {
               </motion.div>
             </div>
           </div>
-          <motion.div className="pointer-events-none absolute inset-0" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.4, ease: EASE, delay: reduce ? 0 : 0.48 }}>
-            <motion.div className="absolute inset-x-5 top-5 md:inset-x-auto md:bottom-20 md:left-10 md:top-auto md:w-[300px]" style={{ opacity: chrome }}>
-              <div className="flex gap-1.5">
+          </div>
+          <motion.div className="pointer-events-none relative z-10 shrink-0 px-5 pb-5 pt-1 md:absolute md:inset-0 md:p-0" initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.4, ease: EASE, delay: reduce ? 0 : 0.48 }}>
+            <motion.div className="md:absolute md:inset-x-auto md:bottom-20 md:left-10 md:w-[300px]" style={{ opacity: chrome }}>
+              <div className="flex justify-center gap-1.5 md:justify-start">
                 {CAPTIONS.map((caption) => (
                   <Tick key={caption.text} p={body} from={caption.from} to={caption.to} />
                 ))}
@@ -257,7 +262,7 @@ function Caption({ p, from, to, first, children }: { p: MotionValue<number>; fro
   const opacity = useTransform(p, first ? [0, to - 0.015, to + 0.005] : [from - 0.005, from + 0.015, to - 0.015, to + 0.005], first ? [1, 1, 0] : [0, 1, 1, 0])
   const y = useTransform(p, first ? [0, to + 0.005] : [from - 0.005, from + 0.015], first ? [0, 0] : [8, 0])
   return (
-    <motion.p className="absolute inset-x-0 top-0 text-[15px] leading-[22px] text-ink-soft" style={{ opacity, y }}>
+    <motion.p className="absolute inset-x-0 top-0 text-center text-[15px] leading-[22px] text-ink-soft md:text-left" style={{ opacity, y }}>
       {children}
     </motion.p>
   )

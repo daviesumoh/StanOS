@@ -30,8 +30,8 @@ export default async function Connected({ searchParams }: { searchParams: Promis
   )
 }
 
-const wrap = { minHeight: "100vh", display: "grid", placeItems: "center", background: "#f4f4f5", fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif", padding: 24 } as const
-const box = { background: "#fff", borderRadius: 20, padding: "32px 28px", maxWidth: 360, width: "100%", textAlign: "center", boxShadow: "0 1px 3px rgba(0,0,0,.08), 0 8px 24px rgba(0,0,0,.06)" } as const
+const wrap = { minHeight: "100dvh", display: "grid", placeItems: "center", background: "#f4f4f5", fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif", padding: "max(24px, env(safe-area-inset-top)) 20px max(24px, env(safe-area-inset-bottom))" } as const
+const box = { background: "#fff", borderRadius: 20, padding: "32px 20px", maxWidth: 360, width: "100%", textAlign: "center", boxShadow: "0 1px 3px rgba(0,0,0,.08), 0 8px 24px rgba(0,0,0,.06)" } as const
 const logo = { width: 48, height: 48, margin: "0 auto 12px", borderRadius: 12, background: "#5b4bff", color: "#fff", display: "grid", placeItems: "center", fontWeight: 700, fontSize: 22 } as const
 const eyebrow = { margin: 0, fontSize: 12, letterSpacing: ".08em", textTransform: "uppercase", color: "#71717a" } as const
 const h1 = { margin: "6px 0 4px", fontSize: 24, fontWeight: 650, color: "#111" } as const

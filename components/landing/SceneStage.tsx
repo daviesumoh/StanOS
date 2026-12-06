@@ -17,7 +17,8 @@ export function SceneStage() {
 
   return (
     <section ref={section} id="after" className="px-2.5 md:px-4">
-      <div className="relative flex h-[calc(100vh-20px)] min-h-[640px] items-center justify-center overflow-hidden rounded-[30px] bg-stage md:h-[calc(100vh-32px)] md:rounded-[44px]">
+      <div className="relative flex h-[calc(100svh-20px)] min-h-[520px] items-center justify-center overflow-hidden rounded-[30px] bg-stage sm:min-h-[640px] md:h-[calc(100svh-32px)] md:rounded-[44px]">
+        <div className="origin-center max-sm:scale-[0.72] sm:max-md:scale-[0.86]">
         <motion.div style={{ y: phoneY, rotate: phoneRotate }}>
           <Phone>
             <StaticThread
@@ -31,6 +32,7 @@ export function SceneStage() {
             />
           </Phone>
         </motion.div>
+        </div>
       </div>
       <div className="mx-auto grid max-w-[1180px] gap-6 px-4 pt-14 md:grid-cols-[1.5fr_1fr] md:px-6">
         <h2 className="text-[26px] font-semibold leading-[1.2] tracking-[-0.025em] md:text-[34px]">After the yes, StanOS steps back.</h2>

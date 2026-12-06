@@ -22,6 +22,41 @@ To try the backend introduction flow without a Linq account or database:
 npm run demo
 ```
 
+## Railway deployment
+
+Set `STANOS_PUBLIC_URL` to the service's actual public HTTPS origin (Railway domain or
+custom domain, without a path), `COMPOSIO_API_KEY` for users' X connections, and a
+stable `AUTH_SECRET` for login cookies. Account redirects and Composio return URLs
+use this origin instead of Next.js's internal listener such as `localhost:8080`.
+Production rejects missing, non-HTTPS, and loopback public URL settings. Login and
+connection pages redirect to the canonical domain before setting host-only cookies.
+For local development set `STANOS_PUBLIC_URL=http://localhost:3000`.
+
+Attach a persistent Railway volume at `/data` and set `STANOS_DATA_DIR=/data`.
+The mount requirement in `railway.json` does not set that environment variable.
+Keep `numReplicas: 1`: web accounts, connected-account mappings, and pending
+connection attempts currently use files and process memory, not shared storage.
+Keep `STANOS_PERSIST` enabled. Use a shared database before scaling replicas.
+
+The user-facing X connection uses Composio and returns to
+`<STANOS_PUBLIC_URL>/api/accounts/x/complete`. If using a custom OAuth app in
+Composio, configure the provider redirect URI supplied by Composio. The separate
+bot DM login at `/api/x/login` uses `X_CLIENT_ID`, `X_CLIENT_SECRET`, and the X
+developer-portal callback `<STANOS_PUBLIC_URL>/api/x/callback`.
+
+Before releasing a deployment:
+
+1. Run `npm test` and `npm run build`.
+2. Confirm `/api/health` reports Composio configured and persistent, writable data.
+   This health check alone does not validate OAuth or the volume configuration.
+3. Log in on the canonical public domain and connect X. Inspect the browser redirect
+   chain: the callback and final `/connect?saved=x` must use that HTTPS domain,
+   never `localhost`, `0.0.0.0`, or the service's internal port.
+4. Confirm the account shows connected, then restart the service and confirm login
+   and the connection survive. Also test a restart between connect and callback.
+5. Test provider cancellation, an expired attempt, reconnect, and disconnect. Failed
+   attempts must show an error on the public domain and must not create a connection.
+
 ## Database setup
 
 With the Supabase CLI and Docker installed:

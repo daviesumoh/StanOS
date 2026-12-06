@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto"
 import { cacheGet, cacheSet } from "@/lib/cache"
 import type { Store } from "@/lib/db/memory"
+import { publicAppUrl } from "@/lib/public-url"
 import { accountStatus, connectLink, type ComposioOptions } from "@/lib/sync/composio"
 
 const ATTEMPTS = "x-connect-attempt"
@@ -9,9 +10,9 @@ export const X_CONNECT_TTL = 10 * 60
 type Attempt = { userId: string; accountId: string }
 
 /** Bind the hosted authorization to a server-resolved owner and a browser nonce. */
-export async function startXConnect(userId: string, origin: string, options: ComposioOptions = {}) {
+export async function startXConnect(userId: string, requestUrl: string, options: ComposioOptions = {}) {
   const state = randomBytes(24).toString("base64url")
-  const callback = new URL("/api/accounts/x/complete", origin)
+  const callback = publicAppUrl("/api/accounts/x/complete", requestUrl)
   callback.searchParams.set("state", state)
   const connection = await connectLink(userId, "twitter", options, callback.toString())
   cacheSet(ATTEMPTS, state, { userId, accountId: connection.accountId } satisfies Attempt, X_CONNECT_TTL * 1000)

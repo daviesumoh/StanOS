@@ -1,4 +1,4 @@
-import { ContactRound, MessageCircle, ShoppingBag } from "lucide-react"
+import { ContactRound, MessageCircle } from "lucide-react"
 
 /** A small connection motif, built from the same shapes as the product. */
 export function ConnectionArtwork({ compact = false }: { compact?: boolean }) {
@@ -34,5 +34,5 @@ export function ProviderIcon({ name }: { name: string }) {
   if (name === "Instagram") return <span className="provider-icon provider-instagram"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden><rect x="3" y="3" width="18" height="18" rx="5" /><circle cx="12" cy="12" r="4" /><circle cx="17.5" cy="6.5" r=".75" fill="currentColor" stroke="none" /></svg></span>
   if (name === "iMessage") return <span className="provider-icon provider-message"><MessageCircle aria-hidden className="fill-current" /></span>
   if (name === "Contacts") return <span className="provider-icon provider-contacts"><ContactRound aria-hidden /></span>
-  return <span className="provider-icon provider-store"><ShoppingBag aria-hidden /></span>
+  return <img src="/stan-store.png" alt="" width={24} height={24} className="provider-store-logo" />
 }

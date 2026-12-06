@@ -53,7 +53,7 @@ export function PeopleView({ people, selected }: { people: AccountPerson[]; sele
           <ChevronRight className="size-3.5 shrink-0 text-faint max-md:hidden" aria-hidden />
           <span className="truncate font-medium text-ink">{person.name}</span>
         </nav>
-        <Link href={`/graph?person=${encodeURIComponent(person.id)}`} className="btn btn-ghost btn-sm"><MapIcon />View on map</Link>
+        <Link href={`/graph?person=${encodeURIComponent(person.id)}`} className="icon-btn md:w-auto md:gap-1.5 md:px-2" aria-label="View on map"><MapIcon /><span className="max-md:sr-only">View on map</span></Link>
       </header>
       <div className="min-h-0 flex-1 overflow-auto overscroll-contain">
         <div key={person.id} className="profile-body msg">

@@ -67,7 +67,7 @@ export function PhoneField({
             data-open={open ? "true" : "false"}
             data-side="top"
             inert={open ? undefined : true}
-            className="dropdown-pop absolute bottom-12 left-0 z-20 max-h-64 w-64 overflow-auto rounded-xl border border-line bg-card py-1 shadow-lg"
+            className="dropdown-pop absolute bottom-12 left-0 z-20 max-h-64 w-[min(16rem,calc(100vw-2.5rem))] overflow-auto rounded-xl border border-line bg-card py-1 shadow-lg"
           >
             {COUNTRY_CODES.map((item) => {
               const selected = item.iso === iso
@@ -76,7 +76,7 @@ export function PhoneField({
                   <button
                     type="button"
                     className={cn(
-                      "flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm hover:bg-stage",
+                      "flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm hover:bg-stage",
                       selected && "bg-stage",
                     )}
                     onClick={() => choose(item.iso)}
