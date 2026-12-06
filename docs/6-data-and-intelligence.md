@@ -10,7 +10,7 @@ Related docs: [Data model](2-data-model.md) · [Agent and ranking](3-agent-and-r
 
 A connector app reads your Gmail or Instagram and lets a model answer questions about it, one account at a time. Four things StanOS does need data no single connector has.
 
-1. **One person across every platform.** The same human appears as an Instagram handle, an X account, an email address and a phone number. StanOS resolves these to a single row in `people`, so every signal adds up on that one person instead of being split across four records.
+1. **One person across platforms, when the evidence allows it.** The same human can appear as an Instagram handle, an X account, an email address and a phone number. StanOS joins these into one row in `people` only when two independent signals agree (see Identity resolution). Every signal then adds up on that one person instead of being split across several records. A wrong join would send an ask to the wrong person, so one signal alone is never enough.
 2. **How close you are, from what you do.** Following someone says little. Twenty DMs last month, two meetings and an email thread say a lot. StanOS scores how close two people are (tie strength) from interactions on every channel, weighted by how recent they are. It never stores message text.
 3. **A graph shared across users.** Public facts, such as who follows whom and who works where, sit in one cache that every user's requests use. Each new user adds their public edges, and as a StanOS user they become a friend StanOS can ask directly. A path for user A can run through user B. Only B's own YES moves it forward, and A never sees B's private ties.
 4. **Outcomes it learns from.** Every ask ends as yes, no, or no reply, and every intro ends connected or not. A connector app never sees those labels. They tune ranking and pick which kind of ask to send.
@@ -41,6 +41,29 @@ flowchart LR
 - **Fetchers write raw results to `observations` and nothing else.** One job then turns observations into rows in the graph and profile tables.
 - **Ranking, matching and briefs read only the derived tables.** They never call an API, so a request costs nothing beyond the enrichment it explicitly asks for.
 - **Observations are kept 30 days,** so a bug in derivation can be fixed and replayed without paying for the data again.
+
+## Identity resolution
+
+This is the hardest part of the design. Today `lib/ingest/merge.ts` joins records that share a handle on the same platform, an email or a phone, and then joins records with the same full name. Email and phone link a contact to their Gmail and calendar records. They rarely link to a social account, so today an Instagram account and an X account are joined only by full name.
+
+What can link one person's accounts, strongest first:
+
+| Signal | Where it comes from | Strength | Tested |
+| --- | --- | --- | --- |
+| Same platform id or handle | Any two sources on one platform | Proof | Yes, used today |
+| Same email or phone | Contacts, Google, LinkedIn export, iMessage sender | Proof | Yes, used today |
+| A profile links to the other account | X profile `url` and bio links; Instagram bio link | Proof | Checked on 14 X accounts: none linked to Instagram |
+| The same personal website on both profiles | X profile `url`; Instagram bio link | Strong | 10 of the 14 X accounts link a personal site. The Instagram side is not checked yet |
+| A contact card listing social profiles | Phone and Google contacts | Strong | No |
+| A cross-platform lookup service | SocialCrawl `prism/find-accounts` (6 credits a call) | Strong, if accurate | No |
+| Same handle on both platforms | Two following lists | Weak: common handles collide | No |
+| Same full name | Any two sources | Weak | Yes, used today |
+
+**Rules:**
+- **Joining on its own:** one proof signal, or two strong or weak signals from independent sources, joins two records.
+- **One weak signal:** it is stored as a candidate pair (`person_id`, `other_id`, `signals`, `score`). A candidate can rank a path, but StanOS never messages someone because of it.
+- **When a candidate decides the path:** if a candidate pair is the only thing linking a proposed path, StanOS asks the user to confirm ("Is @jess_ig on Instagram the same Jess as @jess on X?"). The answer is saved as a proof signal.
+- **Undoing a join:** every join records its signals, so a wrong one can be split again.
 
 ## Sources, tested
 
@@ -198,6 +221,8 @@ Index on `(kind, key)`.
 
 **`api_usage`** (private): `id`, `user_id`, `request_id` (null), `provider`, `operation`, `units`, `cost_usd`, `at`. Per-user and per-request totals are summed from it before each paid call.
 
+**`identity_links`** (shared): how two records were judged to be the same person. Columns: `person_id`, `other_id`, `signals` (jsonb list of signal and source), `score`, `status` (`joined`, `candidate`, `rejected`), `decided_at`. A `joined` row records why a join happened, and a `rejected` row stops the same pair from being suggested again.
+
 **`people`**: add `suppressed_at timestamptz`. When someone asks to be left out, StanOS stops fetching data about them and they never appear as a candidate.
 
 ### Privacy rules
@@ -214,7 +239,7 @@ A connector-app demo would show "ask about your inbox". This one shows that Stan
 2. **"Here's your world."** Within a minute, StanOS texts back what it worked out, not a list of what it imported:
    > You're closest to Rohan (DMs on X and Instagram, last this week) and Davies (mutual on both, DMs on Instagram). You mostly follow Toronto founders and creators.
 
-   This is the first differentiating moment. It merges X and Instagram for one person, reads tie strength from behaviour, and ranks people with a reason.
+   This is the first moment that sets StanOS apart. It reads tie strength from behaviour on both platforms and ranks people with a reason. For the three of us, X and Instagram accounts are joined through the handles listed in `STANOS_DEMO_TEAM`, which counts as proof. For anyone else, the rules in Identity resolution apply, and a join StanOS can't prove shows up as a question to the user instead.
 3. **Ask.** Luke: "find me a Toronto skincare creator, 20k–100k, for a collab."
    - StanOS matches against people it already knows, with pgvector plus filters (free).
    - It returns three candidates, each with a brief and the best warm path.
@@ -230,6 +255,7 @@ A connector-app demo would show "ask about your inbox". This one shows that Stan
 | Connect link for X and Instagram | Composio sign-in (`lib/sync/composio.ts`), StanOS X app | One link page for both toolkits; save the connection in `accounts` | Davies |
 | Sign-up import | `saveFollowingList`, `saveImport` (#48) | X following and DM counts; Instagram DM counts → `interactions` | Davies |
 | "Here's your world" message | Ranking signals in `rank.ts` | A summary that orders people by tie strength and names the top affiliations | Luke |
+| Identity rules | Merge on handle, email, phone, full name (`lib/ingest/merge.ts`) | Personal-website signal, `identity_links`, the confirm question | Davies |
 | Match over known people | `person_embeddings`, `match_people`, local embedder | Embed every person at import; filters from the parsed request | Davies |
 | Person brief | Model access | `person_briefs` writer; private half from `interactions` | Luke |
 | Consent loop over iMessage and X DM | Doc 5 flow, X DMs (#52) | Nothing new | Rohan, Luke |
