@@ -14,8 +14,10 @@ const dir = mkdtempSync(join(tmpdir(), "stanos-restart-"))
 const AVERY = "20000000-0000-4000-8000-000000000001"
 const person = randomUUID()
 const ns = "t-restart"
+const note = `restart note ${person.slice(0, 8)}`
 after(async () => {
   await sql`delete from cache_entries where namespace = ${ns}`
+  await sql`delete from feedback where comment = ${note}`
   await sql`delete from connections where person_id = ${person}`
   await sql`delete from handles where person_id = ${person}`
   await sql`delete from people where id = ${person}`
@@ -34,7 +36,7 @@ function server(body: string) {
   return { status: r.status, last: r.stdout.trim().split("\n").at(-1) ?? "", stderr: r.stderr }
 }
 const modules = `
-  const c = require("${lib}/lib/cache.ts"); const n = require("${lib}/lib/tools/network-data.ts")
+  const c = require("${lib}/lib/cache.ts"); const n = require("${lib}/lib/tools/network-data.ts"); const f = require("${lib}/lib/feedback.ts")
 `
 
 describe("restart on Postgres", () => {
@@ -45,6 +47,7 @@ describe("restart on Postgres", () => {
       c.cacheSet("${ns}", "cleared", null, 1)
       n.addPerson({ id: "${person}", name: "Restart Person" }, [{ platform: "instagram", handle: "restart_${person.slice(0, 8)}", person_id: "${person}", url: null }])
       n.addConnection({ user_id: "${AVERY}", person_id: "${person}", source: "manual", i_follow: true })
+      f.logFeedback({ at: new Date().toISOString(), user_id: "${AVERY}", rating: "good", reaction: "like", reply: "r", asked: "a", comment: "${note}" })
       process.kill(process.pid, "SIGTERM")
       await new Promise((r) => setTimeout(r, 30_000))
     `)
@@ -58,11 +61,12 @@ describe("restart on Postgres", () => {
         cleared: c.cacheGet("${ns}", "cleared") ?? null,
         person: n.personById("${person}")?.name ?? null,
         follows: n.connectionOf("${AVERY}", "${person}")?.i_follow ?? null,
+        feedback: (await f.readFeedback(500)).some((e) => e.comment === "${note}"),
       }))
       await require("${lib}/lib/db/client.ts").db().end()
     `)
     assert.equal(second.status, 0, second.stderr)
-    assert.deepEqual(JSON.parse(second.last), { card: { name: "Maya" }, cleared: null, person: "Restart Person", follows: true })
+    assert.deepEqual(JSON.parse(second.last), { card: { name: "Maya" }, cleared: null, person: "Restart Person", follows: true, feedback: true })
     assert.deepEqual(readdirSync(dir), [], "nothing is written to the data directory")
   })
 })
