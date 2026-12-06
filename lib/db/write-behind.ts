@@ -61,9 +61,20 @@ export class WriteQueue<T> {
     this.schedule(this.options.delayMs ?? 1000)
   }
 
+  /** Saves until nothing is waiting, including changes made meanwhile; stops at a failure. */
   async flush(): Promise<void> {
-    while (this.running) await this.running
-    if (!this.waiting.length) return
+    for (;;) {
+      // Checked and claimed in one step (saveBatch sets running before it awaits), so two
+      // flushes never save the same batch.
+      while (this.running) await this.running
+      if (!this.waiting.length) return
+      const failures = this.failures
+      await this.saveBatch()
+      if (this.failures > failures) return
+    }
+  }
+
+  private async saveBatch(): Promise<void> {
     if (this.timer) { clearTimeout(this.timer); this.timer = null }
     const batch = this.waiting.slice()
     this.running = (async () => {
