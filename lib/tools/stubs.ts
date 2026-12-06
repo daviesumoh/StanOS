@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
 import { isPublicPerson, reach } from "@/lib/policy/reach"
-import { network as seed } from "@/lib/tools/network-data"
+import { isUserPerson, network as seed, ownsPrivateHandle } from "@/lib/tools/network-data"
 import type {
   FindPathsInput,
   LoadEventInput,
@@ -38,7 +38,6 @@ const handlesByPerson = {
   },
 }
 
-const userPersonIds = new Set(seed.users.map((user) => user.person_id))
 const PRIVATE_PLATFORMS = new Set(["email", "phone"])
 
 function followerCount(row: SeedPerson): number | null {
@@ -67,7 +66,7 @@ export function toPerson(row: SeedPerson): Person {
       followers: "followers" in handle && typeof handle.followers === "number" ? handle.followers : count,
       platform_user_id: "platform_user_id" in handle && typeof handle.platform_user_id === "string" ? handle.platform_user_id : null,
     })),
-    is_user: userPersonIds.has(row.id),
+    is_user: isUserPerson(row.id),
   }
 }
 
@@ -119,9 +118,12 @@ function lookupPerson(ctx: ToolContext, input: LookupPersonInput): { people: Per
       // (an email, a company or a role must not confirm a guess about someone's private data).
       return Boolean(handle) && handles.some((item) => item.handle.toLowerCase() === handle && PUBLIC_PLATFORMS.has(item.platform)) && isPublicPerson(row.id)
     }
-    // An email or phone matches only for your own ties; for friends' people, public handles only.
+    // An email or phone matches only for your own ties, and only if it came from your own
+    // contacts: another user's tie to the same person may have brought it. Friends' people: public handles only.
     const own = row.id === self || map.get(row.id) === 1
-    if (handle && !handles.some((item) => item.handle.toLowerCase() === handle && (own || PUBLIC_PLATFORMS.has(item.platform)))) return false
+    const matches = (item: SeedHandle) =>
+      PUBLIC_PLATFORMS.has(item.platform) || (own && (row.id === self || ownsPrivateHandle(ctx.userId, item)))
+    if (handle && !handles.some((item) => item.handle.toLowerCase() === handle && matches(item))) return false
     if (input.name && !row.name?.toLowerCase().includes(input.name.toLowerCase())) return false
     if (input.org && !row.org?.toLowerCase().includes(input.org.toLowerCase())) return false
     if (input.role && !`${row.role ?? ""} ${row.bio ?? ""}`.toLowerCase().includes(input.role.toLowerCase())) return false
@@ -140,7 +142,7 @@ function myNetwork(ctx: ToolContext, input: MyNetworkInput): { people: Person[];
   type Tie = NonNullable<Person["tie"]>
   const ties = new Map<string, Tie>()
   for (const c of connectionsFor(ctx.userId) as Array<Record<string, unknown> & { person_id: string }>) {
-    const email = (handlesByPerson.get(c.person_id) ?? []).find((h) => h.platform === "email")?.handle
+    const email = (handlesByPerson.get(c.person_id) ?? []).find((h) => h.platform === "email" && ownsPrivateHandle(ctx.userId, h))?.handle
     ties.set(c.person_id, {
       topics: (c.topics as string[] | undefined) ?? undefined, label: (c.label as string | undefined) ?? null,
       sources: (c.sources as string[]) ?? [], email_domain: email?.split("@")[1] ?? null,
