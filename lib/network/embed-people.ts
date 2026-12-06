@@ -7,6 +7,10 @@ import { personText } from "@/lib/embed/search"
 // phone numbers, so they never go into the text a vector is built from.
 const PUBLIC_PLATFORMS = ["instagram", "x", "linkedin", "tiktok", "youtube", "threads", "bluesky", "github", "mastodon"]
 const BATCH = 32
+// The newest few of their own posts say what they're into now; more would drown out the bio.
+const POSTS = 5
+// Shortened links carry no meaning and differ on every post.
+const withoutLinks = (text: string) => text.replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ").trim()
 const MAX_PEOPLE = 100_000
 
 export type EmbedPeopleSummary = {
@@ -21,14 +25,16 @@ export type EmbedPeopleSummary = {
 
 type PersonText = { id: string; text: string; hash: string; stored: string | null }
 
-/** Each person's search text, as lib/embed/search.ts builds it, with the hash of the vector stored for `model`. */
+/** Each person's search text (profile, affiliations, newest posts), as lib/embed/search.ts builds it, with the hash of the vector stored for `model`. */
 export async function peopleToEmbed(sql: postgres.Sql | postgres.TransactionSql, model: string): Promise<PersonText[]> {
-  const rows = await sql<{ id: string; name: string | null; bio: string | null; city: string | null; org: string | null; role: string | null; handles: { platform: string; handle: string }[]; orgs: string[]; stored: string | null }[]>`
+  const rows = await sql<{ id: string; name: string | null; bio: string | null; city: string | null; org: string | null; role: string | null; handles: { platform: string; handle: string }[]; orgs: string[]; posts: string[]; stored: string | null }[]>`
     select p.id, p.name, p.bio, p.city, p.org, p.role,
       coalesce((select jsonb_agg(jsonb_build_object('platform', h.platform, 'handle', h.handle) order by h.platform, h.handle)
                 from handles h where h.person_id = p.id and h.platform in ${sql(PUBLIC_PLATFORMS)}), '[]') as handles,
       coalesce((select array_agg(distinct a.name order by a.name)
                 from affiliations a where a.person_id = p.id and a.user_id is null), '{}') as orgs,
+      coalesce((select array_agg(t.text order by t.published_at desc)
+                from (select text, published_at from posts where person_id = p.id order by published_at desc limit ${POSTS}) t), '{}') as posts,
       e.text_hash as stored
     from people p
     left join person_embeddings e on e.person_id = p.id and e.model = ${model}
@@ -37,7 +43,7 @@ export async function peopleToEmbed(sql: postgres.Sql | postgres.TransactionSql,
   if (rows.length > MAX_PEOPLE) throw new Error(`more than ${MAX_PEOPLE} people: embed them in pages`)
   return rows.map((r) => {
     // An affiliate badge ("Magic Hour") is where they work when the profile names no company.
-    const text = personText({ id: r.id, name: r.name, bio: r.bio, city: r.city, role: r.role, org: r.org ?? (r.orgs.join(", ") || null), handles: r.handles })
+    const text = personText({ id: r.id, name: r.name, bio: r.bio, city: r.city, role: r.role, org: r.org ?? (r.orgs.join(", ") || null), handles: r.handles, posts: r.posts.map(withoutLinks).filter(Boolean) })
     return { id: r.id, text, hash: textHash(`${model}\n${text}`), stored: r.stored }
   })
 }
