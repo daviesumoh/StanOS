@@ -425,8 +425,11 @@ export type FollowingList = {
 
 export type FollowingSummary = { people_created: number; follows: number; follows_removed: number }
 
-// The platforms follows and following_scrapes allow.
+// The platforms a following list is scraped from (following_scrapes).
 export const FOLLOW_PLATFORMS = ["instagram", "x", "linkedin", "tiktok", "bluesky", "github", "mastodon", "threads"]
+// The platforms the follows table keeps: those, plus follows an export upload or a card adds
+// (lib/ingest/upload.ts, lib/cards/cards.ts). Ranking reads a follow on any of them.
+export const FOLLOW_EDGE_PLATFORMS = [...FOLLOW_PLATFORMS, "facebook", "snapchat", "telegram", "whatsapp", "discord", "youtube", "contacts", "manual"]
 // A scraper's list is capped (STANOS_APIFY_MAX_RUNS, limit 1000 per list); this bounds one call.
 export const MAX_FOLLOWING = 10_000
 // The connections source a scraped list stands for, per platform. Platforms without one write no connections.

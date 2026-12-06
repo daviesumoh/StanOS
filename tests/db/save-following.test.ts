@@ -5,7 +5,7 @@ import { after, describe, test } from "node:test"
 import type postgres from "postgres"
 import { db } from "@/lib/db/client"
 import { postgresNetworkReader } from "@/lib/network/reader"
-import { FOLLOW_PLATFORMS, MAX_FOLLOWING, saveFollowingList } from "@/lib/network/save-import"
+import { FOLLOW_EDGE_PLATFORMS, FOLLOW_PLATFORMS, MAX_FOLLOWING, saveFollowingList } from "@/lib/network/save-import"
 import { blockedOnLock } from "./locks.ts"
 
 const sql = db()
@@ -345,9 +345,15 @@ describe("saveFollowingList and the owner's connections", () => {
   })
 })
 
-describe("the following-list platforms", () => {
-  test("match the schema's check on follows", async () => {
-    const [row] = await sql<{ def: string }[]>`select pg_get_constraintdef(oid) as def from pg_constraint where conname = 'follows_platform_check'`
-    assert.deepEqual([...row.def.matchAll(/'([a-z_]+)'::text/g)].map((m) => m[1]).sort(), [...FOLLOW_PLATFORMS].sort())
+describe("the follow platforms", () => {
+  const allowed = async (constraint: string) => {
+    const [row] = await sql<{ def: string }[]>`select pg_get_constraintdef(oid) as def from pg_constraint where conname = ${constraint}`
+    return [...row.def.matchAll(/'([a-z_]+)'::text/g)].map((m) => m[1]).sort()
+  }
+  test("the following-list platforms match the schema's check on following_scrapes", async () => {
+    assert.deepEqual(await allowed("following_scrapes_platform_check"), [...FOLLOW_PLATFORMS].sort())
+  })
+  test("the follow platforms match the schema's check on follows", async () => {
+    assert.deepEqual(await allowed("follows_platform_check"), [...FOLLOW_EDGE_PLATFORMS].sort())
   })
 })

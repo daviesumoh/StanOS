@@ -11,7 +11,7 @@ import { applyEach } from "@/lib/db/write-behind"
 import type { Platform } from "@/lib/ingest/types.ts"
 import { handle as cleanHandle } from "@/lib/ingest/util.ts"
 import { cleanTie } from "@/lib/network/disk-import"
-import { FOLLOW_PLATFORMS, HANDLE_PLATFORMS, MAX_EMAILS } from "@/lib/network/save-import"
+import { FOLLOW_EDGE_PLATFORMS, HANDLE_PLATFORMS, MAX_EMAILS } from "@/lib/network/save-import"
 import type { ConnectionWrite, NetHandle, NetPerson, Network, PersonPatch, UserWrite } from "@/lib/tools/network-data"
 
 /**
@@ -105,10 +105,9 @@ async function saveConnection(sql: Sql, c: Extract<NetworkOp, ["connection", unk
       updated_at = now()`
 }
 
-// addFollow: once per platform. The in-memory network also holds follows on platforms the
-// follows table doesn't keep (an event's guest list); those stay in memory only.
+// addFollow: once per platform. A platform the follows table doesn't keep stays in memory only.
 async function saveFollow(sql: Sql, follower: string, followed: string, platform: string) {
-  if (follower === followed || !FOLLOW_PLATFORMS.includes(platform)) return
+  if (follower === followed || !FOLLOW_EDGE_PLATFORMS.includes(platform)) return
   await sql`
     insert into follows (follower_id, followed_id, platform) values (${follower}, ${followed}, ${platform})
     on conflict (follower_id, followed_id, platform) do nothing`
