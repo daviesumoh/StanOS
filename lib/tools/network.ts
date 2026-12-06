@@ -60,8 +60,8 @@ export function twoHopPaths(store: Store, userId: string, target: string, self: 
       const uf = Number(row.met_count ?? 0) || Number(row.email_count ?? 0) || Number(row.dm_count ?? 0) ? 3 : row.i_follow && row.follows_me ? 2 : 1
       const score = Math.round(uf * Math.min(KNOW_SCORE[fk!], KNOW_SCORE[k!]) * 0.5 * 1000) / 1000
       out.push({
-        intro_id: introId(`${c.person_id}>${u.person_id}`, target), friend_id: c.person_id, via_id: u.person_id, target_id: target, score,
-        reason: `${name(c.person_id)} knows ${name(u.person_id)}, who knows ${name(target)}${k === "well" ? " well" : ""}. I can ask ${name(c.person_id)} to ask ${name(u.person_id)}.`,
+        intro_id: introId(`${c.person_id}>${u.person_id}`, target), friend_id: c.person_id, via_id: u.person_id, via: name(u.person_id), target_id: target, score,
+        reason: `${name(c.person_id)} knows ${name(u.person_id)}, who knows ${name(target)}${k === "well" ? " well" : ""}.`,
       })
     }
   }
