@@ -59,6 +59,8 @@ export const CONNECTION_SOURCES: Array<Source | ScrapeSource | TextSource> = [
   "tiktok_export", "snapchat_export", "telegram_export", "whatsapp_export", "discord_export",
   "bluesky", "github", "mastodon", "event", "screenshot", "browser", "phone_contacts", "imessage",
 ]
+/** Sources that read the user's own contacts or messages: the only ones that can bring an email or phone. */
+export const CONTACT_SOURCES: string[] = ["contacts", "phone_contacts", "gmail", "calendar", "linkedin", "imessage"]
 
 // The import says that the user follows someone, not on which platform. The follow is stored
 // on every platform its sources name, so a complete following list from one platform can't

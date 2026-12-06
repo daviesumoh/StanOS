@@ -54,10 +54,11 @@ describe("cache", () => {
       n.addConnection({ user_id: "u1", person_id: "p-new", source: "test", i_follow: true })
       n.addConnection({ user_id: "u1", person_id: "p-new", source: "test", i_follow: true })
       n.addFollow("p-a", "p-new", "instagram")
+      n.addPerson({ id: "p-new", name: "New Person" }, [{ platform: "email", handle: "new@example.com", person_id: "p-new", url: null }], "u1")
       setTimeout(() => {}, 1500)
     `)
     const ops = JSON.parse(readFileSync(join(dir, "network-overlay.json"), "utf8"))
-    assert.equal(ops.length, 3) // the repeated connection is logged once
+    assert.equal(ops.length, 4) // the repeated connection is logged once
     const out = script(`
       const c = require("${lib}/lib/cache.ts"); const n = require("${lib}/lib/tools/network-data.ts")
       console.log(JSON.stringify({
@@ -65,8 +66,9 @@ describe("cache", () => {
         person: n.personByHandle("instagram", "new.person")?.name,
         conn: n.network.connections.some((x) => x.user_id === "u1" && x.person_id === "p-new" && x.i_follow),
         follow: n.network.follows.some((f) => f.follower_id === "p-a" && f.followed_id === "p-new"),
+        emailIsU1s: n.ownsPrivateHandle("u1", { platform: "email", handle: "new@example.com", person_id: "p-new" }),
       }))
     `)
-    assert.deepEqual(JSON.parse(out.trim().split("\n").at(-1)!), { cached: { following: [1, 2] }, person: "New Person", conn: true, follow: true })
+    assert.deepEqual(JSON.parse(out.trim().split("\n").at(-1)!), { cached: { following: [1, 2] }, person: "New Person", conn: true, follow: true, emailIsU1s: true })
   })
 })

@@ -18,7 +18,7 @@ import type postgres from "postgres"
 import type { Platform } from "@/lib/ingest/types.ts"
 import { handle as cleanHandle } from "@/lib/ingest/util.ts"
 import {
-  CONNECTION_SOURCES, EMAIL, FOLLOW_PLATFORMS, HANDLE_PLATFORMS, MAX_EMAILS, MAX_LABEL_LENGTH, MAX_TOPIC_LENGTH, MAX_TOPICS, PHONE, parseImport,
+  CONNECTION_SOURCES, CONTACT_SOURCES, EMAIL, FOLLOW_PLATFORMS, HANDLE_PLATFORMS, MAX_EMAILS, MAX_LABEL_LENGTH, MAX_TOPIC_LENGTH, MAX_TOPICS, PHONE, parseImport,
   saveFollowingList, saveImport,
   type FollowingList, type ImportSummary,
 } from "@/lib/network/save-import"
@@ -78,9 +78,6 @@ export type DiskMigration = {
 }
 
 const sharedPlatform = (p: string) => HANDLE_PLATFORMS.includes(p as Platform)
-// Sources that read the user's own contacts or messages, so they can bring an email or phone.
-// A follow (ig_scrape, x_scrape) or an export of DMs can't.
-const CONTACT_SOURCES = ["contacts", "phone_contacts", "gmail", "calendar", "linkedin", "imessage"]
 const knownSource = (s: string) => (CONNECTION_SOURCES as string[]).includes(s)
 
 export function planDiskMigration(net: DiskNetwork): DiskMigration {

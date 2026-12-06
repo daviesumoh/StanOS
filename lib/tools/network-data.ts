@@ -18,6 +18,7 @@ import { dataDir, onShutdown, persistent, usesPostgres } from "@/lib/cache"
 import { db } from "@/lib/db/client"
 import { postgresWrites, type WriteQueue } from "@/lib/db/write-behind"
 import { applyNetworkOps, loadNetwork, type NetworkOp, type PrivateOwner } from "@/lib/network/network-store"
+import { CONTACT_SOURCES } from "@/lib/network/save-import"
 import seed from "@/fixtures/network.json"
 import { parseTeam, teamNetwork } from "@/lib/demo/team.ts"
 
@@ -222,7 +223,7 @@ export async function loadNetworkFromDatabase(): Promise<void> {
 // data/network-overlay.json and replayed at startup, so a restart keeps them. In memory only
 // under tests or STANOS_PERSIST=0.
 
-type Op = ["person", NetPerson, NetHandle[]] | ["connection", ConnectionWrite] | ["follow", string, string, string] | ["user", UserWrite] | ["forget", string, string[]] | ["update", string, PersonPatch]
+type Op = ["person", NetPerson, NetHandle[], owner?: string] | ["connection", ConnectionWrite] | ["follow", string, string, string] | ["user", UserWrite] | ["forget", string, string[]] | ["update", string, PersonPatch]
 const overlayFile = () => path.join(dataDir(), "network-overlay.json")
 
 /**
@@ -230,6 +231,7 @@ const overlayFile = () => path.join(dataDir(), "network-overlay.json")
  * handles, which the database keeps on the user's tie rather than in the shared handles table.
  */
 export function toDatabaseOp(op: Op, handles: Network["handles"] = network.handles, owners: PrivateOwners = state.privateOwners): NetworkOp {
+  if (op[0] === "person") return ["person", op[1], op[2]]
   if (op[0] !== "connection") return op
   const { user_id, person_id } = op[1]
   const own = handles
@@ -252,7 +254,8 @@ export function networkStoreStatus() {
 
 function record(op: Op): void {
   if (state.replaying) return
-  const saved = usesPostgres() ? toDatabaseOp(op) : op
+  const dbOp = usesPostgres() ? toDatabaseOp(op) : null
+  const saved = dbOp ?? op
   // A repeated disconnect undoes the reconnect before it, so it is never skipped. A connection
   // is compared with the private handles it carries: an email learned since is a new write.
   if (op[0] !== "forget") {
@@ -260,8 +263,8 @@ function record(op: Op): void {
     if (state.seenOps.has(key)) return
     state.seenOps.add(key)
   }
-  if (usesPostgres()) {
-    databaseWrites().push(saved)
+  if (dbOp) {
+    databaseWrites().push(dbOp)
     return
   }
   state.ops.push(op)
@@ -286,7 +289,7 @@ function replay(): void {
   state.replaying = true
   try {
     for (const op of saved) {
-      if (op[0] === "person") addPerson(op[1], op[2])
+      if (op[0] === "person") addPerson(op[1], op[2], op[3])
       else if (op[0] === "connection") addConnection(op[1])
       else if (op[0] === "user") addUser(op[1])
       else if (op[0] === "forget") forgetSources(op[1], op[2])
@@ -308,6 +311,7 @@ type Index = {
   people: Map<string, NetPerson>
   conns: Map<string, NetConnection> // "user|person"
   byUser: Map<string, NetConnection[]>
+  byPerson: Map<string, NetConnection[]>
   byUserPhone: Map<string, NetConnection> // "user|phone"
   users: Map<string, NetUser> // by id
   usersByPhone: Map<string, NetUser> // phone or iMessage email, lowercase
@@ -318,11 +322,11 @@ const hkey = (platform: string, handle: string) => `${platform}:${handle.toLower
 function index(): Index {
   const now = lens()
   if (state.idx && state.idx.lens.every((v, i) => v === now[i])) return state.idx
-  const i: Index = { lens: now, handles: new Map(), people: new Map(), conns: new Map(), byUser: new Map(), byUserPhone: new Map(), users: new Map(), usersByPhone: new Map(), follows: new Set() }
+  const i: Index = { lens: now, handles: new Map(), people: new Map(), conns: new Map(), byUser: new Map(), byPerson: new Map(), byUserPhone: new Map(), users: new Map(), usersByPhone: new Map(), follows: new Set() }
   const push = <K, V>(m: Map<K, V[]>, k: K, v: V) => { const a = m.get(k); if (a) a.push(v); else m.set(k, [v]) }
   for (const h of network.handles) push(i.handles, hkey(h.platform, h.handle), h)
   for (const p of network.people) if (!i.people.has(p.id)) i.people.set(p.id, p)
-  for (const c of network.connections) { i.conns.set(`${c.user_id}|${c.person_id}`, c); push(i.byUser, c.user_id, c); if (c.phone && !i.byUserPhone.has(`${c.user_id}|${c.phone}`)) i.byUserPhone.set(`${c.user_id}|${c.phone}`, c) }
+  for (const c of network.connections) { i.conns.set(`${c.user_id}|${c.person_id}`, c); push(i.byUser, c.user_id, c); push(i.byPerson, c.person_id, c); if (c.phone && !i.byUserPhone.has(`${c.user_id}|${c.phone}`)) i.byUserPhone.set(`${c.user_id}|${c.phone}`, c) }
   // First match wins, as users.find did.
   for (const u of network.users) { i.users.set(u.id, u); const k = String(u.phone ?? "").toLowerCase(); if (k && !i.usersByPhone.has(k)) i.usersByPhone.set(k, u) }
   for (const f of network.follows) i.follows.add(`${f.follower_id}>${f.followed_id}`)
@@ -338,6 +342,21 @@ export const networkVersion = () => `${lens().join(".")}.${state.rewrites}`
 export const personById = (id: string): NetPerson | null => index().people.get(id) ?? null
 export const connectionOf = (userId: string, personId: string): NetConnection | null => index().conns.get(`${userId}|${personId}`) ?? null
 export const connectionsOfUser = (userId: string): NetConnection[] => index().byUser.get(userId) ?? []
+
+/**
+ * Whether a user may see or use a handle. Public handles are everyone's. An email or phone is
+ * the user's whose contacts it came from: as recorded when it was added or loaded, or, for one
+ * saved before owners were recorded, theirs only if theirs is the one tie to the person from a
+ * contact source (the rule migrate-disk uses).
+ */
+export function ownsPrivateHandle(userId: string, h: { platform: string; handle: string; person_id: string }): boolean {
+  if (!isPrivate(h.platform)) return true
+  const owners = state.privateOwners.get(privateKey(h.person_id, h.platform, h.handle))
+  if (owners) return owners.has(userId)
+  const fromContacts = new Set((index().byPerson.get(h.person_id) ?? [])
+    .filter((c) => (c.sources as string[]).some((s) => CONTACT_SOURCES.includes(s))).map((c) => c.user_id))
+  return fromContacts.size === 1 && fromContacts.has(userId)
+}
 export const userByPhone = (phone: string): NetUser | null => index().usersByPhone.get(phone.toLowerCase()) ?? null
 /** This user's tie that carries this phone number (their own contacts only). */
 export const connectionByPhone = (userId: string, phone: string): NetConnection | null => index().byUserPhone.get(`${userId}|${phone}`) ?? null
@@ -356,7 +375,7 @@ export function addPerson(person: NetPerson, personHandles: NetHandle[], owner?:
       if (set) set.add(owner); else state.privateOwners.set(k, new Set([owner]))
     }
   }
-  record(["person", person, personHandles])
+  record(owner ? ["person", person, personHandles, owner] : ["person", person, personHandles])
   const i = index()
   if (!i.people.has(person.id)) { network.people.push(person); i.people.set(person.id, person) }
   for (const h of personHandles) {
@@ -415,6 +434,8 @@ export function addConnection(row: ConnectionWrite): void {
     i.conns.set(`${row.user_id}|${row.person_id}`, prev as unknown as NetConnection)
     const list = i.byUser.get(row.user_id)
     if (list) list.push(prev as unknown as NetConnection); else i.byUser.set(row.user_id, [prev as unknown as NetConnection])
+    const others = i.byPerson.get(row.person_id)
+    if (others) others.push(prev as unknown as NetConnection); else i.byPerson.set(row.person_id, [prev as unknown as NetConnection])
     synced()
   }
   if (row.i_follow) prev.i_follow = true
