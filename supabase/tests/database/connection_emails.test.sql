@@ -4,7 +4,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path to public, extensions;
 
-select plan(8);
+select plan(10);
 
 insert into people (id, name) values
   ('eeeeeeee-0000-4000-8000-000000000401', 'Maya'),
@@ -31,6 +31,12 @@ select throws_ok(
 select throws_ok(
   $$update connections set emails = array(select 'n' || i || '@x.co' from generate_series(1, 11) i) where user_id = 'ffffffff-0000-4000-8000-000000000401'$$,
   '23514', null, 'a tie keeps at most 10 addresses');
+select throws_ok(
+  $$update connections set emails = array['a@b.co c@d.co'] where user_id = 'ffffffff-0000-4000-8000-000000000401'$$,
+  '23514', null, 'one element holds one address, not two separated by a space');
+select throws_ok(
+  $$update connections set emails = array[E'a@b.co\tc@d.co'] where user_id = 'ffffffff-0000-4000-8000-000000000401'$$,
+  '23514', null, 'nor two separated by a tab');
 select throws_ok(
   $$update connections set emails = null where user_id = 'ffffffff-0000-4000-8000-000000000401'$$,
   '23502', null, 'emails is never null, only empty');
