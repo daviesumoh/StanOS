@@ -32,9 +32,11 @@ type InboxViewId = "intros" | "asks" | "stan"
 export function Shell({
   children,
   counts,
+  defaultOpen = true,
 }: {
   children: ReactNode
   counts: { all: number; needsYou: number }
+  defaultOpen?: boolean
 }) {
   const path = usePathname()
   const session = useSession()
@@ -47,7 +49,7 @@ export function Shell({
   }
 
   return (
-    <SidebarProvider className="workspace workspace-app h-dvh overflow-hidden bg-page text-ink" style={{ "--sidebar-width": "14.5rem" } as CSSProperties}>
+    <SidebarProvider defaultOpen={defaultOpen} className="workspace workspace-app h-dvh overflow-hidden bg-page text-ink" style={{ "--sidebar-width": "14.5rem" } as CSSProperties}>
       <Sidebar collapsible="icon" className="workspace-sidebar border-0">
         <SidebarHeader className="px-3 pt-3 pb-0">
           <div className="flex h-9 items-center gap-1 pl-1.5 group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:h-auto group-data-[collapsible=icon]:gap-2 group-data-[collapsible=icon]:pl-0">

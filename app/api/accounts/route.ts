@@ -3,6 +3,7 @@ import { currentUser } from "@/lib/auth/cookie"
 import { connectSecret, verifyConnectToken } from "@/lib/connect-token"
 import { getStore } from "@/lib/db/memory"
 import { importExport } from "@/lib/ingest/upload"
+import { connectStan } from "@/lib/stan/links"
 import { readStore, storeUrl } from "@/lib/stan/store-offerings"
 
 const MAX_EXPORT_BYTES = 20 * 1024 * 1024
@@ -71,6 +72,8 @@ export async function POST(request: Request) {
       return fail(request, provider, problem, form)
     }
     store.upsertAccount({ userId: user.id, provider, externalId: url! })
+    // Texted commands ("my stan", "send Maya my … link") read their own copy of the store, so fill it too.
+    if (read?.ok) await connectStan(user, url!, new Date()).catch(() => undefined)
     if (!browserForm(request)) return Response.json({ ok: true, provider, offerings: read?.ok ? read.offerings.length : null })
     return done(request, provider, read?.ok ? { offerings: String(read.offerings.length) } : {})
   }

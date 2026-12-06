@@ -8,16 +8,18 @@ import type { AccountMessage, AccountThread } from "@/lib/account/activity"
 import { Mark } from "@/components/brand/Mark"
 import { Avatar, EmptyState, SearchField, StatusBadge, useListKeys, type Tone } from "@/components/ui/workspace"
 
-const DETAILS_KEY = "stanos:details"
+const DETAILS_COOKIE = "stanos_details"
 
 export function InboxView({
   threads,
   phone,
   view,
+  initialDetails = true,
 }: {
   threads: AccountThread[]
   phone: string
   view: "intros" | "asks" | "stan"
+  initialDetails?: boolean
 }) {
   const router = useRouter()
   const scroller = useRef<HTMLDivElement>(null)
@@ -30,9 +32,10 @@ export function InboxView({
   const [error, setError] = useState("")
   const [pending, setPending] = useState(false)
   const [copiedId, setCopiedId] = useState("")
-  const [details, setDetails] = useState(true)
+  const [details, setDetails] = useState(initialDetails)
   const [motion, setMotion] = useState(false)
   const [outgoing, setOutgoing] = useState("")
+  const [outgoingFor, setOutgoingFor] = useState("")
   const [refreshing, startRefresh] = useTransition()
   const shown = threads.filter((thread) => {
     if (view === "asks") return thread.needsYes
@@ -50,12 +53,17 @@ export function InboxView({
   const pick = useCallback((id: string) => {
     setPicked(id)
     setShowList(false)
+    // On a phone the list disappears, so move focus to the thread instead of dropping it on <body>.
+    if (window.matchMedia("(max-width: 767px)").matches) requestAnimationFrame(() => document.querySelector<HTMLElement>(".detail-title")?.focus())
+  }, [])
+  const backToListNow = useCallback((id: string | undefined) => {
+    setShowList(true)
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-row-id="${CSS.escape(id ?? "")}"]`)?.focus())
   }, [])
   useListKeys({ ids: view === "stan" ? [] : shown.map((thread) => thread.id), current: intro?.id, onPick: pick, searchRef })
 
-  // Restore the saved panel state before the first paint, then allow motion, so a hidden panel never animates shut on load.
-  useLayoutEffect(() => {
-    if (window.localStorage.getItem(DETAILS_KEY) === "0") setDetails(false)
+  // The saved panel state arrives with the server render, so the panel is right on the first paint; motion starts after it.
+  useEffect(() => {
     const frame = requestAnimationFrame(() => requestAnimationFrame(() => setMotion(true)))
     return () => cancelAnimationFrame(frame)
   }, [])
@@ -67,7 +75,7 @@ export function InboxView({
   function toggleDetails() {
     const next = !details
     setDetails(next)
-    window.localStorage.setItem(DETAILS_KEY, next ? "1" : "0")
+    document.cookie = `${DETAILS_COOKIE}=${next ? "1" : "0"}; path=/; max-age=31536000; samesite=lax`
   }
 
   async function copyMessage() {
@@ -115,6 +123,7 @@ export function InboxView({
     setPending(true)
     setError("")
     setOutgoing(text)
+    setOutgoingFor(intro?.id ?? "")
     try {
       const response = await fetch("/api/account/message", {
         method: "POST",
@@ -124,10 +133,13 @@ export function InboxView({
       if (!response.ok) {
         const data = (await response.json().catch(() => ({}))) as { error?: string }
         setError(data.error || "That message didn't send.")
+        if (response.status === 409) router.refresh()
         return
       }
       setDraft("")
-      startRefresh(() => router.refresh())
+      // A first message from the welcome screen lands in the Ask StanOS thread, so go there to see it.
+      if (!intro && view !== "stan") router.push("/inbox?view=stan")
+      else startRefresh(() => router.refresh())
     } catch {
       setError("That message didn't send. Please try again.")
     } finally {
@@ -147,7 +159,7 @@ export function InboxView({
   }
 
   const composer = <Composer inputRef={composerRef} draft={draft} pending={pending} error={error} onDraft={setDraft} onSubmit={send} placeholder={intro?.personId ? "Message StanOS…" : "Ask StanOS for an introduction…"} />
-  const backToList = view !== "stan" ? <button type="button" className="icon-btn -ml-1 md:hidden" aria-label="Back to intros" onClick={() => setShowList(true)}><ChevronLeft /></button> : null
+  const backToList = view !== "stan" ? <button type="button" className="icon-btn -ml-1 md:hidden" aria-label="Back to intros" onClick={() => backToListNow(intro?.id)}><ChevronLeft /></button> : null
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
@@ -193,13 +205,13 @@ export function InboxView({
             {backToList}
             {intro.personId ? <Avatar name={intro.name} size={26} /> : <span className="agent-mark"><Mark size={15} /></span>}
             <div className="flex min-w-0 flex-1 items-baseline gap-2">
-              <h2 className="detail-title">{intro.personId ? intro.name : "StanOS"}</h2>
+              <h2 className="detail-title" tabIndex={-1}>{intro.personId ? intro.name : "StanOS"}</h2>
               <span className="detail-meta max-lg:hidden">{intro.personId ? metaLine(intro) : "Your connection concierge"}</span>
             </div>
             {intro.personId ? <div className="flex items-center gap-1">
               <span className="max-sm:hidden"><StatusBadge tone={toneOf(intro)}>{statusLabel(intro)}</StatusBadge></span>
               <Link href={`/graph?person=${encodeURIComponent(intro.personId)}`} className="icon-btn" aria-label="View connection map" title="View connection map"><MapIcon /></Link>
-              <button type="button" className="icon-btn max-xl:hidden" aria-pressed={details} aria-label={details ? "Hide details" : "Show details"} title={details ? "Hide details" : "Show details"} onClick={toggleDetails}><PanelRight /></button>
+              <button type="button" className="icon-btn max-xl:hidden" aria-pressed={details} aria-label="Details" title={details ? "Hide details" : "Show details"} onClick={toggleDetails}><PanelRight /></button>
             </div> : null}
           </header>
           <div className="flex min-h-0 flex-1">
@@ -208,13 +220,15 @@ export function InboxView({
                 <div key={intro.id} className="thread">
                   {intro.path ? <div className={`route-inline ${hasRail && details ? "xl:hidden" : ""}`}><Waypoints aria-hidden /><p className="min-w-0 flex-1">{intro.path}</p></div> : null}
                   {intro.messages[0] ? <p className="thread-date">{dayLabel(intro.messages[0].time)}</p> : <p className="py-4 text-center text-[12px] text-faint">Ask StanOS about this introduction.</p>}
-                  <Thread messages={intro.messages} outgoing={pending || refreshing ? outgoing : ""} typing={pending} />
+                  <Thread messages={intro.messages} outgoing={(pending || refreshing) && outgoingFor === intro.id ? outgoing : ""} typing={pending && outgoingFor === intro.id} />
                   {intro.needsYes
                     ? <DecisionCard intro={intro} sendYourself={sendYourself} pending={pending} copied={copiedId === intro.id} onCopy={() => void copyMessage()} onSend={(text) => void sendText(text)} />
                     : intro.ask ? <SentMessage intro={intro} sendYourself={sendYourself} copied={copiedId === intro.id} onCopy={() => void copyMessage()} /> : null}
                 </div>
               </div>
-              {composer}
+              {intro.personId && !intro.needsYes
+                ? <p className="composer-note">Replies from {intro.name.split(/\s+/)[0]} show up here. To start something new, <Link href="/inbox?view=stan">ask StanOS</Link>.</p>
+                : composer}
             </div>
             {hasRail ? <div className="rail-slot max-xl:hidden" data-open={details} data-motion={motion}><DetailsRail intro={intro} open={details} /></div> : null}
           </div>
@@ -336,18 +350,19 @@ function Thread({ messages, outgoing, typing }: { messages: AccountMessage[]; ou
     }
     return next
   }, [messages, outgoing])
-  return <>{groups.map((group) => group.from === "you"
-    ? <div key={group.items[0].id} className="user-msg msg">{group.items.map((message) => <p key={message.id} className="user-bubble">{message.text}</p>)}</div>
-    : <div key={group.items[0].id} className="agent-msg msg">
+  return <>{groups.map((group, index) => group.from === "you"
+    ? <div key={`${index}-you`} className="user-msg msg">{group.items.map((message) => <p key={message.id} className="user-bubble">{message.text}</p>)}</div>
+    : <div key={`${index}-${group.from}`} className="agent-msg msg">
       <span aria-hidden className="agent-mark"><Mark size={15} /></span>
       <div className="min-w-0 flex-1">
         <p className="agent-name">StanOS<time>{group.items[0].time}</time></p>
         {group.items.map((message) => <p key={message.id} className="agent-text">{message.text}</p>)}
       </div>
     </div>)}
-    {typing ? <div className="agent-msg msg" role="status" aria-label="StanOS is replying">
-      <span aria-hidden className="agent-mark"><Mark size={15} /></span>
-      <div className="typing" aria-hidden><span /><span /><span /></div>
+    <span role="status" className="sr-only">{typing ? "StanOS is replying" : ""}</span>
+    {typing ? <div className="agent-msg msg" aria-hidden>
+      <span className="agent-mark"><Mark size={15} /></span>
+      <div className="typing"><span /><span /><span /></div>
     </div> : null}</>
 }
 

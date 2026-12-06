@@ -1,4 +1,4 @@
-import { headers } from "next/headers"
+import { cookies, headers } from "next/headers"
 import type { Viewport } from "next"
 import type { ReactNode } from "react"
 import { Shell } from "@/components/ui/Shell"
@@ -18,5 +18,6 @@ export const viewport: Viewport = {
 export default async function WorkspaceLayout({ children }: { children: ReactNode }) {
   const path = (await headers()).get("x-pathname") || "/inbox"
   const { activity } = await loadSignedInActivity(path)
-  return <Shell counts={activity.counts}>{children}</Shell>
+  const defaultOpen = (await cookies()).get("sidebar_state")?.value !== "false"
+  return <Shell counts={activity.counts} defaultOpen={defaultOpen}>{children}</Shell>
 }

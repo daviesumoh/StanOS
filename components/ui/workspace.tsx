@@ -84,6 +84,8 @@ export function useListKeys({ ids, current, onPick, searchRef }: {
       }
       const step = event.key === "ArrowDown" || event.key === "j" ? 1 : event.key === "ArrowUp" || event.key === "k" ? -1 : 0
       if (!step || !ids.length) return
+      // Arrows also scroll the page, so they only move the selection while focus is in the list itself.
+      if (event.key.startsWith("Arrow") && !target?.closest(".list-pane")) return
       event.preventDefault()
       const index = current ? ids.indexOf(current) : -1
       const next = ids[Math.min(ids.length - 1, Math.max(0, index + step))]

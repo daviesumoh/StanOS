@@ -149,7 +149,7 @@ async function decideReply(input: {
   if (CONTACTS_ASK.test(input.text)) return { text: CONTACTS_HOW, introId: null }
   // Stan payment links (lib/stan/links.ts).
   if (MY_STAN.test(input.text)) return { text: myStan(input.user), introId: null }
-  if (CONNECT_STAN.test(input.text)) return { text: await connectStan(input.user, input.text, input.now), introId: null }
+  if (CONNECT_STAN.test(input.text)) return { text: await connectStan(input.user, input.text, input.now, input.store), introId: null }
   if (SEND_LINK.test(input.text)) return { text: await sendStanLink({ store: input.store, user: input.user, text: input.text, messenger: input.messenger, now: input.now }), introId: null }
   if (HANDLE_EDIT.test(input.text) && !continueSignupPending(input)) {
     const edits = parseSocials(input.text)

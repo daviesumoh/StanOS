@@ -56,14 +56,14 @@ export function parseStorePage(html: string, store: string): Offering[] {
 export type StoreRead = { ok: true; offerings: Offering[] } | { ok: false; reason: "not_found" | "unreachable" }
 
 export async function readStore(store: string, fetchImpl: typeof fetch = fetch): Promise<StoreRead> {
-  const hit = cacheGet<Offering[]>("stan-store", store)
+  const hit = cacheGet<Offering[]>("stan-offerings", store)
   if (hit) return { ok: true, offerings: hit }
   try {
     const response = await fetchImpl(store, { headers: { "user-agent": "Mozilla/5.0 (StanOS)" }, signal: AbortSignal.timeout(8000) })
     if (response.status === 404) return { ok: false, reason: "not_found" }
     if (!response.ok) return { ok: false, reason: "unreachable" }
     const offerings = parseStorePage(await response.text(), store)
-    cacheSet("stan-store", store, offerings, HOUR)
+    cacheSet("stan-offerings", store, offerings, HOUR)
     return { ok: true, offerings }
   } catch {
     return { ok: false, reason: "unreachable" }
