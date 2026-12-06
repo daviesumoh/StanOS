@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto"
+import { usesPostgres } from "@/lib/cache"
 import { postgresStore } from "@/lib/db/postgres-store"
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import path from "node:path"
@@ -271,7 +272,7 @@ export type LiveStore = {
 
 /**
  * Process-local stand-in for Postgres. Row shapes match docs/2-data-model.md.
- * getStore() uses lib/db/postgres-store.ts when DATABASE_URL is set.
+ * getStore() uses lib/db/postgres-store.ts with STANOS_STORE=postgres (usesPostgres).
  */
 export function createMemoryStore(saved?: {
   people?: PersonRow[]
@@ -655,13 +656,10 @@ function persist(store: Store): Store {
   })
 }
 
-function usePostgres(): boolean {
-  // Tests keep the memory store. `STANOS_STORE=memory` forces it even when a database is configured.
-  return Boolean(process.env.DATABASE_URL) && process.env.npm_lifecycle_event !== "test" && process.env.STANOS_STORE !== "memory"
-}
-
 export function getStore(): LiveStore {
-  if (usePostgres()) return postgresStore()
+  // The same switch as the network, the cache and feedback, so one person's data is never split
+  // between Postgres and files.
+  if (usesPostgres()) return postgresStore()
   // A dev server keeps this object across hot reloads. Rebuild it when a new method is missing.
   if (globalStore.__stanosStore && typeof globalStore.__stanosStore.updateUser === "function" && typeof globalStore.__stanosStore.upsertPerson === "function") {
     return globalStore.__stanosStore

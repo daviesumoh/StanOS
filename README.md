@@ -73,7 +73,7 @@ supabase db start
 supabase db reset
 ```
 
-Set `DATABASE_URL` in `.env.local` to the local Postgres connection string shown in [.env.example](.env.example). The reset command rebuilds the local database using the migrations and seed in `supabase/`. When `DATABASE_URL` is set, `getStore()` uses that database for users, chats, messages, intros, and jobs, so more than one app instance can share them. Tests keep the in-memory store.
+Set `DATABASE_URL` in `.env.local` to the local Postgres connection string shown in [.env.example](.env.example). The reset command rebuilds the local database using the migrations and seed in `supabase/`. With `STANOS_STORE=postgres` as well, the server keeps users, chats, messages, intros, jobs, the network, the cache and feedback in that database. The network is loaded into memory at startup, so run one instance. Tests keep everything in memory.
 
 ## Development commands
 

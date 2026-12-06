@@ -3,7 +3,7 @@
 //     "What should I have said?" and the next text is saved as the reason.
 //   - "feedback: <anything>" saves a note on the last reply.
 // Each entry is the reply, the text it answered, the rating and the comment: a row in Postgres
-// when DATABASE_URL is set (lib/feedback-store.ts), else one line in <data>/feedback.jsonl.
+// with STANOS_STORE=postgres (lib/feedback-store.ts), else one line in <data>/feedback.jsonl.
 // A user's recent comments go into the agent's instructions for them.
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs"

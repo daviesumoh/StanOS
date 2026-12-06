@@ -4,7 +4,7 @@ Luke texts StanOS "I want to meet @davies.stanos about a collab". StanOS propose
 
 ## Deploy (Railway or Render)
 
-With `DATABASE_URL` set, `getStore()` writes users, chats, messages, intros, and jobs to Postgres, so a job queued on one instance is visible to the cron on another. Without it, the store is in memory (`store.json`), so run **one long-lived instance**:
+With `STANOS_STORE=postgres` and `DATABASE_URL`, users, chats, messages, intros, jobs and the network are saved in Postgres; without them, in files (`store.json`). Either way the network is held in memory, so run **one long-lived instance**:
 - No serverless: Vercel, Cloudflare Workers and Pages lose state between requests.
 - No autoscaling past one instance.
 - Not a plan that sleeps when idle, such as Render's free tier: state is lost, and Linq's webhook hits a cold start.
@@ -19,7 +19,8 @@ Environment:
 
 | Variable | Value |
 | --- | --- |
-| `DATABASE_URL` | Postgres connection string. When set, the gateway store is Postgres instead of `store.json`. |
+| `DATABASE_URL` | Postgres connection string. Used only with `STANOS_STORE=postgres`. |
+| `STANOS_STORE` | `postgres` to keep the store, network, cache and feedback in `DATABASE_URL`; unset for files. |
 | `LINQ_API_KEY` | from `linq tokens show` |
 | `LINQ_WEBHOOK_SECRET` | the webhook subscription's `whsec_…` |
 | `STANOS_DEMO_TEAM` | `luke=<handle>,rohan=<handle>,davies=<handle>`; optional `luke_ig=…`, `rohan_ig=…`, `davies_ig=…` |

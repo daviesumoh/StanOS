@@ -8,7 +8,7 @@
 // That is how a friend → target link appears without scraping: Rohan's export says who Rohan
 // follows, so when Luke asks for someone Rohan follows, Rohan is the path.
 //
-// With DATABASE_URL set, the server keeps the network in Postgres instead (lib/network/
+// With STANOS_STORE=postgres, the server keeps the network in Postgres instead (lib/network/
 // network-store.ts): it is loaded at startup and every change is saved there, while the tools
 // keep reading this in-memory copy. That needs one server instance; see issue #1.
 

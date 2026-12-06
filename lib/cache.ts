@@ -1,6 +1,6 @@
 // A small persistent cache: namespaced keys with expiry times, in memory, saved so paid or slow
 // lookups (Apify lists, Gmail headers, event pages, embeddings) and state such as cards and
-// opt-ins survive a restart. With DATABASE_URL it is loaded from Postgres at startup and each
+// opt-ins survive a restart. With STANOS_STORE=postgres it is loaded from Postgres at startup and each
 // change is saved there a moment later (lib/cache-store.ts); otherwise it is saved to
 // data/cache.json a second after a change. Tests and STANOS_PERSIST=0 keep it in memory only.
 
@@ -20,10 +20,11 @@ export function persistent(env: Record<string, string | undefined> = process.env
 }
 
 /**
- * Postgres holds the network, the cache and feedback with STANOS_STORE=postgres. It must be
- * asked for, not implied by DATABASE_URL: ties and feedback need their user in Postgres, so it
- * goes on with the store (#66). Without DATABASE_URL it throws, so the server doesn't start on
- * files by mistake. Tests and STANOS_PERSIST=0 keep the files.
+ * Postgres holds the store (getStore), the network, the cache and feedback with
+ * STANOS_STORE=postgres. One switch for all of them, asked for rather than implied by
+ * DATABASE_URL: ties and feedback need their user in Postgres, so they move together. Without
+ * DATABASE_URL it throws, so the server doesn't start on files by mistake. Tests and
+ * STANOS_PERSIST=0 keep the files.
  */
 export function usesPostgres(env: Record<string, string | undefined> = process.env): boolean {
   if (env.STANOS_STORE !== "postgres") return false
