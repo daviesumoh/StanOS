@@ -44,7 +44,11 @@ Environment:
 
 ## Run it
 
-1. Each of us texts the StanOS number once and replies with an Instagram and an X handle. Onboarding then says "You're set up."
+1. Each of us signs up by text. `STANOS_DEMO_TEAM` already gives StanOS our names, so it starts at the email:
+   - Text anything, such as `hi`. StanOS asks "What's your email?"
+   - Reply with an email. StanOS asks which accounts you use, each with its app.
+   - Reply `ig @yourname x @yourname`. StanOS says "Got it: Instagram @…, X @…. On it." Once your following lists are scraped, it says "You're set up."
+   - Over text, StanOS never asks for a password: `web login` sets one for the web app.
 2. Luke: `I want to meet @davies.stanos about a collab` → YES → (optionally edit) → SEND.
 3. Rohan: `yes`.
 4. Davies: `yes`. The group opens.
