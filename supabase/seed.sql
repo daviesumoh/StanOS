@@ -233,3 +233,7 @@ insert into affiliations (person_id, kind, name, key, source) values
 -- Sam's X posts were read a week ago; Lena's never were.
 insert into post_scrapes (person_id, platform, scraped_at, posts, source) values
   ('10000000-0000-4000-8000-000000000003', 'x', now() - interval '7 days', 20, 'x_api');
+
+-- Priya's own posts were read for interactions 2 days ago, so they aren't read again this month.
+insert into interaction_reads (person_id, other_id, kind, read_at) values
+  ('10000000-0000-4000-8000-000000000002', null, 'own_posts', now() - interval '2 days');
