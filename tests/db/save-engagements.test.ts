@@ -241,6 +241,17 @@ describe("saveXIds", () => {
     })
   })
 
+  test("one id for two handles in the same call goes to one of them, instead of failing the whole save", async () => {
+    await inRollback(async (tx) => {
+      await tx`insert into people (id, name) values (${NEW}, 'Rae')`
+      await tx`insert into handles (platform, handle, person_id) values ('x', 'rae_old_name', ${NEW}), ('x', 'rae_new_name', ${NEW})`
+      const summary = await saveXIds(tx, [{ handle: "rae_old_name", x_id: "557" }, { handle: "rae_new_name", x_id: "557" }])
+      assert.deepEqual(summary, { set: 1, already: 0, conflicting: 1, unknown: 0 })
+      const got = await tx<{ n: number }[]>`select count(*)::int as n from handles where platform_user_id = '557'`
+      assert.equal(got[0].n, 1)
+    })
+  })
+
   test("refuses an id that isn't a number", async () => {
     await assert.rejects(() => saveXIds(sql, [{ handle: "a", x_id: "12a" }]), /ids\[0\]\.x_id/)
   })

@@ -43,6 +43,21 @@ describe("xPublic", () => {
     assert.deepEqual(auth, ["Bearer tok", "Bearer tok"])
   })
 
+  test("looks up known X ids 100 at a time, so a renamed account is still found", async () => {
+    const ids = Array.from({ length: 101 }, (_, i) => String(1000 + i))
+    const { x, urls } = fakeX([
+      { status: 200, body: { data: ids.slice(0, 100).map((id) => user(id, `n${id}`)) } },
+      { status: 200, body: { errors: [{ value: "1100" }] } },
+    ])
+    const { profiles, missing } = await x.lookupIds(ids)
+    assert.deepEqual([profiles.length, missing], [100, ["1100"]])
+    const first = new URL(urls[0])
+    assert.equal(first.pathname, "/2/users")
+    assert.equal(first.searchParams.get("ids")?.split(",").length, 100)
+    assert.match(first.searchParams.get("user.fields") ?? "", /affiliation/)
+    await assert.rejects(() => x.lookupIds(["12a"]), /invalid X user id: "12a"/)
+  })
+
   test("asks X for only as many posts as wanted: 20 is one call of 20", async () => {
     const { x, urls } = fakeX([{ status: 200, body: { data: [], meta: { next_token: "p2" } } }])
     assert.equal((await x.posts("42", 20)).length, 1)
