@@ -5,7 +5,7 @@
 
 type Fetch = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) => Promise<{ ok: boolean; status: number; json(): Promise<unknown>; text(): Promise<string> }>
 
-export interface ComposioOptions { apiKey?: string; fetch?: Fetch; base?: string }
+export interface ComposioOptions { apiKey?: string; fetch?: Fetch; base?: string; authConfigId?: string }
 
 export class ComposioError extends Error {
   status: number
@@ -38,7 +38,11 @@ export async function deleteAccount(accountId: string, o: ComposioOptions = {}):
 
 /** A Connect Link for one toolkit ("gmail", "googlecalendar"), owned by our user id. */
 export async function connectLink(userId: string, toolkit: string, o: ComposioOptions = {}, callbackUrl?: string): Promise<{ url: string; accountId: string }> {
-  const s = await call<{ session_id: string }>("/tool_router/session", { user_id: userId, toolkits: { enable: [toolkit] } }, o)
+  const s = await call<{ session_id: string }>("/tool_router/session", {
+    user_id: userId,
+    toolkits: { enable: [toolkit] },
+    ...(o.authConfigId ? { auth_configs: { [toolkit]: o.authConfigId } } : {}),
+  }, o)
   const l = await call<{ redirect_url: string; connected_account_id: string }>(`/tool_router/session/${s.session_id}/link`, { toolkit, ...(callbackUrl ? { callback_url: callbackUrl } : {}) }, o)
   return { url: l.redirect_url, accountId: l.connected_account_id }
 }

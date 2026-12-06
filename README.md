@@ -32,6 +32,13 @@ Production rejects missing, non-HTTPS, and loopback public URL settings. Login a
 connection pages redirect to the canonical domain before setting host-only cookies.
 For local development set `STANOS_PUBLIC_URL=http://localhost:3000`.
 
+X also requires `COMPOSIO_TWITTER_AUTH_CONFIG_ID` set to the project's enabled custom
+Twitter OAuth config ID (`ac_...`). X has no Composio-managed OAuth app. The session
+must explicitly select the custom config; a Composio API key alone is insufficient.
+Register that config's exact `oauth_redirect_uri` in the X developer app. This is
+Composio's provider callback, separate from the app's `/api/accounts/x/complete`
+return URL and the bot's `/api/x/callback`.
+
 Attach a persistent Railway volume at `/data` and set `STANOS_DATA_DIR=/data`.
 The mount requirement in `railway.json` does not set that environment variable.
 Keep `numReplicas: 1`: web accounts, connected-account mappings, and pending
