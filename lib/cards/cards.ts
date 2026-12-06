@@ -2,12 +2,12 @@
 //
 //   Owner texts "my card" (or "card for @davies") → a link to their card page, with a QR code.
 //   Scanning it opens iMessage to StanOS with "Hi StanOS! Luke's card: K7Q2XA" typed in.
-//   StanOS: "What's your name?" → "Luke wants to introduce you to Davies. Want to chat with
-//   Davies? YES or NO." (second degree), or "Want me to start a chat with Luke?" (first degree).
-//   YES → StanOS asks Davies, and on his yes opens a group (the newcomer, Luke, Davies); for Luke
-//   himself, the group opens at once: he agreed by handing over his card.
+//   The scan is a referral: the newcomer and Luke are linked at once (met in person, both ways).
+//   StanOS: "What's your name?" → first degree (plain card): the chat with Luke opens right away,
+//   then sign-up continues. Second degree: "Luke wants to introduce you to Davies. Want to chat
+//   with Davies? YES or NO." → YES → StanOS asks Davies, and on his yes opens the group of three.
 //
-// The newcomer joins the network as someone the owner met in person, a strong tie both ways.
+// /q/<plain code> is a fixed QR that opens whichever card the owner last made by text.
 
 import { knownPersonFor, underDailyCap } from "@/lib/policy/reach"
 import { createHash } from "node:crypto"
@@ -61,7 +61,7 @@ export function findCard(code: string): Card | null {
 
 /**
  * The fixed QR (Lock Screen, printouts): /q/<plain code> opens whichever card the owner made last
- * ("my card", "my card for Davies", or a group card once the other person says yes). So the
+ * ("my card" or "my card for Davies"; never switched by someone else's reply). So the
  * printed code never changes, and the owner switches where it leads by texting StanOS.
  */
 export const setLiveCard = (ownerId: string, code: string) => cacheSet("live-card", ownerId, code, null)
@@ -160,7 +160,6 @@ export async function routeGroupConsent(input: { store: LiveStore; user: UserRow
     return { text: "No problem. I won't share your number.", introId: null }
   }
   cacheSet("card", card.code, { ...card, armed: true }, null)
-  setLiveCard(owner.id, card.code)
   await input.messenger.send(owner.phone, `${safeFirstName(input.user.name)} is in. Show this QR code to the person you're with: ${cardUrl(card)}`).catch(() => undefined)
   return { text: `Thanks! When they scan ${safeFirstName(owner.name)}'s code, I'll put the three of you in a group.`, introId: null }
 }
@@ -298,7 +297,8 @@ export async function acceptCard(input: { store: LiveStore; user: UserRow; card:
   const stamp = now.toISOString()
   const web = isWebUser(user)
   if (!card.introTo) {
-    // First degree: the owner agreed by sharing their card.
+    // First degree: the owner agreed by sharing their card. Capped, since a fixed QR can be printed.
+    if (!underDailyCap("card-chat", card.code, 20, now)) return { text: `${first(owner.person_id)}'s card has had a lot of scans today. Text ${first(owner.person_id)} directly, or try tomorrow.`, introId: id }
     const intro = await store.insertIntro({
       ...blankIntro({ id, userId: user.id, requestId: request.id, path: { intro_id: "", friend_id: null, target_id: owner.person_id, score: 1, reason: "You met in person." } }),
       status: "asking_target", user_yes_at: stamp, target_asked_at: stamp, target_answer: "yes",
@@ -332,6 +332,9 @@ export function linkScan(user: UserRow, card: Card, now: Date): void {
   const owner = network.users.find((u) => u.id === card.owner)
   addUser({ id: user.id, person_id: user.person_id, phone: user.phone, name: user.name })
   if (!owner) return
+  // Already connected (say, an imported "cofounder" tie): leave that tie and its label alone.
+  const known = network.connections.some((c) => (c.user_id === user.id && c.person_id === owner.person_id) || (c.user_id === owner.id && c.person_id === user.person_id))
+  if (known) return
   const met = { source: "manual", met_count: 1, last_met_at: now.toISOString(), i_follow: true, follows_me: true }
   addConnection({ user_id: user.id, person_id: owner.person_id, ...met, label: `met via ${safeFirstName(owner.name, "their")}'s StanOS card` })
   addConnection({ user_id: owner.id, person_id: user.person_id, ...met, label: "scanned your StanOS card" })

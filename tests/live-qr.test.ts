@@ -50,5 +50,14 @@ describe("fixed QR", () => {
     assert.equal((await scan(davies)).status, 404)
     assert.equal((await scan("ZZZZZZ")).status, 404)
     assert.equal((await scan("<b>x")).status, 404)
+
+    // A scan by someone already connected leaves that tie's label alone.
+    const { addConnection } = await import("@/lib/tools/network-data")
+    const rohan = network.users.find((u) => u.phone === ROHAN)!
+    const luke = network.users.find((u) => u.phone === LUKE)!
+    addConnection({ user_id: luke.id, person_id: rohan.person_id, source: "contacts", label: "cofounder" })
+    await say(ROHAN, `Hi StanOS! Luke's card: ${fixed}`)
+    const tie = network.connections.find((c) => c.user_id === luke.id && c.person_id === rohan.person_id) as { label?: string }
+    assert.equal(tie.label, "cofounder")
   })
 })
