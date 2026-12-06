@@ -49,8 +49,9 @@ export function continueSignup(state: SignupState, text: string): SignupAdvance 
     return { done: false, reply: `Nice to meet you, ${cleanName(message)}! What's your email? It's just for logging in on the web, where you can see your network. Or reply SKIP.`, name: cleanName(message) }
   }
   if (!state.email && !state.emailSkipped) {
-    const email = message.toLowerCase()
-    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    // An email anywhere in the message ("my email is sam@gmail.com"), not only on its own.
+    const email = (message.match(/[^\s@<>"'(),:;]+@[^\s@<>"'(),:;]+\.[a-z]{2,}/i)?.[0] ?? "").toLowerCase()
+    if (email) {
       // No password over text: it would sit in the chat forever. "web login" sets one when wanted.
       return { done: false, reply: SOCIAL_ASK, email }
     }
@@ -98,18 +99,19 @@ export function appAnswer(text: string): SignupHandle["platform"] | null {
 }
 
 /**
- * A message that's clearly for the agent, not an answer to a sign-up question: a YES/NO (to an ask),
- * or a request of a few words that isn't a question about the sign-up itself.
+ * A message that's clearly for the agent, not an answer to a sign-up question: a request of a few
+ * words that isn't about the sign-up itself. (YES/NO to an open ask is routed before sign-up.)
  */
 function isRealMessage(value: string): boolean {
   const t = value.trim()
-  if (/^(y|yes|yeah|yep|sure|ok|okay|n|no|nope|nah)[.!]*$/i.test(t)) return true
   if (/\b(email|why|what for|how come)\b/i.test(t)) return false
   return t.split(/\s+/).length >= 4
 }
 
 function isName(value: string) {
   if (!value || GREETING.test(value) || value.includes("@")) return false
+  // "I need a makeup artist" is a request, not a name.
+  if (value.trim().split(/\s+/).length > 4 || /^(i|i'?m|i'?d|need|want|looking|find|can|could|who|how|what|help|please|intro)\b/i.test(value.trim())) return false
   return /^[\p{L}][\p{L} .'-]{0,78}$/u.test(value)
 }
 

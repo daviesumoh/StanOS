@@ -265,7 +265,6 @@ async function decideReply(input: {
     signupText,
   )
   if (!signup.done && signup.askApp) cacheSet("ask-app", input.user.id, signup.askApp, 3_600_000)
-  if (!signup.done && signup.emailSkipped) cacheSet("email-skipped", input.user.id, true, null)
   if (!signup.done && signup.passThrough) {
     // Someone answering an ask, or deciding on a relay, still gets that question first.
     if (await openAskFor(input.store, input.user.person_id)) return { text: "Just reply YES or NO.", introId: null }
@@ -274,12 +273,14 @@ async function decideReply(input: {
     // Mid sign-up, but this is a real message: skip the optional steps and let the agent answer.
     if (signup.emailSkipped) cacheSet("email-skipped", input.user.id, true, null)
     if (signup.socialsSkipped) await input.store.updateUser(input.user.id, { socialsSkipped: true })
+    if (signup.socialsSkipped) void tellOwnerSignedUp(input.store, input.user, [], input.messenger).catch(() => undefined)
   } else if (!signup.done) {
     // Someone answering an ask, or deciding on a relay, is never sent into sign-up.
     if (await openAskFor(input.store, input.user.person_id)) return { text: "Just reply YES or NO.", introId: null }
     const relay = (await pendingRelays(input.store, input.user.person_id))[0]
-    const advancing = Boolean(signup.name || signup.email || signup.password || signup.handles?.length || signup.socialsSkipped)
+    const advancing = Boolean(signup.name || signup.email || signup.password || signup.handles?.length || signup.socialsSkipped || signup.emailSkipped)
     if (relay && !advancing) return { text: await relayReminder(input.store, relay), introId: null }
+    if (signup.emailSkipped) cacheSet("email-skipped", input.user.id, true, null)
     if (signup.name || signup.email || signup.password || signup.socialsSkipped) {
       await input.store.updateUser(input.user.id, {
         name: signup.name,
