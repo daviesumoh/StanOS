@@ -3,7 +3,7 @@
 import assert from "node:assert/strict"
 import { describe, test } from "node:test"
 import { usesPostgres } from "@/lib/cache"
-import { fillNetwork, network, personById, toDatabaseOp, type Network } from "@/lib/tools/network-data"
+import { fillNetwork, network, networkVersion, personById, toDatabaseOp, type Network } from "@/lib/tools/network-data"
 
 describe("usesPostgres", () => {
   const live = { DATABASE_URL: "postgres://db", npm_lifecycle_event: "start" }
@@ -59,5 +59,13 @@ describe("fillNetwork", () => {
     fillNetwork(network, rows("after"))
     assert.equal(personById("after")?.id, "after")
     assert.equal(personById("before"), null)
+  })
+
+  test("a load changes the network's version, so caches of derived data (reach) are rebuilt", () => {
+    const rows = (id: string) => ({ people: [{ id }], handles: [], follows: [], users: [], connections: [] }) as unknown as Parameters<typeof fillNetwork>[1]
+    fillNetwork(network, rows("one"))
+    const before = networkVersion()
+    fillNetwork(network, rows("two"))
+    assert.notEqual(networkVersion(), before)
   })
 })
