@@ -100,12 +100,12 @@ describe("signup over text", () => {
     assert.equal(ready.done, true)
   })
 
-  it("collects email before accepting social profiles", () => {
+  it("keeps social profiles sent instead of the (optional) email", () => {
     const early = continueSignup({ ...blank, name: "Alex" }, "ig @alex")
     assert.equal(early.done, false)
     if (early.done) return
-    assert.match(early.reply, /^That's not an email, but no worries\..*SKIP/)
-    assert.equal(early.handles, undefined)
+    assert.equal(early.handles?.[0]?.handle, "alex")
+    assert.equal(early.emailSkipped, true)
   })
 
   it("finishes entirely in messages, with optional social profiles", () => {
