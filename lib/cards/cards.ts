@@ -188,6 +188,13 @@ const state = (userId: string) => cacheGet<Onboarding>("card-onboard", userId)
 // A half-finished card sign-up lapses after 2 hours, so a later "hi" isn't read as an answer to it.
 const setState = (userId: string, s: Onboarding | null) => cacheSet("card-onboard", userId, s, s ? 2 * 3_600_000 : 1)
 
+/** The card's owner, however they reached StanOS (same user, person, or phone). */
+function ownsCard(card: Card, user: UserRow): boolean {
+  if (card.owner === user.id) return true
+  const owner = network.users.find((u) => u.id === card.owner)
+  return Boolean(owner && (owner.person_id === user.person_id || (owner.phone && owner.phone === user.phone)))
+}
+
 /** Greetings and one-word replies that are never a first name. */
 const NOT_A_NAME = /^(hi+|hey+|hello|yo+|sup|hiya|howdy|ok(ay)?|yes|yeah|yep|no|nope|thanks|thank you|ty|lol|what|who|why|hm+|test(ing)?)$/i
 
@@ -201,7 +208,7 @@ export async function routeCard(input: { store: Store; user: UserRow; text: stri
   const card = code ? findCard(code) : null
   if (code && !card) return { text: "I don't recognise that card. Ask them to show it again?", introId: null }
   if (card) {
-    if (card.owner === user.id) return { text: "That's your own card. Show it to someone you meet!", introId: null }
+    if (ownsCard(card, user)) return { text: "That's your own card. Show it to someone you meet!", introId: null }
     if (card.kind === "group" && !card.armed) return { text: `${first(card.introTo)} hasn't said yes yet. Try again in a minute.`, introId: null }
     setState(user.id, { code: card.code, step: user.name ? "offer" : "name" })
     const owner = first(cardOwner(card)?.personId ?? null, "A friend")
@@ -218,7 +225,7 @@ export async function routeCard(input: { store: Store; user: UserRow; text: stri
   if (!s) return null
   const saved = findCard(s.code)
   // Never onboard someone onto their own card (e.g. state left from before they were recognised).
-  if (!saved || saved.owner === user.id) { setState(user.id, null); return null }
+  if (!saved || ownsCard(saved, user)) { setState(user.id, null); return null }
 
   if (s.step === "name") {
     const bare = text.replace(/^(i'?m|my name is|it'?s|this is)\s+/i, "").replace(/[!.?,]+$/, "").trim()
@@ -297,7 +304,7 @@ export function offer(store: Store, user: UserRow, card: Card, now: Date): strin
   }
   setState(user.id, { code: card.code, step: "offer" })
   const o = first(owner?.person_id ?? null, "Your friend")
-  const hi = `Nice to meet you, ${user.name}.`
+  const hi = user.name && !NOT_A_NAME.test(user.name.trim()) ? `Nice to meet you, ${user.name}.` : "Nice to meet you!"
   if (card.introTo) {
     const t = first(card.introTo)
     const bio = network.people.find((p) => p.id === card.introTo)?.bio
