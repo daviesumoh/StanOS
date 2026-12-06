@@ -2,9 +2,10 @@ import type { PublicUser } from "@/lib/auth/types"
 import type { AccountRow } from "@/lib/db/memory"
 import { formatPhone } from "@/lib/auth/validate"
 
-export type ConnectRow = { group: string; name: string; detail: string; state: string; action: string; href: string }
+/** A row's action is a link (href), or a POST form (post) for connections that start a sign-in. */
+export type ConnectRow = { group: string; name: string; detail: string; state: string; action: string; href: string; post?: { action: string; fields: Record<string, string> }; more?: { label: string; post?: { action: string; fields: Record<string, string> }; href?: string } }
 
-export const READY_STATES = ["Account connected", "Connections imported", "Number saved", "Source added", "Store link saved"]
+export const READY_STATES = ["Account connected", "Connections imported", "Number saved", "Source added", "Store link saved", "Connected"]
 
 export function connectionRows(user: PublicUser, accounts: AccountRow[]): ConnectRow[] {
   const active = accounts.filter((account) => account.status === "active")
@@ -27,9 +28,32 @@ export function connectionRows(user: PublicUser, accounts: AccountRow[]): Connec
       href: provider === "x" ? "/connect/x" : `/connect/export?source=${provider}`,
     }
   }
+  // Calendars and email (Composio): each connected account is its own row ("gmail:<id>").
+  const count = (p: string) => new Set(active.filter((a) => a.provider === p || a.provider.startsWith(`${p}:`)).map((a) => a.external_id)).size
+  const composio = (name: string, toolkit: string, provider: string, benefit: string): ConnectRow => {
+    const n = count(provider)
+    const form = { action: "/api/accounts/composio/connect", fields: { toolkit } }
+    return {
+      group: "Calendars", name,
+      detail: n ? `${n} ${n === 1 ? "account" : "accounts"} connected · ${benefit}` : benefit,
+      state: n ? "Connected" : "Not added", action: n ? "Add another" : "Connect", href: "/connect", post: form,
+    }
+  }
+  const icsCount = active.filter((a) => a.provider.startsWith("ics:")).length
+  const calendars: ConnectRow[] = [
+    composio("Gmail", "gmail", "gmail", "Who you email (names and dates only, never what you wrote)."),
+    composio("Google Calendar", "googlecalendar", "google_calendar", "Who you meet, and events coming up. Every calendar you show in Google Calendar."),
+    composio("Outlook", "outlook", "outlook", "Outlook mail and calendar: who you email and meet."),
+    {
+      group: "Calendars", name: "Apple Calendar",
+      detail: icsCount ? `${icsCount} ${icsCount === 1 ? "calendar" : "calendars"} added · Upcoming events and who's in them.` : "Add an iCloud calendar by its public link.",
+      state: icsCount ? "Connected" : "Not added", action: icsCount ? "Add another" : "Add", href: "/connect/apple",
+    },
+  ]
   const contacts = imported("contacts")
   const store = active.find((account) => account.provider === "stan")?.external_id
   return [
+    ...calendars,
     { group: "Messaging", name: "iMessage", detail: phone || "Add the number StanOS should text", state: phone ? "Number saved" : "Not added", action: "Open thread", href: "/inbox?view=stan" },
     network("X", user.profile.socials.x, "x", "Find people and introduction routes on X."),
     network("Instagram", user.profile.socials.instagram, "instagram", "Import who you follow to find introduction routes."),

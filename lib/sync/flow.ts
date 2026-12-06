@@ -38,7 +38,7 @@ export async function startGoogleConnect(store: Store, user: UserRow, now: Date,
 
 /** One run of a Google job: wait for sign-in, sync, text the result, schedule the next run. */
 /** Set by "disconnect google" / "disconnect eventbrite": the sync stops quietly. */
-export const syncOff = (userId: string, source: "google" | "eventbrite") => Boolean(cacheGet<boolean>("sync-off", `${userId}:${source}`))
+export const syncOff = (userId: string, source: "google" | "outlook" | "eventbrite") => Boolean(cacheGet<boolean>("sync-off", `${userId}:${source}`))
 
 /** An event page coming up: read it and tell the user who's there, as its own closed request. */
 export async function tellAboutEvent(store: Store, user: UserRow, url: string, now: Date, messenger: Messenger): Promise<boolean> {
@@ -72,8 +72,8 @@ export async function runGoogleJob(store: Store, user: UserRow, job: GoogleJob, 
   }
   const told = new Set(g.told ?? [])
   try {
-    if (gmailOk && g.gmail) store.upsertAccount({ userId: user.id, provider: "gmail", externalId: g.gmail })
-    if (calOk && g.calendar) store.upsertAccount({ userId: user.id, provider: "google_calendar", externalId: g.calendar })
+    if (gmailOk && g.gmail) store.upsertAccount({ userId: user.id, provider: `gmail:${g.gmail}`, externalId: g.gmail })
+    if (calOk && g.calendar) store.upsertAccount({ userId: user.id, provider: `google_calendar:${g.calendar}`, externalId: g.calendar })
     const r = await syncGoogle(user.id, { gmail: gmailOk ? g.gmail : undefined, calendar: calOk ? g.calendar : undefined }, now, o)
     if (!g.synced) {
       const people = (n: number) => `${n} ${n === 1 ? "person" : "people"}`

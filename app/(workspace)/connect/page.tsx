@@ -7,17 +7,21 @@ import { KIND_LABEL } from "@/lib/ingest/kinds"
 
 export const dynamic = "force-dynamic"
 
-type Params = { saved?: string; people?: string; from?: string; offerings?: string }
+type Params = { saved?: string; people?: string; from?: string; offerings?: string; error?: string; welcome?: string; events?: string; met?: string }
 
 export default async function ConnectPage({ searchParams }: { searchParams: Promise<Params> }) {
   const { user } = await loadSignedInActivity("/connect")
   const params = await searchParams
   const messaging = getStore().findUserByPhone(normalizePhone(user.profile.phone) || user.profile.phone)
-  return <ConnectView accounts={connectionRows(user, messaging ? getStore().listAccounts(messaging.id) : [])} saved={savedMessage(params)} />
+  return <ConnectView accounts={connectionRows(user, messaging ? getStore().listAccounts(messaging.id) : [])} saved={savedMessage(params)} error={params.error} welcome={params.welcome === "1"} />
 }
 
 function savedMessage({ saved, people, from, offerings }: Params) {
   if (saved === "x") return "Your X account is connected."
+  if (saved === "gmail") return "Gmail is connected. StanOS is reading who you email and will text you when it's done."
+  if (saved === "googlecalendar") return "Google Calendar is connected. StanOS is reading who you meet and will text you when it's done."
+  if (saved === "outlook") return "Outlook is connected. StanOS is reading who you email and meet and will text you when it's done."
+  if (saved === "ics") return "Calendar added. StanOS will use its upcoming events to line up intros."
   if (saved === "stan") {
     const n = Number(offerings)
     if (offerings === undefined) return "Your store link is saved."
