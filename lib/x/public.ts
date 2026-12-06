@@ -81,14 +81,16 @@ export function xPublic(o: XPublicOptions) {
       return out
     },
 
-    /** Up to `pages` pages of 100 of the account's latest posts, raw, for engagementsFromTimeline. */
-    async posts(userId: string, pages = 1): Promise<unknown[]> {
+    /** The account's latest `count` posts (X serves 5 to 100 per call), raw, for engagementsFromTimeline. */
+    async posts(userId: string, count = 20): Promise<unknown[]> {
       if (!/^\d+$/.test(userId)) throw new Error(`invalid X user id: ${JSON.stringify(userId)}`)
+      if (!Number.isInteger(count) || count < 5 || count > 3200) throw new Error("posts must be a whole number from 5 to 3200")
       const out: unknown[] = []
       let token: string | undefined
-      for (let p = 0; p < pages; p++) {
+      // X bills per post returned, so each call asks for only what is still wanted.
+      for (let left = count; left > 0; left -= 100) {
         const page = await get(`/users/${userId}/tweets`, {
-          max_results: "100",
+          max_results: String(Math.max(5, Math.min(100, left))),
           "tweet.fields": "created_at,in_reply_to_user_id,referenced_tweets,entities,author_id",
           expansions: "referenced_tweets.id.author_id,in_reply_to_user_id,entities.mentions.username",
           "user.fields": "username",
