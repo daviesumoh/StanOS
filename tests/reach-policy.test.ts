@@ -116,3 +116,22 @@ describe("reach policy, second review", () => {
     assert.deepEqual(byOrg.people.map((p) => p.name), ["Maya Secret"], "company is profile text")
   })
 })
+
+describe("reach policy in hybrid search", () => {
+  it("search_people leaves out someone out of reach, even when their bio matches", async () => {
+    const { addPerson, addFollow } = await import("@/lib/tools/network-data")
+    const { resetReach } = await import("@/lib/policy/reach")
+    const { runTool } = await import("@/lib/tools/live")
+    const { hashEmbedder } = await import("@/lib/embed/embedder.ts")
+    const { createMemoryStore } = await import("@/lib/db/memory")
+    const P = (id: string) => addPerson({ id, name: id, bio: "Glassblower and kiln builder", city: null, followers: null, org: null, role: null, refreshed_at: null } as never, [])
+    P("rp-glass-near") // rp-f follows them: degree 2
+    P("rp-glass-far") // nobody's tie, no public handle: out of reach
+    addFollow("rp-f", "rp-glass-near", "instagram")
+    resetReach()
+    const out = await runTool(createMemoryStore(), { userId: "ru-me", now: new Date() }, "search_people", { query: "glassblower kiln" }, { embedder: hashEmbedder() })
+    const ids = out.people.map((p) => p.id)
+    assert.ok(ids.includes("rp-glass-near"))
+    assert.ok(!ids.includes("rp-glass-far"), "out of reach")
+  })
+})
