@@ -34,7 +34,10 @@ erDiagram
     intros ||--o{ sales : "credited to"
     users ||--o{ tool_calls : "logged"
     users ||--o{ jobs : "scheduled for"
+    users ||--o{ feedback : "rates replies"
 ```
+
+`cache_entries` and `webhook_deliveries` reference no other table, so the diagram leaves them out.
 
 ## Tables
 
@@ -113,12 +116,12 @@ Primary key `(person_id, platform)`.
 | Column | Type | Notes |
 | --- | --- | --- |
 | user_id | uuid fk → users | |
-| provider | text | `x`, `instagram`, `linkedin`, `gmail`, `stan`, `kernel:luma`, `kernel:linkedin`, `kernel:instagram`, `google_calendar`, `luma_host`, `eventbrite`, `browser:luma` |
+| provider | text | `x`, `instagram`, `linkedin`, `gmail`, `stan`, `kernel:luma`, `kernel:linkedin`, `kernel:instagram`, `google_calendar`, `luma_host`, `eventbrite`, `browser:luma`; `gmail:<id>`, `google_calendar:<id>` and `outlook:<id>`, one row per connected account; `ics:<hash>` for an Apple Calendar link (10 hex characters of the link's hash); `import:<kind>` for an uploaded export (`instagram`, `facebook`, `linkedin`, `contacts`, `calendar`, `mbox`, `x`, `tiktok`, `snapchat`, `telegram`, `whatsapp`, `discord`) |
 | external_id | text | Composio connection id, Stan account id, or Kernel profile id |
 | status | text | `active`, `expired` (the provider stopped honouring the sign-in; ask the user to reconnect), `revoked` |
 | connected_at | timestamptz | |
 
-Primary key `(user_id, provider)`.
+Primary key `(user_id, provider)`. Since the account id is part of the provider, a user can connect several Gmail, Google Calendar or Outlook accounts.
 
 **`connections`**: one row per person the user knows, combining every source.
 
@@ -281,6 +284,23 @@ Partial index on `run_at` for unfinished jobs, so finding due work stays cheap.
 | site | text, null | For logged-in reads |
 | created_at | timestamptz | |
 
+**`feedback`**: a user's tapback or "feedback: …" on a StanOS reply, for evals and for the agent's per-user instructions (`lib/feedback.ts`).
+
+| Column | Type | Notes |
+| --- | --- | --- |
+| id | bigint pk | |
+| user_id | uuid fk → users | Deleting the user deletes their feedback |
+| at | timestamptz | |
+| rating | text, null | `good`, `bad`, `unclear`, `funny`; null for a reaction with no rating |
+| reaction | text, null | Linq's reaction type, e.g. `dislike` |
+| reply | text, null | The StanOS reply the feedback is on |
+| asked | text, null | The user's message that reply answered |
+| comment | text, null | Why, at most 500 characters |
+
+It quotes the user's conversation, so it is private to them like `messages`. Indexes on `(user_id, at)` and `at`.
+
+**`cache_entries`**: the app's key-value cache (`lib/cache.ts`), with an optional expiry. Besides real caches it holds state that must survive a restart: cards, intro hand-offs, opt-ins and sign-in attempts. Primary key `(namespace, key)`; `value` is jsonb and never null, since a cleared key is deleted. Partial index on `expires_at` for removing expired rows.
+
 ## Intro lifecycle
 
 ```mermaid
@@ -359,4 +379,5 @@ where friend_id = :person or target_id = :person;
 | Uploaded exports | Deleted from Storage once parsed into `connections` |
 | `jobs` | Kept while the account exists; deleting a user deletes them |
 | `webhook_deliveries` | Kept; nothing prunes them yet |
-| `messages`, `intros`, `sales`, `tool_calls` | Kept while the account exists; deleting a user deletes them |
+| `messages`, `intros`, `sales`, `tool_calls`, `feedback` | Kept while the account exists; deleting a user deletes them |
+| `cache_entries` | Until `expires_at`; entries with no expiry are kept until the app clears them |
