@@ -78,10 +78,14 @@ DM counts from a user's own data export (already parsed) can still be kept for t
 | --- | --- | --- | --- |
 | The user replied to, quoted, reposted or mentioned someone on X | user → person | The user's own posts, `GET /2/users/:id/tweets` with referenced posts and mentions (user's X sign-in, `tweet.read`) | Yes: each post says whether it's a reply, quote or repost, and of whom |
 | Someone replied to or mentioned the user on X | person → user | `GET /2/users/:id/mentions` (user's X sign-in) | Yes: 13 mentions from 12 people, going back to 2017. Replies auto-mention everyone in a thread, so count the author, not every name mentioned |
-| The user liked someone's posts on X | user → person | `GET /2/users/:id/liked_tweets`; needs the `like.read` scope added to the X sign-in | No |
+| The user liked someone's posts on X | user → person | `GET /2/users/:id/liked_tweets` (needs `like.read`) | Yes: each liked post with its author. No date of the like, so the post's date stands in for recency |
+| Someone reposted or quoted the user's post on X | person → user | `GET /2/tweets/:id/retweeted_by` and `/quote_tweets`, one call per post | Yes, on a friend's post: reposts listed in full. A quote from a private account or a deleted post is left out, so lists can be shorter than the post's counts |
+| Someone liked the user's post on X | person → user | `GET /2/tweets/:id/liking_users`, one call per post | Only for the signed-in user's own posts. X made likes private in 2024: the same call on a friend's post with 40 likes returned no one |
 | Someone commented on the user's Instagram posts | person → user | Composio Instagram, comments on the user's media (Business and Creator accounts) | No |
 | The user commented on or liked someone's Instagram posts | user → person | Instagram export only (`comment_count`, `like_count` today); the API doesn't give it | Yes, export parser |
-| A target comments on or replies to a friend's posts | target → friend | Public posts and their comments: SocialCrawl post comments, or X replies to the friend's posts | No |
+| A target comments on, replies to, quotes or reposts a friend's posts | target → friend | Public posts: X replies, quotes and reposts of the friend's posts; SocialCrawl post comments on Instagram. Likes can't be used here, because they're private on X and only counted on Instagram | Reposts on X, yes. The rest, no |
+
+Count the rows returned, never a post's totals: the totals include people the API won't name.
 
 The last row is the strongest new signal for the friend → target side of a path. It is also the most expensive, so it's fetched only for paths being ranked (tier 3).
 
