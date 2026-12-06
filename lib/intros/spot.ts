@@ -8,7 +8,7 @@ import { degreeOf, underDailyCap } from "@/lib/policy/reach"
 import { randomBytes } from "node:crypto"
 import { cacheGet, cacheSet } from "@/lib/cache"
 import type { LiveStore, Store, UserRow } from "@/lib/db/memory"
-import type { Messenger } from "@/lib/intros/flow"
+import { isBlockedChat, type Messenger } from "@/lib/intros/flow"
 import { safeFirstName, safePhrase } from "@/lib/ranking/safe-text.ts"
 import { addConnection, network, personByHandle } from "@/lib/tools/network-data"
 
@@ -84,7 +84,9 @@ export async function routeSpot(input: { store: LiveStore; user: UserRow; text: 
   addConnection({ user_id: a.id, person_id: b.person_id, ...met })
   addConnection({ user_id: b.id, person_id: a.person_id, ...met })
   try {
-    await input.messenger.group([a.phone, b.phone, friend.phone], blurb)
+    const sent = await input.messenger.group([a.phone, b.phone, friend.phone], blurb)
+    // Linq returns a "blocked-" id when a recipient isn't allowed: no group was made.
+    if (isBlockedChat(sent.chatId)) throw new Error("group blocked")
     return { text: "Both said yes. You're in a group now!", introId: null }
   } catch {
     for (const [me, other] of [[a, b], [b, a]] as const) {

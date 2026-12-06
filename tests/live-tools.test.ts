@@ -37,7 +37,7 @@ describe("load_event on a real page", () => {
     assert.equal(ev.needs_screenshot, true) // 3 of 40 shown
     assert.match(ev.summary, /^Glam Night: I can see 3 of 40 people going\./)
     assert.match(ev.summary, /You already know Priya\./)
-    assert.match(ev.summary, /Ask Priya to introduce you to @glambyjess\? YES or NO\./)
+    assert.match(ev.summary, /Ask Priya to introduce you to @glambyjess\? YES or NO, or PREVIEW to see the message first\./)
     assert.equal(ev.intros[0].target_id, "00000000-0000-4000-8000-000000000064")
   })
 
@@ -75,7 +75,7 @@ describe("load_event on a real page", () => {
       globalThis.fetch = realFetch
     }
     await runDue(store, { send, group }, new Date(Date.now() + 60_000)) // the job is queued at wall-clock time
-    assert.match(sent.at(-1) ?? "", /Ask Priya to introduce you to @glambyjess\? YES or NO\./)
+    assert.match(sent.at(-1) ?? "", /Ask Priya to introduce you to @glambyjess\? YES or NO, or PREVIEW to see the message first\./)
     const yes = reply(await say("yes", "e2"))
     assert.match(yes, /Priya/)
     assert.match(yes, /Asking Priya/)
