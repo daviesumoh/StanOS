@@ -160,7 +160,10 @@ const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : (v as string 
  * that person's private handles, as network-data.ts holds them. Reads every row: at 1,700
  * people this takes well under a second; stage 2 replaces it with queries before it gets large.
  */
-export async function loadNetwork(sql: postgres.Sql | postgres.TransactionSql): Promise<Pick<Network, "people" | "handles" | "follows" | "users" | "connections">> {
+/** A user's own email or phone for a person, from their tie: never copied to another user's. */
+export type PrivateOwner = { user_id: string; person_id: string; platform: string; handle: string }
+
+export async function loadNetwork(sql: postgres.Sql | postgres.TransactionSql): Promise<Pick<Network, "people" | "handles" | "follows" | "users" | "connections"> & { owners: PrivateOwner[] }> {
   const people = await sql<Record<string, unknown>[]>`
     select p.id, p.name, p.bio, p.city, p.org, p.role, p.refreshed_at, h.followers
     from people p left join (select person_id, max(followers) as followers from handles group by person_id) h on h.person_id = p.id`
@@ -173,9 +176,13 @@ export async function loadNetwork(sql: postgres.Sql | postgres.TransactionSql): 
     from connections`
 
   const privateHandles = new Map<string, Record<string, unknown>>()
+  const owners: PrivateOwner[] = []
   for (const t of ties) {
     const own = [...(t.emails as string[]).map((e) => ["email", e]), ...(t.phone ? [["phone", t.phone as string]] : [])]
-    for (const [platform, handle] of own) privateHandles.set(`${platform}:${handle}:${t.person_id}`, { platform, handle, person_id: t.person_id, url: null })
+    for (const [platform, handle] of own) {
+      privateHandles.set(`${platform}:${handle}:${t.person_id}`, { platform, handle, person_id: t.person_id, url: null })
+      owners.push({ user_id: t.user_id as string, person_id: t.person_id as string, platform, handle })
+    }
   }
   return {
     people: people.map((p) => ({ ...p, refreshed_at: iso(p.refreshed_at) })),
@@ -185,5 +192,6 @@ export async function loadNetwork(sql: postgres.Sql | postgres.TransactionSql): 
     connections: ties.map(({ emails: _private, ...t }) => ({
       ...t, last_dm_at: iso(t.last_dm_at), last_met_at: iso(t.last_met_at), last_email_at: iso(t.last_email_at), updated_at: iso(t.updated_at),
     })),
-  } as unknown as Pick<Network, "people" | "handles" | "follows" | "users" | "connections">
+    owners,
+  } as unknown as Pick<Network, "people" | "handles" | "follows" | "users" | "connections"> & { owners: PrivateOwner[] }
 }

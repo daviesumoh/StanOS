@@ -97,6 +97,7 @@ function personFor(userId: string, m: Merged, now: Date): string {
       ...m.handles.map((h) => ({ platform: h.platform, handle: h.handle, person_id: id, url: null })),
       ...m.emails.map((e) => ({ platform: "email", handle: e, person_id: id, url: null })),
     ] as unknown as NetHandle[],
+    userId,
   )
   return id
 }

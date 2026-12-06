@@ -167,7 +167,7 @@ function personFor(c: Contact, userId: string): string {
   const key = `${userId}:${c.emails[0] ? `email:${c.emails[0]}` : c.phones[0] ? `phone:${c.phones[0]}` : `name:${full}`}`
   const id = personId(key)
   addPerson({ id, name: c.name, bio: null, city: null, followers: null, org: c.org ?? orgFromEmail(c.emails[0]), role: c.role ?? null, refreshed_at: new Date().toISOString() } as unknown as NetPerson,
-    c.emails.map((e) => ({ platform: "email", handle: e, person_id: id, url: null }) as unknown as NetHandle))
+    c.emails.map((e) => ({ platform: "email", handle: e, person_id: id, url: null }) as unknown as NetHandle), userId)
   return id
 }
 

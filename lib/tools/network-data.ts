@@ -17,7 +17,7 @@ import path from "node:path"
 import { dataDir, onShutdown, persistent, usesPostgres } from "@/lib/cache"
 import { db } from "@/lib/db/client"
 import { postgresWrites, type WriteQueue } from "@/lib/db/write-behind"
-import { applyNetworkOps, loadNetwork, type NetworkOp } from "@/lib/network/network-store"
+import { applyNetworkOps, loadNetwork, type NetworkOp, type PrivateOwner } from "@/lib/network/network-store"
 import seed from "@/fixtures/network.json"
 import { parseTeam, teamNetwork } from "@/lib/demo/team.ts"
 
@@ -171,18 +171,36 @@ type NetworkState = {
   idx: Index | null
   // Forgetting and loading change rows in place, which the lengths can miss.
   rewrites: number
+  // Whose private email or phone handles are whose (privateKey -> user ids): uploads put a
+  // user's contact email on a shared public person, and only that user's tie may save it.
+  privateOwners: PrivateOwners
+}
+export type PrivateOwners = Map<string, Set<string>>
+const privateKey = (personId: string, platform: string, handle: string) => `${personId}|${platform}|${handle.toLowerCase()}`
+const isPrivate = (platform: string) => platform === "email" || platform === "phone"
+
+/** Ownership as loadNetwork reads it from ties. */
+export function privateOwnersOf(owners: PrivateOwner[]): PrivateOwners {
+  const map: PrivateOwners = new Map()
+  for (const o of owners) {
+    const k = privateKey(o.person_id, o.platform, o.handle)
+    const set = map.get(k)
+    if (set) set.add(o.user_id); else map.set(k, new Set([o.user_id]))
+  }
+  return map
 }
 const shared = globalThis as unknown as { __stanosNetwork?: NetworkState }
 const firstCopy = !shared.__stanosNetwork
 const state: NetworkState = (shared.__stanosNetwork ??= {
-  network: load(), ops: [], seenOps: new Set(), replaying: false, saveTimer: null, writes: null, idx: null, rewrites: 0,
+  network: load(), ops: [], seenOps: new Set(), replaying: false, saveTimer: null, writes: null, idx: null, rewrites: 0, privateOwners: new Map(),
 })
 export const network: Network = state.network
 
 type Rows = Pick<Network, "people" | "handles" | "follows" | "users" | "connections">
 
 /** Replaces the network's rows in place: other modules hold its arrays. */
-export function fillNetwork(net: Network, rows: Rows): void {
+export function fillNetwork(net: Network, rows: Rows & { owners?: PrivateOwner[] }): void {
+  state.privateOwners = privateOwnersOf(rows.owners ?? [])
   for (const k of ["people", "handles", "follows", "users", "connections"] as const) {
     const into = net[k] as unknown[]
     into.length = 0
@@ -211,10 +229,11 @@ const overlayFile = () => path.join(dataDir(), "network-overlay.json")
  * A change as Postgres saves it: a connection carries its person's private email and phone
  * handles, which the database keeps on the user's tie rather than in the shared handles table.
  */
-export function toDatabaseOp(op: Op, handles: Network["handles"] = network.handles): NetworkOp {
+export function toDatabaseOp(op: Op, handles: Network["handles"] = network.handles, owners: PrivateOwners = state.privateOwners): NetworkOp {
   if (op[0] !== "connection") return op
+  const { user_id, person_id } = op[1]
   const own = handles
-    .filter((h) => h.person_id === op[1].person_id && (h.platform === "email" || h.platform === "phone"))
+    .filter((h) => h.person_id === person_id && isPrivate(h.platform) && owners.get(privateKey(person_id, h.platform, h.handle))?.has(user_id))
     .map((h) => ({ platform: h.platform, handle: h.handle }))
   return ["connection", own.length ? { ...op[1], private: own } : op[1]]
 }
@@ -319,8 +338,19 @@ export const userByPhone = (phone: string): NetUser | null => index().usersByPho
 export const connectionByPhone = (userId: string, phone: string): NetConnection | null => index().byUserPhone.get(`${userId}|${phone}`) ?? null
 export const handlesFor = (platform: string, handle: string): NetHandle[] => index().handles.get(hkey(platform, handle)) ?? []
 
-/** People added at runtime (event guests not in anyone's network yet). */
-export function addPerson(person: NetPerson, personHandles: NetHandle[]): void {
+/**
+ * People added at runtime (event guests not in anyone's network yet). `owner` is the user whose
+ * contacts the email and phone handles came from; without one they are saved to no one's tie.
+ */
+export function addPerson(person: NetPerson, personHandles: NetHandle[], owner?: string): void {
+  if (owner) {
+    for (const h of personHandles) {
+      if (!isPrivate(h.platform)) continue
+      const k = privateKey(h.person_id, h.platform, h.handle)
+      const set = state.privateOwners.get(k)
+      if (set) set.add(owner); else state.privateOwners.set(k, new Set([owner]))
+    }
+  }
   record(["person", person, personHandles])
   const i = index()
   if (!i.people.has(person.id)) { network.people.push(person); i.people.set(person.id, person) }
