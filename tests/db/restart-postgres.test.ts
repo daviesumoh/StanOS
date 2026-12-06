@@ -30,7 +30,7 @@ const lib = process.cwd()
 /** Runs `body` in a server-like process (persistence on, Postgres on); returns its exit status and last line. */
 function server(body: string) {
   const r = spawnSync("npx", ["tsx", "-e", `(async () => { ${body} })().catch((e) => { console.error(e); process.exit(1) })`], {
-    env: { ...process.env, NODE_TEST_CONTEXT: "", npm_lifecycle_event: "", STANOS_PERSIST: "1", STANOS_STORE: "", STANOS_DATA_DIR: dir },
+    env: { ...process.env, NODE_TEST_CONTEXT: "", npm_lifecycle_event: "", STANOS_PERSIST: "1", STANOS_STORE: "postgres", STANOS_DATA_DIR: dir },
     encoding: "utf8",
     timeout: 60_000,
   })

@@ -6,18 +6,25 @@ import { usesPostgres } from "@/lib/cache"
 import { addConnection, addPerson, fillNetwork, network, networkVersion, ownsPrivateHandle, personById, privateOwnersOf, toDatabaseOp, type Network } from "@/lib/tools/network-data"
 
 describe("usesPostgres", () => {
-  const live = { DATABASE_URL: "postgres://db", npm_lifecycle_event: "start" }
+  const live = { DATABASE_URL: "postgres://db", STANOS_STORE: "postgres", npm_lifecycle_event: "start" }
 
-  test("the server uses Postgres once DATABASE_URL is set", () => {
+  test("the server uses Postgres when STANOS_STORE=postgres and DATABASE_URL is set", () => {
     assert.equal(usesPostgres(live), true)
   })
 
-  test("without DATABASE_URL, under tests, with persistence off, or with STANOS_STORE=memory it keeps the files", () => {
-    assert.equal(usesPostgres({ npm_lifecycle_event: "start" }), false)
+  test("DATABASE_URL alone doesn't switch it on: users must be in Postgres first (#66)", () => {
+    assert.equal(usesPostgres({ ...live, STANOS_STORE: undefined }), false)
+    assert.equal(usesPostgres({ ...live, STANOS_STORE: "memory" }), false, "migrate-disk reads the files with a database set")
+  })
+
+  test("under tests or with persistence off it keeps the files", () => {
     assert.equal(usesPostgres({ ...live, npm_lifecycle_event: "test" }), false)
     assert.equal(usesPostgres({ ...live, NODE_TEST_CONTEXT: "child" }), false)
     assert.equal(usesPostgres({ ...live, STANOS_PERSIST: "0" }), false)
-    assert.equal(usesPostgres({ ...live, STANOS_STORE: "memory" }), false, "migrate-disk reads the files with a database set")
+  })
+
+  test("STANOS_STORE=postgres without DATABASE_URL stops the server rather than run on files", () => {
+    assert.throws(() => usesPostgres({ STANOS_STORE: "postgres", npm_lifecycle_event: "start" }), /STANOS_STORE=postgres needs DATABASE_URL/)
   })
 })
 
