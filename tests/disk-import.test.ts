@@ -1,0 +1,127 @@
+// The plan that copies the live server's file-based network (lib/tools/network-data.ts) into
+// the shapes saveImport and saveFollowingList take. No database here: tests/db covers the save.
+import assert from "node:assert/strict"
+import { describe, test } from "node:test"
+import { planDiskMigration, type DiskNetwork } from "@/lib/network/disk-import"
+import { parseImport } from "@/lib/network/save-import"
+
+const id = (n: number) => `c0000000-0000-4000-8000-${String(n).padStart(12, "0")}`
+const AVA_USER = id(1), AVA = id(2), BEN_USER = id(3), BEN = id(4)
+const JESS = id(10), KAI = id(11), LEO = id(12), MAX = id(13)
+const at = "2026-12-01T00:00:00.000Z"
+
+const person = (pid: string, name: string | null) => ({ id: pid, name, bio: null, city: null, followers: null, org: null, role: null, refreshed_at: at })
+const tie = (user_id: string, person_id: string, x: Record<string, unknown> = {}) => ({
+  user_id, person_id, i_follow: true, follows_me: false, dm_count: 0, last_dm_at: null, comment_count: 0, like_count: 0,
+  phone: null, sources: ["ig_scrape"], updated_at: at, met_count: 0, last_met_at: null, email_count: 0, last_email_at: null, ...x,
+})
+
+function network(x: Partial<DiskNetwork> = {}): DiskNetwork {
+  return {
+    people: [person(AVA, "Ava"), person(BEN, "Ben"), person(JESS, "Jess"), person(KAI, "Kai"), person(LEO, null), person(MAX, "Max")],
+    handles: [
+      { platform: "instagram", handle: "ava.demo", person_id: AVA, url: null },
+      { platform: "instagram", handle: "jess.demo", person_id: JESS, url: null },
+      { platform: "x", handle: "kai_demo", person_id: KAI, url: null },
+      { platform: "instagram", handle: "leo.demo", person_id: LEO, url: null },
+    ],
+    follows: [],
+    users: [
+      { id: AVA_USER, person_id: AVA, phone: "+14165550301", name: "Ava" },
+      { id: BEN_USER, person_id: BEN, phone: "+14165550302", name: "Ben" },
+    ],
+    connections: [tie(AVA_USER, JESS), tie(AVA_USER, KAI, { sources: ["x_scrape"] }), tie(BEN_USER, JESS, { follows_me: true })],
+    ...x,
+  }
+}
+
+describe("planDiskMigration", () => {
+  test("each user becomes one import holding their own person and everyone they're tied to", () => {
+    const plan = planDiskMigration(network())
+    assert.equal(plan.imports.length, 2)
+    const ava = plan.imports.find((i) => (i.users as Array<{ id: string }>)[0].id === AVA_USER)!
+    assert.deepEqual((ava.people as Array<{ id: string }>).map((p) => p.id).sort(), [AVA, JESS, KAI].sort())
+    assert.deepEqual((ava.connections as Array<{ person_id: string }>).map((c) => c.person_id).sort(), [JESS, KAI].sort())
+    assert.deepEqual((ava.handles as Array<{ handle: string }>).map((h) => h.handle).sort(), ["ava.demo", "jess.demo", "kai_demo"])
+  })
+
+  test("every planned import passes the import validator", () => {
+    for (const file of planDiskMigration(network()).imports) assert.doesNotThrow(() => parseImport(file))
+  })
+
+  test("a person two users know appears in both imports under the same id", () => {
+    const plan = planDiskMigration(network())
+    const holders = plan.imports.filter((i) => (i.people as Array<{ id: string }>).some((p) => p.id === JESS))
+    assert.equal(holders.length, 2)
+  })
+
+  test("email and phone handles are private to one user's contacts and never become shared handles", () => {
+    const plan = planDiskMigration(network({
+      handles: [
+        ...network().handles,
+        { platform: "email", handle: "jess@example.com", person_id: JESS, url: null },
+        { platform: "phone", handle: "+14165550399", person_id: JESS, url: null },
+      ],
+    }))
+    const platforms = plan.imports.flatMap((i) => (i.handles as Array<{ platform: string }>).map((h) => h.platform))
+    assert.ok(!platforms.includes("email") && !platforms.includes("phone"))
+    assert.equal(plan.skipped.private_handles, 2)
+  })
+
+  test("a user whose number is not a phone (an Apple ID email, a web or X sign-in) is skipped and counted", () => {
+    const plan = planDiskMigration(network({
+      users: [
+        { id: AVA_USER, person_id: AVA, phone: "ava@icloud.com", name: "Ava" },
+        { id: BEN_USER, person_id: BEN, phone: "x:12345", name: "Ben" },
+      ],
+    }))
+    assert.equal(plan.imports.length, 0)
+    assert.equal(plan.skipped.users_without_phone, 2)
+  })
+
+  test("a source the database doesn't know is dropped, and a tie left with no source is skipped, not guessed", () => {
+    const plan = planDiskMigration(network({
+      connections: [tie(AVA_USER, JESS, { sources: ["ig_scrape", "card"] }), tie(AVA_USER, KAI, { sources: ["card"] })],
+    }))
+    const ava = plan.imports[0]
+    assert.deepEqual((ava.connections as Array<{ person_id: string; sources: string[] }>).map((c) => [c.person_id, c.sources]), [[JESS, ["ig_scrape"]]])
+    assert.equal(plan.skipped.unknown_sources, 2)
+    assert.equal(plan.skipped.connections_without_source, 1)
+  })
+
+  test("follows become partial following lists, one per follower and platform, by the followed account's handle", () => {
+    const plan = planDiskMigration(network({
+      follows: [
+        { follower_id: JESS, followed_id: LEO, platform: "instagram", seen_at: at },
+        { follower_id: JESS, followed_id: AVA, platform: "instagram", seen_at: at },
+        { follower_id: KAI, followed_id: JESS, platform: "x", seen_at: at },
+      ],
+    }))
+    const jess = plan.followingLists.find((l) => l.owner_id === JESS)!
+    assert.equal(jess.platform, "instagram")
+    assert.equal(jess.complete, false, "the disk never says a list was read to the end")
+    assert.deepEqual(jess.accounts.map((a) => a.handle).sort(), ["ava.demo", "leo.demo"])
+    assert.equal(plan.skipped.follows_without_handle, 1, "Jess has no X handle, so Kai's X follow can't be named")
+  })
+
+  test("a follow on a platform with no follows, or with no platform, is counted and left out", () => {
+    const plan = planDiskMigration(network({
+      follows: [
+        { follower_id: JESS, followed_id: LEO, platform: "luma", seen_at: at },
+        { follower_id: JESS, followed_id: AVA, seen_at: at } as unknown as DiskNetwork["follows"][number],
+      ],
+    }))
+    assert.equal(plan.followingLists.length, 0)
+    assert.equal(plan.skipped.follows_without_platform, 2)
+  })
+
+  test("people no user is tied to and nobody follows are counted as unreached", () => {
+    const plan = planDiskMigration(network())
+    assert.equal(plan.skipped.people_unreached, 2, "Leo and Max")
+  })
+
+  test("an empty network plans nothing", () => {
+    const plan = planDiskMigration({ people: [], handles: [], follows: [], users: [], connections: [] })
+    assert.deepEqual([plan.imports.length, plan.followingLists.length], [0, 0])
+  })
+})
