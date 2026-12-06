@@ -35,7 +35,7 @@ export function offerConnections(user: UserRow, now: Date): string | null {
   if (!composioOn()) return null
   cacheSet("optin", user.id, { at: now.toISOString() }, 12 * HOURS)
   const lines = SOURCES.map((s, i) => `${i + 1}. ${s.label}: ${s.what}.`)
-  return ["Want better intros? Connect what you'd like me to use (reply 1, 2, both, or SKIP):", ...lines, "Text \"what do you know about me\" anytime to see or remove it."].join("\n")
+  return ["Want better intros? Connect what you'd like me to use (reply 1, 2, both, or SKIP):", ...lines, "You can also send me your contacts: text \"add contacts\" for how.", "Text \"what do you know about me\" anytime to see or remove it."].join("\n")
 }
 
 const ALL = /^\s*(both|all|yes|yeah|yep|sure|ok|okay|y)\b/i
@@ -73,7 +73,7 @@ export function noPathNudge(store: Store, user: UserRow, reply: string): string 
 }
 
 export const WHAT_DO_YOU_KNOW = /^\s*(what do you know( about me)?|what('?s| is) connected|my data|privacy|what can you see)\s*\??\s*$/i
-export const DISCONNECT = /^\s*(disconnect|remove|unlink|stop syncing|delete)\s+(my\s+)?(google|gmail|calendar|eventbrite)\s*[.!]?\s*$/i
+export const DISCONNECT = /^\s*(disconnect|remove|unlink|stop syncing|delete)\s+(my\s+)?(google|gmail|calendar|eventbrite|contacts)\s*[.!]?\s*$/i
 
 export function whatDoYouKnow(store: Store, user: UserRow): string {
   const handles = store.listHandles(user.person_id).map((h) => `${h.platform} @${h.handle}`)
@@ -86,6 +86,8 @@ export function whatDoYouKnow(store: Store, user: UserRow): string {
       ? `Google: connected. ${by("gmail")} people you email, ${by("calendar")} you've met, ${by("contacts")} contacts. Text "disconnect google" to remove it.`
       : "Google: not connected. Text \"connect google\" to add it.",
     accounts.has("eventbrite") ? "Eventbrite: connected (your upcoming tickets). Text \"disconnect eventbrite\" to remove it." : "Eventbrite: not connected. Text \"connect eventbrite\" to add it.",
+    by("phone_contacts") ? `Contacts: ${by("phone_contacts")} from your phone. Text "disconnect contacts" to remove them.` : "Contacts: none yet. Text \"add contacts\" for how.",
+    `X: ${ties.filter((c) => ((c.sources as string[]) ?? []).includes("x_scrape") && c.i_follow && c.follows_me).length} mutuals. Text "sync x" to refresh.`,
     `Your network here: ${ties.length} people.`,
     "I only share your number when both people say yes to an intro.",
   ]
@@ -94,6 +96,10 @@ export function whatDoYouKnow(store: Store, user: UserRow): string {
 
 export async function disconnect(store: Store, user: UserRow, text: string, o: ComposioOptions = {}): Promise<string> {
   const word = (text.match(DISCONNECT)?.[3] ?? "").toLowerCase()
+  if (word === "contacts") {
+    const n = forgetSources(user.id, ["phone_contacts"])
+    return `Removed your phone contacts${n ? ` (${n})` : ""}. Send them again anytime.`
+  }
   const s = SOURCES.find((x) => x.key === word) ?? (/gmail|calendar/.test(word) ? SOURCES[0] : null)
   if (!s) return "Text \"disconnect google\" or \"disconnect eventbrite\"."
   cacheSet("sync-off", `${user.id}:${s.key}`, true, 365 * 24 * HOURS)

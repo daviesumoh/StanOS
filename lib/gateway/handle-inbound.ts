@@ -6,6 +6,8 @@ import { CARD_COMMAND, cardCommand, GROUP_COMMAND, groupCommand, routeCard, rout
 import { CONNECT_GOOGLE, startGoogleConnect } from "@/lib/sync/flow"
 import { CONNECT_EVENTBRITE, startEventbriteConnect } from "@/lib/sync/eventbrite"
 import { resetCommand, testingFresh } from "@/lib/onboarding/reset"
+import { CONTACTS_ASK, CONTACTS_HOW, importContactFiles } from "@/lib/onboarding/contacts"
+import { SYNC_X, syncX } from "@/lib/onboarding/sync-x"
 import { DISCONNECT, WEB_LOGIN, WHAT_DO_YOU_KNOW, disconnect, noPathNudge, offerConnections, routeOptin, routeWebLogin, startWebLogin, whatDoYouKnow } from "@/lib/onboarding/optin"
 import { shortReply, parseHandles } from "@/lib/approval"
 import { hashPassword } from "@/lib/auth/password"
@@ -72,7 +74,9 @@ export async function handleInbound(input: {
 
   let acknowledged = false
   try {
-    const reply = await decideReply({ store, user: created, chatId: chat.id, text: message.text, messenger, now })
+    // A shared contact card or contact list (lib/onboarding/contacts.ts) is answered on its own.
+    const contactsReply = message.files?.length ? await importContactFiles(created, message.files) : null
+    const reply = contactsReply ? { text: contactsReply, introId: null } : await decideReply({ store, user: created, chatId: chat.id, text: message.text, messenger, now })
     const sent = await send(message.from, reply.text)
     acknowledged = true
     store.insertMessage({
@@ -123,6 +127,8 @@ async function decideReply(input: {
   if (reset) return { text: reset, introId: null }
   // Works at any point, sign-up included.
   if (WHAT_DO_YOU_KNOW.test(input.text)) return { text: whatDoYouKnow(input.store, input.user), introId: null }
+  if (CONTACTS_ASK.test(input.text)) return { text: CONTACTS_HOW, introId: null }
+  if (SYNC_X.test(input.text)) return { text: syncX(input.store, input.user, input.now), introId: null }
   // StanOS cards (lib/cards): "my card" / "card for @x", and onboarding someone who scanned one.
   if (CARD_COMMAND.test(input.text)) return { text: cardCommand(input.store, input.user, input.text), introId: null }
   if (GROUP_COMMAND.test(input.text)) return { text: await groupCommand(input.store, input.user, input.text, input.messenger), introId: null }
