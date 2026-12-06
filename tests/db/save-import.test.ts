@@ -240,6 +240,22 @@ describe("saveImport", () => {
     })
   })
 
+  test("a phone in one user's contacts doesn't show another user the handles on that contact card", async () => {
+    await inRollback(async (tx) => {
+      // Alice's card ties a number to an Instagram account; only she knows that tie.
+      await saveImport(tx, importFile({ n: 20, phone: "+14165550120" }, [
+        { id: id(301), name: "Jess Alt", phone: "+14165550121", handles: [["instagram", "jess_alt_demo"]], sources: ["contacts"] },
+      ]))
+      await saveImport(tx, importFile({ n: 21, phone: "+14165550122" }, [
+        { id: id(311), phone: "+14165550121", sources: ["contacts"] },
+      ]))
+      const seen = await tx<{ handle: string }[]>`
+        select h.handle from connections c join handles h on h.person_id = c.person_id
+        where c.user_id = ${id(1021)}`
+      assert.deepEqual(seen.map((r) => r.handle), [], "Bob sees a handle that only Alice's contact card tied to this number")
+    })
+  })
+
   test("a new user already in someone's contacts by phone becomes that person", async () => {
     await inRollback(async (tx) => {
       await tx`update connections set phone = '+14165550186' where user_id = ${seedUser(AVERY)} and person_id = ${seedPerson(MIA)}`
