@@ -3,6 +3,7 @@
 // slow_tool and reminder). When the calendar has an event page in the next 48 hours, StanOS
 // reads it and texts who you can meet there, without being asked.
 
+import { publicUrl } from "@/lib/cards/cards"
 import { cacheGet, cacheSet } from "@/lib/cache"
 import type { Store, UserRow } from "@/lib/db/memory"
 import type { Goal } from "@/lib/ranking/parse-request.ts"
@@ -25,12 +26,13 @@ export const POLL_MS = 20_000
 export async function startGoogleConnect(store: Store, user: UserRow, now: Date, o: ComposioOptions = {}): Promise<string> {
   if (!composioOn(o)) return "Google sync isn't switched on for this StanOS yet."
   cacheSet("sync-off", `${user.id}:google`, null, 1)
-  const [gmail, calendar] = await Promise.all([connectLink(user.id, "gmail", o), connectLink(user.id, "googlecalendar", o)])
+  const back = (app: string) => `${publicUrl()}/connected?app=${app}`
+  const [gmail, calendar] = await Promise.all([connectLink(user.id, "gmail", o, back("gmail")), connectLink(user.id, "googlecalendar", o, back("googlecalendar"))])
   store.enqueueJob({
     kind: "scrape", userId: user.id, runAt: new Date(now.getTime() + POLL_MS).toISOString(),
     payload: { google: { gmail: gmail.accountId, calendar: calendar.accountId, waitUntil: new Date(now.getTime() + 20 * 60_000).toISOString() } } satisfies GoogleJob,
   })
-  return `Connect Google so I can see who you email and meet. Gmail (headers only, never the text): ${gmail.url}\nCalendar: ${calendar.url}\nI'll text you once it's synced.`
+  return `Let's connect your Google, so I can find the people you actually know. I only look at who you email and meet (names and dates), never what you wrote.\nTap to connect Gmail:\n${gmail.url}\nThen Calendar:\n${calendar.url}\nI'll text you as soon as it's synced.`
 }
 
 /** One run of a Google job: wait for sign-in, sync, text the result, schedule the next run. */

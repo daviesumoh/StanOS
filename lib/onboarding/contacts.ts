@@ -6,7 +6,7 @@
 import { parseVcf } from "@/lib/ingest/contacts"
 import { saveContacts } from "@/lib/sync/google"
 
-export const CONTACTS_HOW = "Share your contacts with me: in Contacts, tap Lists, hold \"All Contacts\", tap Export, and send it here. Or share any single contact card. I only use them to know who you have a number for."
+export const CONTACTS_HOW = "Want me to know who's in your phone? I'll use names and numbers only to spot people you already know, and I'll never text them.\n1. Open Contacts and tap Lists (top left)\n2. Press and hold All Contacts, then tap Export\n3. Send the file here\nText \"disconnect contacts\" anytime to remove them."
 export const CONTACTS_ASK = /^\s*(add|import|share|send|sync|upload|connect)\s+(my\s+)?(phone\s+)?contacts\s*[.!?]?\s*$/i
 
 const isVcard = (f: { url: string; mimeType: string | null }) => /vcard|x-vcard|directory/i.test(f.mimeType ?? "") || /\.vcf(\?|$)/i.test(f.url)
