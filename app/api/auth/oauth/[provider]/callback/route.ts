@@ -1,8 +1,8 @@
 import { cookies } from "next/headers"
 import { appOrigin, appUrl } from "@/lib/app-url"
-import { writeSessionCookie } from "@/lib/auth/cookie"
+import { currentUser, writeSessionCookie } from "@/lib/auth/cookie"
 import { finishOAuth, isProvider, providerOn } from "@/lib/auth/oauth"
-import { EmailTakenError, oauthAccount } from "@/lib/auth/store"
+import { EmailTakenError, IdentityTakenError, linkIdentity, oauthAccount } from "@/lib/auth/store"
 
 export const dynamic = "force-dynamic"
 const COOKIE = "stanos_oauth"
@@ -22,11 +22,19 @@ export async function GET(request: Request, { params }: { params: Promise<{ prov
   if (!saved || saved.p !== provider || !code || url.searchParams.get("state") !== saved.state) return fail("expired")
   try {
     const identity = await finishOAuth(provider, code, saved.v, appOrigin(request))
+    // Already signed in: this links the provider to the current account.
+    const current = await currentUser()
+    if (current) {
+      const user = await linkIdentity(current.id, identity.provider, identity.subject)
+      await writeSessionCookie(user)
+      return Response.redirect(appUrl(user.profile.onboarded ? saved.next : `/onboarding?next=${encodeURIComponent(saved.next)}`, request), 303)
+    }
     const { user } = await oauthAccount(identity)
     await writeSessionCookie(user)
     return Response.redirect(appUrl(user.profile.onboarded ? saved.next : `/onboarding?next=${encodeURIComponent(saved.next)}`, request), 303)
   } catch (error) {
     if (error instanceof EmailTakenError) return fail("email-taken")
+    if (error instanceof IdentityTakenError) return fail("identity-taken")
     console.error(`[oauth] ${provider}: ${String(error).slice(0, 200)}`)
     return fail("failed")
   }

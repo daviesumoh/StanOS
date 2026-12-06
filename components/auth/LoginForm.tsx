@@ -18,6 +18,7 @@ const SIGN_IN_ERRORS: Record<string, string> = {
   expired: "That sign-in expired. Try again.",
   failed: "Couldn't finish signing in. Try again.",
   "email-taken": "There's already a StanOS account with that email. Log in with your password.",
+  "identity-taken": "That account is already linked to a different StanOS login.",
 }
 
 export function LoginForm() {
