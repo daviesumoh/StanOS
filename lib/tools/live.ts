@@ -61,8 +61,9 @@ export async function runTool<K extends ToolName>(
   if (name === "search_people" && (deps.embedder || process.env.STANOS_SEARCH === "hybrid")) {
     try {
       return (await searchPeople(ctx, input as ToolInput["search_people"], embedderFor(deps))) as ToolOutput[K]
-    } catch {
+    } catch (error) {
       // The model is an optional dependency; without it, keyword search still works.
+      console.warn(`[search] semantic search unavailable, using keywords: ${String(error).slice(0, 200)}`)
     }
   }
   if (name === "record_outcome") {

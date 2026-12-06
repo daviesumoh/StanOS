@@ -157,7 +157,7 @@ export const network: Network = load()
 // change is logged to data/network-overlay.json and replayed at startup, so a restart keeps
 // them. In memory only under tests or STANOS_PERSIST=0. The Postgres write side replaces this.
 
-type Op = ["person", NetPerson, NetHandle[]] | ["connection", ConnectionWrite] | ["follow", string, string, string] | ["user", UserWrite] | ["forget", string, string[]]
+type Op = ["person", NetPerson, NetHandle[]] | ["connection", ConnectionWrite] | ["follow", string, string, string] | ["user", UserWrite] | ["forget", string, string[]] | ["update", string, PersonPatch]
 const overlayFile = () => path.join(dataDir(), "network-overlay.json")
 const ops: Op[] = []
 const seenOps = new Set<string>() // a re-sync repeats identical writes; log each once
@@ -195,6 +195,7 @@ function replay(): void {
       else if (op[0] === "connection") addConnection(op[1])
       else if (op[0] === "user") addUser(op[1])
       else if (op[0] === "forget") forgetSources(op[1], op[2])
+      else if (op[0] === "update") updatePerson(op[1], op[2])
       else addFollow(op[1], op[2], op[3])
     }
   } finally {
@@ -286,6 +287,19 @@ export function forgetSources(userId: string, sources: string[]): number {
   })
   network.connections.splice(0, network.connections.length, ...kept)
   return n
+}
+
+export type PersonPatch = { bio?: string | null; role?: string | null; org?: string | null; city?: string | null; refreshed_at?: string }
+
+/** Fill in what research found. Only empty fields are set, except bio, which research owns. */
+export function updatePerson(id: string, patch: PersonPatch): void {
+  const p = network.people.find((x) => x.id === id) as unknown as Record<string, unknown> | undefined
+  if (!p) return
+  record(["update", id, patch])
+  for (const [k, v] of Object.entries(patch)) {
+    if (v == null || v === "") continue
+    if (k === "bio" || k === "refreshed_at" || !p[k]) p[k] = v
+  }
 }
 
 /** follower → followed, once. */
