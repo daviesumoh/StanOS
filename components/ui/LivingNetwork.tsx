@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { Minus, Plus, Search, X } from "lucide-react"
+import { ArrowRight, Minus, Plus, Search, X } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
 import type { GraphModel, GraphNode } from "@/components/ui/graph-data"
 import type { LivingModel } from "@/components/ui/living-graph-data"
@@ -645,9 +645,13 @@ export function LivingNetwork({
       {onExpand || href ? (
         <div className="graph-stage-foot">
           {onExpand ? (
-            <button type="button" className="graph-cue" onClick={onExpand}>{label}</button>
+            <button type="button" className="btn btn-primary graph-cue" onClick={onExpand}>
+              <span>{label}</span><ArrowRight aria-hidden="true" />
+            </button>
           ) : (
-            <Link href={href ?? "/connect"} className="graph-cue">{label}</Link>
+            <Link href={href ?? "/connect"} className="btn btn-primary graph-cue">
+              <span>{label}</span><ArrowRight aria-hidden="true" />
+            </Link>
           )}
         </div>
       ) : null}
