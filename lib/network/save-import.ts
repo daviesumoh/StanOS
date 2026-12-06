@@ -48,7 +48,7 @@ type ScrapeSource = "ig_scrape" | "x_scrape"
 export const CONNECTION_SOURCES: Array<Source | ScrapeSource> = [
   "ig_scrape", "x_scrape", "ig_export", "linkedin", "contacts", "manual", "fb_export", "calendar", "gmail", "x_export",
   "tiktok_export", "snapchat_export", "telegram_export", "whatsapp_export", "discord_export",
-  "bluesky", "github", "mastodon", "event", "screenshot", "browser",
+  "bluesky", "github", "mastodon", "event", "screenshot", "browser", "phone_contacts", "imessage",
 ]
 
 // The import says that the user follows someone, not on which platform. The follow is stored

@@ -2,7 +2,7 @@
 // the shapes saveImport and saveFollowingList take. No database here: tests/db covers the save.
 import assert from "node:assert/strict"
 import { describe, test } from "node:test"
-import { planDiskMigration, type DiskNetwork } from "@/lib/network/disk-import"
+import { planDiskMigration, withStoreUsers, type DiskNetwork } from "@/lib/network/disk-import"
 import { parseImport } from "@/lib/network/save-import"
 
 const id = (n: number) => `c0000000-0000-4000-8000-${String(n).padStart(12, "0")}`
@@ -118,6 +118,25 @@ describe("planDiskMigration", () => {
   test("people no user is tied to and nobody follows are counted as unreached", () => {
     const plan = planDiskMigration(network())
     assert.equal(plan.skipped.people_unreached, 2, "Leo and Max")
+  })
+
+  test("a user who exists only in the conversation store is planned with their ties, once", () => {
+    const CARA_USER = id(5), CARA = id(6)
+    const net = withStoreUsers(
+      network({ people: [...network().people, person(CARA, "Cara")], connections: [...network().connections, tie(CARA_USER, MAX)] }),
+      { users: [
+        { id: CARA_USER, person_id: CARA, phone: "+14165550303", name: "Cara", city: null, created_at: at },
+        { id: AVA_USER, person_id: AVA, phone: "+14165550301", name: "Ava", city: null, created_at: at },
+      ] },
+    )
+    const plan = planDiskMigration(net)
+    assert.equal(plan.imports.length, 3, "Ava is in both lists but planned once")
+    const cara = plan.imports.find((i) => (i.users as Array<{ id: string }>)[0].id === CARA_USER)!
+    assert.deepEqual((cara.connections as Array<{ person_id: string }>).map((c) => c.person_id), [MAX])
+  })
+
+  test("a store with no users list adds nothing", () => {
+    assert.equal(withStoreUsers(network(), {}).users.length, 2)
   })
 
   test("an empty network plans nothing", () => {

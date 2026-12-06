@@ -3,7 +3,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 set search_path to public, extensions;
 
-select plan(7);
+select plan(8);
 
 -- Avery -> Jess. Jess's Instagram following list was scraped completely.
 select results_eq(
@@ -39,6 +39,18 @@ select results_eq(
      where friend_id = '10000000-0000-4000-8000-000000000005'$$,
   $$values (2, '2026-11-20 18:00+00'::timestamptz, 5, '2026-11-28 09:00+00'::timestamptz, true)$$,
   'meetings, emails and a contacts source come through for ranking'
+);
+
+-- Contacts shared by text are stored as phone_contacts; they count as contacts too.
+update connections set sources = '{ig_scrape,phone_contacts}'
+ where user_id = '20000000-0000-4000-8000-000000000001'
+   and person_id = '10000000-0000-4000-8000-000000000005';
+
+select is(
+  (select in_contacts from paths_to('20000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000009')
+    where friend_id = '10000000-0000-4000-8000-000000000005'),
+  true,
+  'a friend from contacts shared by text is in the user''s contacts'
 );
 
 -- Avery -> Lena. Lena's X following list stopped early.
