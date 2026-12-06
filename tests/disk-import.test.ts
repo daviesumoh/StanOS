@@ -89,6 +89,15 @@ describe("planDiskMigration", () => {
     assert.equal(plan.skipped.connections_without_source, 1)
   })
 
+  test("a tie's private topics and label are copied with it", () => {
+    const plan = planDiskMigration(network({
+      connections: [tie(AVA_USER, JESS, { sources: ["imessage"], topics: ["hockey"], label: "teammate" }), tie(AVA_USER, KAI)],
+    }))
+    const ties = plan.imports[0].connections as Array<{ person_id: string; topics?: string[]; label?: string | null }>
+    assert.deepEqual(ties.map((c) => [c.person_id, c.topics, c.label]), [[JESS, ["hockey"], "teammate"], [KAI, [], null]])
+    assert.doesNotThrow(() => parseImport(plan.imports[0]))
+  })
+
   test("follows become partial following lists, one per follower and platform, by the followed account's handle", () => {
     const plan = planDiskMigration(network({
       follows: [

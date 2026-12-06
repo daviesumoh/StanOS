@@ -30,6 +30,8 @@ type Contact = {
   dm_count?: number
   met_count?: number
   sources?: string[]
+  topics?: string[]
+  label?: string
 }
 
 /** An import in `npm run ingest`'s shape, for a user identified by phone. */
@@ -46,6 +48,7 @@ function importFile(user: { n: number; phone: string; handles?: Array<[string, s
     connections: contacts.map((c) => ({
       user_id: userId, person_id: c.id, i_follow: c.i_follow ?? false, follows_me: c.follows_me ?? false,
       dm_count: c.dm_count ?? 0, met_count: c.met_count ?? 0, phone: c.phone ?? null, sources: c.sources ?? ["ig_export"],
+      topics: c.topics, label: c.label,
     })),
   })
 }
@@ -199,6 +202,35 @@ describe("saveImport", () => {
       const [priya] = await tx<{ dm_count: number; met_count: number; phone: string; sources: string[] }[]>`
         select dm_count, met_count, phone, sources from connections where user_id = ${id(1007)} and person_id = ${seedPerson(PRIYA)}`
       assert.deepEqual(priya, { dm_count: 3, met_count: 2, phone: "+14165550102", sources: ["contacts", "ig_export"] })
+    })
+  })
+
+  test("a tie's topics and label are saved; a later import's replace them, and an import without them keeps them", async () => {
+    await inRollback(async (tx) => {
+      const user = { n: 12, phone: "+14165550212" }
+      const priya = (x: Partial<Contact>) => importFile(user, [{ id: id(91), handles: [["instagram", "priya_shah_demo"]], sources: ["imessage"], ...x }])
+      const tie = async () => (await tx<{ topics: string[]; label: string | null }[]>`
+        select topics, label from connections where user_id = ${id(1012)} and person_id = ${seedPerson(PRIYA)}`)[0]
+      await saveImport(tx, priya({ topics: ["hockey", "fundraising"], label: "teammate" }))
+      assert.deepEqual(await tie(), { topics: ["hockey", "fundraising"], label: "teammate" })
+      await saveImport(tx, priya({ topics: ["climbing"] }))
+      assert.deepEqual(await tie(), { topics: ["climbing"], label: "teammate" }, "a newer read of the texts replaces the topics; the label stays")
+      await saveImport(tx, priya({ sources: ["ig_export"] }))
+      assert.deepEqual(await tie(), { topics: ["climbing"], label: "teammate" }, "an import with no topics, e.g. an Instagram export, keeps them")
+      await saveImport(tx, priya({ label: "cofounder" }))
+      assert.equal((await tie()).label, "cofounder", "a newer label replaces the old one")
+    })
+  })
+
+  test("two rows of one file that are one person combine their topics, up to 6, and keep the first label", async () => {
+    await inRollback(async (tx) => {
+      await saveImport(tx, importFile({ n: 14, phone: "+14165550214" }, [
+        { id: id(93), handles: [["instagram", "priya_shah_demo"]], topics: ["hockey", "climbing", "rent"], label: "teammate" },
+        { id: id(94), phone: "+14165550102", sources: ["contacts"], topics: ["climbing", "a", "b", "c", "d"], label: "neighbour" },
+      ]))
+      const [tie] = await tx<{ topics: string[]; label: string }[]>`
+        select topics, label from connections where user_id = ${id(1014)} and person_id = ${seedPerson(PRIYA)}`
+      assert.deepEqual(tie, { topics: ["hockey", "climbing", "rent", "a", "b", "c"], label: "teammate" })
     })
   })
 
