@@ -69,6 +69,8 @@ test("a walk that stopped before the end is incomplete, so a missing follow prov
     const list = await followingOf("x", "dev", 1, { apiKey: "k", fetch: f })
     assert.equal(list.complete, false, stopped)
   }
+  const { f } = fakeFetch({ status: 200, body: { success: true, data: { items: [author("a")] } } })
+  assert.equal((await followingOf("x", "dev", 1, { apiKey: "k", fetch: f })).complete, false, "no pagination says nothing about the end")
 })
 
 test("an empty complete list means the account follows no one", async () => {
