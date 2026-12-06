@@ -55,17 +55,30 @@ describe("planDiskMigration", () => {
     assert.equal(holders.length, 2)
   })
 
-  test("email and phone handles are private to one user's contacts and never become shared handles", () => {
+  test("email and phone handles go onto each user's own tie to that person, never into shared handles", () => {
     const plan = planDiskMigration(network({
       handles: [
         ...network().handles,
-        { platform: "email", handle: "jess@example.com", person_id: JESS, url: null },
+        { platform: "email", handle: "Jess@Example.com", person_id: JESS, url: null },
         { platform: "phone", handle: "+14165550399", person_id: JESS, url: null },
+        { platform: "email", handle: "leo@example.com", person_id: LEO, url: null },
       ],
     }))
     const platforms = plan.imports.flatMap((i) => (i.handles as Array<{ platform: string }>).map((h) => h.platform))
     assert.ok(!platforms.includes("email") && !platforms.includes("phone"))
-    assert.equal(plan.skipped.private_handles, 2)
+    const jessTies = plan.imports.flatMap((i) => (i.connections as Array<{ person_id: string; emails: string[]; phone: string | null }>).filter((c) => c.person_id === JESS))
+    assert.deepEqual(jessTies.map((c) => [c.emails, c.phone]), [[["jess@example.com"], "+14165550399"], [["jess@example.com"], "+14165550399"]],
+      "both Ava's and Ben's ties to Jess")
+    assert.equal(plan.skipped.private_handles, 1, "nobody is tied to Leo, so his address has no tie to go on")
+    for (const file of plan.imports) assert.doesNotThrow(() => parseImport(file))
+  })
+
+  test("a tie's own phone wins over a phone handle", () => {
+    const plan = planDiskMigration(network({
+      handles: [...network().handles, { platform: "phone", handle: "+14165550399", person_id: JESS, url: null }],
+      connections: [tie(AVA_USER, JESS, { phone: "+14165550398" })],
+    }))
+    assert.equal((plan.imports[0].connections as Array<{ phone: string }>)[0].phone, "+14165550398")
   })
 
   test("a user whose number is not a phone (an Apple ID email, a web or X sign-in) is skipped and counted", () => {
