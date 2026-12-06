@@ -136,6 +136,7 @@ Primary key `(user_id, provider)`. Since the account id is part of the provider,
 | comment_count | int | Comments either way |
 | like_count | int | |
 | phone | text | From contacts, if known |
+| emails | text[] | Up to 10 lowercase addresses the user has for them, from contacts or Gmail; used to send an intro by email |
 | met_count | int | Past calendar meetings of 8 people or fewer |
 | last_met_at | timestamptz, null | |
 | email_count | int | Emails both ways; only people the user has written to |
@@ -148,7 +149,7 @@ Primary key `(user_id, provider)`. Since the account id is part of the provider,
 
 Primary key `(user_id, person_id)`. Index on `person_id`, and on `phone` where set, so a saved import can match a person by phone. A number matches a StanOS user's own phone or one of the importing user's own contacts, never another user's contact card, which may tie the number to handles only that user knows.
 
-`topics` and `label` are private to the user. `paths_to` doesn't return them, so a friend's tie never shows another user what the two of them talk about. A newer read of the texts replaces both; an import without them keeps the saved ones.
+`topics`, `label`, `phone` and `emails` are private to the user: a contact card's number or address stays on the tie, never in the shared `handles` table. Saving again adds new addresses after the saved ones. `paths_to` doesn't return them, so a friend's tie never shows another user what the two of them talk about. A newer read of the texts replaces both; an import without them keeps the saved ones.
 
 **`requests`**: what the user asked for.
 
