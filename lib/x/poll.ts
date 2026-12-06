@@ -11,9 +11,9 @@ import { XRateLimited, xAccount, xApi, xConnected, xUser } from "./client"
 /** What /api/health shows about X polling (no secrets). */
 // On globalThis: Next bundles instrumentation.ts and the API routes separately, so a module-level
 // object would be a different copy in /api/health than in the poller.
-type Stats = { started: boolean; polls: number; lastPollAt: string | null; lastOkAt: string | null; lastError: string | null; handled: number; lastHandledAt: string | null }
+type Stats = { started: boolean; polls: number; lastPollAt: string | null; lastOkAt: string | null; lastError: string | null; handled: number; lastHandledAt: string | null; newest: { id: string; at: string | null; mine: boolean; group: boolean } | null; lastSeen: string | null }
 const gs = globalThis as unknown as { __stanosXStats?: Stats }
-export const xPollStats: Stats = (gs.__stanosXStats ??= { started: false, polls: 0, lastPollAt: null, lastOkAt: null, lastError: null, handled: 0, lastHandledAt: null })
+export const xPollStats: Stats = (gs.__stanosXStats ??= { started: false, polls: 0, lastPollAt: null, lastOkAt: null, lastError: null, handled: 0, lastHandledAt: null, newest: null, lastSeen: null })
 
 type DmEvent = { id: string; event_type: string; text?: string; sender_id?: string; dm_conversation_id?: string; created_at?: string }
 
@@ -29,6 +29,9 @@ export async function pollOnce(store: Store, f: typeof fetch = fetch): Promise<n
   const last = cacheGet<string>("x-poll", "last") ?? null
   const head = await xApi<{ data?: DmEvent[] }>(`/dm_events?event_types=MessageCreate&max_results=1&${FIELDS}`, {}, f)
   const newest = head.data?.[0]
+  // For /api/health: the newest DM X returns (no text), to tell "nothing new" from "not visible".
+  xPollStats.newest = newest ? { id: newest.id, at: newest.created_at ?? null, mine: newest.sender_id === me.id, group: !/^\d+-\d+$/.test(newest.dm_conversation_id ?? "") } : null
+  xPollStats.lastSeen = last
   // First run: start from now, don't answer the inbox's history.
   if (!last) { cacheSet("x-poll", "last", newest?.id ?? "0", null); return 0 }
   if (!newest || BigInt(newest.id) <= BigInt(last)) return 0

@@ -185,7 +185,11 @@ export function cardCommand(store: Store, owner: UserRow, text: string): string 
 }
 
 const state = (userId: string) => cacheGet<Onboarding>("card-onboard", userId)
-const setState = (userId: string, s: Onboarding | null) => cacheSet("card-onboard", userId, s, s ? 7 * 86_400_000 : 1)
+// A half-finished card sign-up lapses after 2 hours, so a later "hi" isn't read as an answer to it.
+const setState = (userId: string, s: Onboarding | null) => cacheSet("card-onboard", userId, s, s ? 2 * 3_600_000 : 1)
+
+/** Greetings and one-word replies that are never a first name. */
+const NOT_A_NAME = /^(hi+|hey+|hello|yo+|sup|hiya|howdy|ok(ay)?|yes|yeah|yep|no|nope|thanks|thank you|ty|lol|what|who|why|hm+|test(ing)?)$/i
 
 /**
  * Card onboarding, before the rest of the gateway: a scanned code, the name, then YES/NO to the
@@ -213,11 +217,13 @@ export async function routeCard(input: { store: Store; user: UserRow; text: stri
   const s = state(user.id)
   if (!s) return null
   const saved = findCard(s.code)
-  if (!saved) { setState(user.id, null); return null }
+  // Never onboard someone onto their own card (e.g. state left from before they were recognised).
+  if (!saved || saved.owner === user.id) { setState(user.id, null); return null }
 
   if (s.step === "name") {
-    const name = safeFirstName(text.replace(/^(i'?m|my name is|it'?s|this is)\s+/i, "").trim(), "")
-    if (!name || name.length > 30) return { text: "What's your first name?", introId: null }
+    const bare = text.replace(/^(i'?m|my name is|it'?s|this is)\s+/i, "").replace(/[!.?,]+$/, "").trim()
+    const name = NOT_A_NAME.test(bare) ? "" : safeFirstName(bare, "")
+    if (!name || name.length > 30) return { text: "Hey! What's your first name?", introId: null }
     store.renameUser(user.id, name)
     if (saved.kind === "group") {
       const g = await joinGroup({ store, user: { ...user, name }, card: saved, now, messenger })
