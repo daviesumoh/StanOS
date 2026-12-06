@@ -4,7 +4,7 @@ import { accountCredential } from "@/lib/auth/store"
 import { currentUser } from "@/lib/auth/cookie"
 import type { PublicUser } from "@/lib/auth/types"
 import { formatPhone, normalizePhone } from "@/lib/auth/validate"
-import { fillTestProfile, seedTestNetwork, TEST_ACCOUNT_EMAIL } from "@/lib/account/test-network"
+import { fillTestProfile, isTestAccountEmail, seedTestNetwork } from "@/lib/account/test-network"
 import { fixturePerson } from "@/lib/directory"
 import { getStore, type IntroRow, type PersonRow, type RequestRow } from "@/lib/db/memory"
 import { relevantAudience, requesterDraft, requesterIntroStatus } from "@/lib/account/intro-view"
@@ -66,7 +66,7 @@ const readSignedIn = cache(async () => {
   const signedIn = await currentUser()
   if (!signedIn) return null
   // The design test account is only filled with sample people on a developer machine, never in production.
-  const seeded = process.env.NODE_ENV !== "production" && signedIn.email === TEST_ACCOUNT_EMAIL
+  const seeded = process.env.NODE_ENV !== "production" && isTestAccountEmail(signedIn.email)
   const user = seeded ? await fillTestProfile(signedIn) : signedIn
   if (seeded) {
     const row = await linkMessagingAccount(user)

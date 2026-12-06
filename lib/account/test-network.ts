@@ -6,6 +6,11 @@ import type { IntroRow, IntroStatus, PersonRow, Store, UserRow } from "@/lib/db/
 /** The signed-in account the product UI is designed against. */
 export const TEST_ACCOUNT_EMAIL = "rohan.gottipati@gmail.com"
 
+/** True only for the one developer account that gets sample data. */
+export function isTestAccountEmail(email: string | null | undefined): boolean {
+  return (email ?? "").trim().toLowerCase() === TEST_ACCOUNT_EMAIL
+}
+
 const MARKER = "00000000-0000-4000-8000-00000000c001"
 
 const person = {
@@ -60,7 +65,7 @@ const CAST: Cast[] = [
 
 /** Fill blank profile fields so Connect, the sidebar, and onboarding look finished. */
 export async function fillTestProfile(user: PublicUser): Promise<PublicUser> {
-  if (user.email !== TEST_ACCOUNT_EMAIL) return user
+  if (!isTestAccountEmail(user.email)) return user
   const profile = user.profile
   const profileSlug = "rohangottipati" // the test account's public profile slug
   const socials = {
@@ -88,6 +93,8 @@ export async function fillTestProfile(user: PublicUser): Promise<PublicUser> {
  * accounts, intro threads, and a short StanOS thread. Safe to call again.
  */
 export function seedTestNetwork(store: Store, user: UserRow): boolean {
+  // Never write sample data onto anyone else's account, whoever calls this.
+  if (!isTestAccountEmail(user.email)) return false
   if (store.findIntro(MARKER)) {
     refreshDemoPrivacy(store)
     const saved = store.listHandles(user.person_id)

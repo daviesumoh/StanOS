@@ -1,9 +1,23 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
-import { seedTestNetwork } from "@/lib/account/test-network"
+import { isTestAccountEmail, seedTestNetwork } from "@/lib/account/test-network"
 import { createMemoryStore } from "@/lib/db/memory"
 
 describe("test account network", () => {
+  it("never seeds anyone but the developer account", () => {
+    const store = createMemoryStore()
+    const { user } = store.createUser({ phone: "+14165550123" })
+    store.updateUser(user.id, { name: "Someone Else", email: "someone.else@gmail.com" })
+    const row = store.findUserByPhone("+14165550123")
+    assert.ok(row)
+    assert.equal(seedTestNetwork(store, row), false)
+    assert.equal(store.snapshot().intros.length, 0)
+    assert.equal(store.listAccounts(row.id).length, 0)
+    assert.equal(isTestAccountEmail("someone.else@gmail.com"), false)
+    assert.equal(isTestAccountEmail(null), false)
+    assert.equal(isTestAccountEmail("  Rohan.Gottipati@Gmail.com "), true)
+  })
+
   it("fills connections, people, and intro threads once", () => {
     const store = createMemoryStore()
     const { user } = store.createUser({ phone: "+19057515666" })
