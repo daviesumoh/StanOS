@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
-import { isTestAccountEmail, seedTestNetwork } from "@/lib/account/test-network"
+import { TEST_CROWD, isTestAccountEmail, seedTestNetwork } from "@/lib/account/test-network"
+import { STAN_CONNECTORS } from "@/lib/network/stan-people"
 import { createMemoryStore } from "@/lib/db/memory"
 
 describe("test account network", () => {
@@ -53,5 +54,9 @@ describe("test account network", () => {
     assert.match(stan?.body ?? "", /Lena, Avery/)
     assert.equal(snap.messages.find((message) => message.linq_message_id === "seed-jess-2")?.created_at, "2026-12-05T16:03:00.000Z")
     assert.equal(snap.messages.filter((message) => message.intro_id).length > 0, true)
+    assert.equal(snap.handles.filter((handle) => handle.handle.startsWith("stan-")).length, TEST_CROWD + STAN_CONNECTORS.length)
+    assert.equal(snap.people.filter((person) => person.name === "Ruby Lightbourn").length, 1)
+    assert.equal(snap.people.filter((person) => person.name === "Valerie Choe").length, 1)
+    assert.equal(snap.intros.filter((intro) => intro.reason === "Crowd marker.").length, 1)
   })
 })

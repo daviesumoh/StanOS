@@ -1,3 +1,4 @@
+import { STAN_CONNECTORS, STAN_PEOPLE, stanTie } from "@/lib/network/stan-people"
 import { updateProfile } from "@/lib/auth/store"
 import type { PublicUser } from "@/lib/auth/types"
 import type { ProfileInput } from "@/lib/auth/validate"
@@ -110,6 +111,7 @@ export async function seedTestNetwork(store: LiveStore, user: UserRow): Promise<
       (await store.upsertAccount({ userId: user.id, provider: "instagram", externalId: "rohang" }))
     }
     await seedMoreNetwork(store, user)
+    await seedCrowd(store, user)
     return false
   }
 
@@ -330,6 +332,7 @@ export async function seedTestNetwork(store: LiveStore, user: UserRow): Promise<
   say("seed-stan-3", "out", "Lena, Avery at Vercel, and Jordan are waiting on you. Jess is already with Priya. Tara's intro is open.", "2026-12-05T23:41:30.000Z")
 
   await seedMoreNetwork(store, user)
+  await seedCrowd(store, user)
   return true
 }
 
@@ -589,4 +592,125 @@ async function seedMoreNetwork(store: LiveStore, user: UserRow) {
     id: EXTRA_MARKER, friend_id: person.priya, target_id: more.marcus, score: 0.3, status: "skipped", channel: "imessage",
     reason: "Second wave marker.", draft: "",
   }), [])
+}
+
+/** Stan people added beside the example intros. Hidden from Intros; the open asks stay the real ones. */
+export const TEST_CROWD = STAN_PEOPLE.length
+
+const CROWD_MARKER = "00000000-0000-4000-8000-2fffffffffff"
+const CROWD_PLATFORMS = ["instagram", "x", "linkedin", "contacts"] as const
+
+function stanHandle(name: string) {
+  return `stan-${name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`
+}
+
+async function syncStanRoster(store: LiveStore, user: UserRow) {
+  const snap = await store.snapshot()
+  const ricky = snap.people.find((person) => person.name === "Ricky P.")
+  if (ricky) {
+    await store.upsertPerson({ ...ricky, name: "Ricky Patel", bio: "Head of Engineering at Stan", role: "Head of Engineering at Stan" })
+    const handles = await store.listHandles(ricky.id)
+    if (handles.some((handle) => handle.handle === "stan-ricky-p")) {
+      await store.setHandles(ricky.id, handles.map((handle) => ({
+        platform: handle.platform,
+        handle: handle.handle === "stan-ricky-p" ? "stan-ricky-patel" : handle.handle,
+        followers: handle.followers,
+      })))
+    }
+  }
+  if ((await store.snapshot()).people.some((person) => person.name === "Jay Chopra")) return
+  const jay = STAN_PEOPLE.find((person) => person.name === "Jay Chopra")
+  if (!jay) return
+  const index = STAN_PEOPLE.indexOf(jay)
+  const n = index + 1
+  const id = `00000000-0000-4000-8000-3${n.toString(16).padStart(11, "0")}`
+  const request = (await store.listOpenRequests(user.id))[0]
+  if (!request) return
+  await store.upsertPerson({
+    id,
+    name: jay.name,
+    bio: jay.role,
+    city: "Toronto",
+    org: null,
+    role: jay.role,
+    refreshed_at: "2026-12-05T18:00:00.000Z",
+  })
+  await store.setHandles(id, [{ platform: "linkedin", handle: stanHandle(jay.name), followers: null }])
+  await store.insertIntro(intro(user.id, request.id, {
+    id: `00000000-0000-4000-8000-5${n.toString(16).padStart(11, "0")}`,
+    friend_id: null,
+    target_id: id,
+    score: 0.2,
+    status: "skipped",
+    channel: "imessage",
+    reason: stanTie(jay),
+    draft: "",
+  }))
+}
+
+async function seedCrowd(store: LiveStore, user: UserRow) {
+  if (!isTestAccountEmail(user.email)) return
+  if ((await store.snapshot()).people.some((person) => person.name === "Ruby Lightbourn")) {
+    await syncStanRoster(store, user)
+    return
+  }
+  const request = (await store.listOpenRequests(user.id))[0] ?? await store.insertRequest({
+    userId: user.id,
+    text: "Host an event for tech creators in Toronto",
+    goal: { kind: "event", purpose: "Host an event for tech creators in Toronto" },
+  })
+  const connectorId = new Map<string, string>()
+  for (const [index, name] of STAN_CONNECTORS.entries()) {
+    const id = `00000000-0000-4000-8000-4${(index + 1).toString(16).padStart(11, "0")}`
+    connectorId.set(name, id)
+    await store.upsertPerson({
+      id,
+      name,
+      bio: "Mutual connection at Stan.",
+      city: "",
+      org: null,
+      role: "Mutual connection",
+      refreshed_at: "2026-12-05T18:00:00.000Z",
+    })
+    await store.setHandles(id, [{ platform: "mutuals", handle: stanHandle(name), followers: null }])
+  }
+  let firstId = ""
+  for (const [index, person] of STAN_PEOPLE.entries()) {
+    const n = index + 1
+    const id = `00000000-0000-4000-8000-3${n.toString(16).padStart(11, "0")}`
+    if (!firstId) firstId = id
+    const platform = CROWD_PLATFORMS[index % CROWD_PLATFORMS.length]
+    await store.upsertPerson({
+      id,
+      name: person.name,
+      bio: person.role,
+      city: "",
+      org: null,
+      role: person.role,
+      refreshed_at: "2026-12-05T18:00:00.000Z",
+    })
+    await store.setHandles(id, [{ platform, handle: stanHandle(person.name), followers: null }])
+    await store.insertIntro(intro(user.id, request.id, {
+      id: `00000000-0000-4000-8000-5${n.toString(16).padStart(11, "0")}`,
+      friend_id: person.action === "follow" ? null : connectorId.get(person.mutual) ?? null,
+      target_id: id,
+      score: 0.2,
+      status: "skipped",
+      channel: "imessage",
+      reason: stanTie(person),
+      draft: "",
+    }))
+  }
+  if (!(await store.findIntro(CROWD_MARKER))) {
+    await store.insertIntro(intro(user.id, request.id, {
+      id: CROWD_MARKER,
+      friend_id: null,
+      target_id: firstId,
+      score: 0.1,
+      status: "skipped",
+      channel: "imessage",
+      reason: "Crowd marker.",
+      draft: "",
+    }))
+  }
 }

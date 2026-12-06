@@ -160,6 +160,15 @@ export function createPostgresStore(sql: Sql): LiveStore {
       await sql`delete from messages where linq_message_id = ${linqMessageId}`
     },
 
+    async clearStanThread(userId) {
+      const rows = await sql<{ id: string }[]>`
+        delete from messages m
+        using chats c
+        where m.chat_id = c.id and c.user_id = ${userId} and m.intro_id is null
+        returning m.id`
+      return rows.length
+    },
+
     async listMessages(chatId, limit) {
       const rows = await sql<MessageDb[]>`
         select ${messageFields(sql)} from (

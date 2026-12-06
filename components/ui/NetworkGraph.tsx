@@ -29,7 +29,17 @@ const edgeKey = (edge: GraphEdge) => `${edge.a}>${edge.b}`
 const radiusOf = (node: GraphNode) => (node.role === "you" ? 38 : node.role === "connector" ? 27 : 24)
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value))
 
-export function NetworkGraph({ nodes, edges, counts, selected }: { nodes: GraphNode[]; edges: GraphEdge[]; counts: GraphModel["counts"]; selected?: string }) {
+export function NetworkGraph({ nodes, edges, counts, selected, showSheet = true, focus, onSelect }: {
+  nodes: GraphNode[]
+  edges: GraphEdge[]
+  counts: GraphModel["counts"]
+  selected?: string
+  /** The StanOS rail is the side panel, so the person sheet stays closed. */
+  showSheet?: boolean
+  /** Ask or search asked the map to isolate this person. `token` changes on every request. */
+  focus?: { id: string; token: number } | null
+  onSelect?: (id: string) => void
+}) {
   const router = useRouter()
   const [openId, setOpenId] = useState<string | null>(selected && nodes.some((node) => node.id === selected) ? selected : null)
   const [filter, setFilter] = useState<Filter>("all")
@@ -42,6 +52,7 @@ export function NetworkGraph({ nodes, edges, counts, selected }: { nodes: GraphN
   const byId = new Map(nodes.map((node) => [node.id, node]))
 
   const hoverRef = useRef<string | null>(null)
+  const isolateRef = useRef<string | null>(null)
   const openRef = useRef<string | null>(openId)
   const filterRef = useRef<Filter>(filter)
   const queryRef = useRef(query)
@@ -79,6 +90,7 @@ export function NetworkGraph({ nodes, edges, counts, selected }: { nodes: GraphN
       grid.current.style.backgroundPosition = `${x}px ${y}px`
     }
     if (zoomLabel.current) zoomLabel.current.textContent = `${Math.round(k * 100)}%`
+    viewport.current?.setAttribute("data-far", k < 0.7 ? "true" : "false")
   }
 
   function writeEdge(edge: GraphEdge, index: number) {
@@ -124,7 +136,8 @@ export function NetworkGraph({ nodes, edges, counts, selected }: { nodes: GraphN
     for (const [nodeId, element] of nodeRefs.current) {
       const shownNode = visible.has(nodeId)
       const dim = hits ? !hits.has(nodeId) && nodeId !== YOU : false
-      element.style.opacity = !shownNode ? "0.07" : dim ? "0.22" : id && !near.has(nodeId) ? "0.3" : "1"
+      const faded = isolateRef.current && !near.has(nodeId) ? "0.06" : id && !near.has(nodeId) ? "0.3" : "1"
+      element.style.opacity = !shownNode ? "0.07" : dim ? "0.22" : faded
       element.style.pointerEvents = shownNode ? "" : "none"
     }
     edges.forEach((edge) => {
@@ -170,6 +183,7 @@ export function NetworkGraph({ nodes, edges, counts, selected }: { nodes: GraphN
   }
 
   function fit(animate: boolean) {
+    isolateRef.current = null
     const rect = viewport.current?.getBoundingClientRect()
     if (!rect?.width || !rect.height) return
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
@@ -189,15 +203,15 @@ export function NetworkGraph({ nodes, edges, counts, selected }: { nodes: GraphN
     moveCamera({ k, x: (rect.width - width * k) / 2 - (minX - padX) * k, y: (rect.height - height * k) / 2 - (minY - padTop) * k }, animate)
   }
 
-  function centerOn(id: string, animate: boolean) {
+  function centerOn(id: string, animate: boolean, zoom = 0.9) {
     const rect = viewport.current?.getBoundingClientRect()
     const point = points.current.get(id)
     if (!rect || !point) return
-    const k = Math.max(camera.current.k, 0.9)
+    const k = clamp(Math.max(camera.current.k, zoom), MIN_ZOOM, MAX_ZOOM)
     // The sheet is a side panel from 768px up (see .graph-sheet), and a bottom sheet below that.
-    const wide = window.matchMedia("(min-width: 768px)").matches
+    const wide = showSheet && window.matchMedia("(min-width: 768px)").matches
     const room = rect.width - (wide ? SHEET_W + 24 : 0)
-    const down = wide ? 0 : rect.height * 0.3
+    const down = showSheet && !wide ? rect.height * 0.3 : 0
     moveCamera({ k, x: room / 2 - point.x * k, y: (rect.height - down) / 2 - point.y * k }, animate)
   }
 
@@ -225,10 +239,13 @@ export function NetworkGraph({ nodes, edges, counts, selected }: { nodes: GraphN
     moveCamera({ k: k2, x: px - ((px - x) / k) * k2, y: py - ((py - y) / k) * k2 }, true)
   }
 
-  function choose(id: string) {
+  function choose(id: string, zoom = 1.2) {
+    hoverRef.current = null
+    isolateRef.current = id
     setOpenId(id)
     touched.current = true
-    centerOn(id, true)
+    centerOn(id, true, zoom)
+    onSelect?.(id)
   }
 
   useEffect(() => {
@@ -287,6 +304,16 @@ export function NetworkGraph({ nodes, edges, counts, selected }: { nodes: GraphN
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  useEffect(() => {
+    if (!focus?.id || !points.current.has(focus.id)) return
+    hoverRef.current = null
+    isolateRef.current = focus.id
+    setOpenId(focus.id)
+    touched.current = true
+    centerOn(focus.id, true, 1.65)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus?.token])
+
   useLayoutEffect(() => {
     applyAll()
   })
@@ -305,7 +332,7 @@ export function NetworkGraph({ nodes, edges, counts, selected }: { nodes: GraphN
     : []
 
   return (
-    <section className="graph-canvas relative min-w-0 flex-1 overflow-hidden bg-[#f7f7f5]" data-sheet={open ? "true" : "false"}>
+    <section className="graph-canvas relative min-w-0 flex-1 overflow-hidden bg-[#f7f7f5]" data-sheet={showSheet && open ? "true" : "false"}>
       <div ref={grid} className="graph-grid pointer-events-none absolute inset-0" aria-hidden />
       <div
         ref={viewport}
@@ -480,6 +507,7 @@ export function NetworkGraph({ nodes, edges, counts, selected }: { nodes: GraphN
                     </text>
                     {node.tone === "attention" && !node.self ? (
                       <g transform={`translate(${r * 0.74} ${-r * 0.74})`}>
+                        <title>Needs you</title>
                         <circle className="node-ping" r={6} />
                         <circle r={5} fill="#e8890c" stroke="#fff" strokeWidth={1.75} />
                       </g>
@@ -502,18 +530,44 @@ export function NetworkGraph({ nodes, edges, counts, selected }: { nodes: GraphN
             aria-label="Find someone on the map"
             placeholder="Find someone"
             value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            onChange={(event) => {
+              const value = event.target.value
+              setQuery(value)
+              const exact = nodes.find((node) => !node.self && node.name.toLowerCase() === value.trim().toLowerCase())
+              if (exact) choose(exact.id, 1.65)
+            }}
             onKeyDown={(event) => {
               if (event.key === "Escape") {
                 setQuery("")
                 event.currentTarget.blur()
               } else if (event.key === "Enter" && hits[0]) {
-                choose(hits[0].id)
+                choose(hits[0].id, 1.65)
+                setQuery("")
                 event.currentTarget.blur()
               }
             }}
           />
           {query ? <button type="button" aria-label="Clear search" className="graph-search-clear" onClick={() => setQuery("")}><X aria-hidden /></button> : <kbd className="kbd max-md:hidden" aria-hidden>/</kbd>}
+          {needle && hits.length ? (
+            <ul className="graph-search-menu" role="listbox" aria-label="People on the map">
+              {hits.slice(0, 6).map((node) => (
+                <li key={node.id}>
+                  <button
+                    type="button"
+                    role="option"
+                    onMouseDown={(event) => {
+                      event.preventDefault()
+                      choose(node.id, 1.65)
+                      setQuery("")
+                    }}
+                  >
+                    {node.name}
+                    {node.line ? <span>{node.line}</span> : null}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
         </label>
         <div role="group" aria-label="Show routes" className="graph-filters">
           {FILTERS.map((item) => (
@@ -538,8 +592,8 @@ export function NetworkGraph({ nodes, edges, counts, selected }: { nodes: GraphN
         <Legend />
       </div>
 
-      {rendered && open ? (
-        <Sheet
+      {showSheet && rendered && open ? (
+        <MapSheet
           node={open}
           shown={shown}
           counts={counts}
@@ -565,22 +619,42 @@ function Legend() {
   )
 }
 
-function Sheet({ node, shown, counts, onClose, onGo, onView }: {
+export function MapSheet({ node, shown, counts, onClose, onGo, onView, compact = false }: {
   node: GraphNode
   shown: boolean
   counts: GraphModel["counts"]
   onClose: () => void
   onGo: (id: string) => void
   onView: () => void
+  /** A short card on the living graph, instead of the full-height sheet. */
+  compact?: boolean
 }) {
   const profile = profileLink(node.platform, node.handle)
   const handle = node.handle ? node.handle.replace(/^@/, "") : ""
+  const via = node.route.find((step) => step.id !== YOU && step.id !== node.id)
+  if (compact && !node.self) {
+    return (
+      <aside data-open={shown ? "true" : "false"} aria-label={node.name} className="graph-card">
+        <button type="button" aria-label="Close" className="icon-btn graph-card-close" onClick={onClose}><X aria-hidden /></button>
+        <div className="graph-card-top">
+          <Avatar name={node.name} size={36} />
+          <div className="graph-card-copy">
+            <h2 className="graph-card-name">{node.name}</h2>
+            <p className="graph-card-role">{node.line || node.about || "On your graph"}</p>
+          </div>
+        </div>
+        {via ? <p className="graph-card-via">Through <button type="button" className="font-medium text-ink" onClick={() => onGo(via.id)}>{via.name}</button></p> : null}
+        {node.take ? <p className="graph-card-why">{node.take}</p> : null}
+        <button type="button" className="graph-card-link" onClick={onView}>View person</button>
+      </aside>
+    )
+  }
   // A connector with no introduction of their own is summarised, not given an alert-coloured status.
   const summary = node.role === "connector" && node.status.startsWith("Can introduce")
   return (
     <aside data-open={shown ? "true" : "false"} aria-label={`${node.name} on the map`} className="profile-sheet graph-sheet">
       <div className="graph-sheet-head">
-        <span className="graph-sheet-kicker">{node.self ? "Your map" : node.role === "connector" ? "Can introduce you" : "Wants an introduction"}</span>
+        <span className="graph-sheet-kicker">{node.self ? "Your map" : node.role === "connector" ? "Can introduce you" : node.status ? "Introduction" : "Profile"}</span>
         <button type="button" aria-label="Close" className="icon-btn -mr-1.5" onClick={onClose}><X aria-hidden /></button>
       </div>
       <div className="graph-sheet-body">

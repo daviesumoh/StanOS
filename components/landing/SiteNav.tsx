@@ -18,9 +18,11 @@ const MENUS = [
   {
     label: "The app",
     items: [
-      { href: "/inbox", label: "Inbox", detail: "Intros in progress" },
+      { href: "/network", label: "Network", detail: "Your living graph" },
+      { href: "/inbox?view=stan", label: "Ask StanOS", detail: "Find someone on your graph" },
+      { href: "/inbox", label: "Intros", detail: "Intros in progress" },
+      { href: "/inbox?view=asks", label: "Needs you", detail: "Waiting on your yes" },
       { href: "/people", label: "People", detail: "Who you can reach" },
-      { href: "/graph", label: "Graph", detail: "How they connect" },
       { href: "/connect", label: "Connect", detail: "iMessage, X, and exports" },
     ],
   },
@@ -80,7 +82,7 @@ export function SiteNav() {
             </Link>
           )}
           {session ? (
-            <Link href="/inbox" className="hidden items-center gap-2 rounded-full border border-line bg-white px-4 py-2 text-[14px] font-medium text-ink transition-[background-color,transform] duration-150 ease-out hover:bg-page active:scale-[0.97] lg:inline-flex">
+            <Link href="/network" className="hidden items-center gap-2 rounded-full border border-line bg-white px-4 py-2 text-[14px] font-medium text-ink transition-[background-color,transform] duration-150 ease-out hover:bg-page active:scale-[0.97] lg:inline-flex">
               <OpenAppLabel />
             </Link>
           ) : null}
@@ -105,7 +107,7 @@ export function SiteNav() {
       <div className="dropdown-section lg:hidden" data-open={mobile ? "true" : "false"} inert={mobile ? undefined : true}>
         <div className="dropdown-section-inner">
           <div className="max-h-[calc(100svh-4rem-env(safe-area-inset-top,0px))] overflow-y-auto overscroll-contain border-t border-line px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))]">
-          {MENUS.map((menu) => (
+          {MENUS.filter((menu) => session || menu.label !== "The app").map((menu) => (
             <div key={menu.label} className="py-2">
               <p className="px-1 text-[12px] font-semibold text-faint">{menu.label}</p>
               <ul className="mt-1">
@@ -119,13 +121,13 @@ export function SiteNav() {
           ))}
           <div className="mt-2 flex gap-2">
             {session ? (
-              <Link href="/inbox" className="inline-flex h-11 items-center gap-2 rounded-full border border-line px-4 text-[14px] font-medium transition-transform duration-150 ease-out active:scale-[0.97]">
+              <Link href="/network" className="inline-flex h-11 items-center gap-2 rounded-full border border-line px-4 text-[14px] font-medium transition-transform duration-150 ease-out active:scale-[0.97]">
                 <OpenAppLabel />
               </Link>
             ) : (
-              <Link href="/login" onClick={() => setMobile(false)} className="inline-flex h-11 items-center rounded-full border border-line px-4 text-[14px] font-medium">
-                Log in
-              </Link>
+              <a href={LINQ_SMS} onClick={() => setMobile(false)} className="inline-flex h-11 items-center rounded-full border border-line px-4 text-[14px] font-medium">
+                Start in Messages
+              </a>
             )}
           </div>
           </div>
