@@ -7,6 +7,7 @@ import { READY_STATES, type ConnectAction, type ConnectRow } from "@/lib/account
 import { ProviderIcon } from "@/components/ui/WorkspaceVisuals"
 
 const GROUPS: { id: string; title: string; detail: string }[] = [
+  { id: "Calendars", title: "Calendars and email", detail: "Who you actually email and meet: the strongest signal for warm intros. Add as many accounts as you use." },
   { id: "Messaging", title: "Messaging", detail: "Where StanOS talks with you." },
   { id: "Network", title: "Your network", detail: "Sources StanOS searches for introduction routes." },
   { id: "Store", title: "What you're building", detail: "Context StanOS uses when asking on your behalf." },
@@ -14,7 +15,7 @@ const GROUPS: { id: string; title: string; detail: string }[] = [
 
 const LABELS: Record<string, string> = { x: "X", instagram: "Instagram", linkedin: "LinkedIn", contacts: "Contacts", stan: "Stan store" }
 
-export function ConnectView({ accounts, saved, error, xReady }: { accounts: ConnectRow[]; saved?: string; error?: string; xReady: boolean }) {
+export function ConnectView({ accounts, saved, error, xReady, welcome }: { accounts: ConnectRow[]; saved?: string; error?: string; xReady: boolean; welcome?: boolean }) {
   const ready = accounts.filter((account) => READY_STATES.includes(account.state)).length
   return <section className="settings-page">
     <div className="settings-body">
@@ -23,6 +24,7 @@ export function ConnectView({ accounts, saved, error, xReady }: { accounts: Conn
         <p>Bring your network together so StanOS can find the people you can reach, wherever you already know them.</p>
         <p className="mt-3! text-[12px]! tnum">{ready} of {accounts.length} connected</p>
       </header>
+      {welcome ? <p role="status" className="notice"><CircleCheck />You&apos;re in. Last step: connect your calendars and email so StanOS knows who you actually talk to. Skip anything you don&apos;t use. <Link href="/inbox" className="underline">I&apos;m done</Link></p> : null}
       {saved ? <p role="status" className="notice"><CircleCheck />{saved}</p> : null}
       {error ? <p role="alert" className="notice" data-tone="bad"><CircleAlert />{error}</p> : null}
       {GROUPS.map((group) => {
@@ -70,7 +72,11 @@ function DisconnectButton({ provider }: { provider: string }) {
 
 function RowAction({ action, ready, xReady }: { action: ConnectAction; ready: boolean; xReady: boolean }) {
   const tone = ready ? "btn-ghost" : "btn-secondary"
-  if (action.kind === "thread") return <Link href={action.href} className={`btn btn-sm ${tone}`}>{action.label}</Link>
+  if (action.kind === "thread" || action.kind === "link") return <Link href={action.href} className={`btn btn-sm ${tone}`}>{action.label}</Link>
+  if (action.kind === "post") return <form action={action.action} method="post">
+    {Object.entries(action.fields).map(([key, value]) => <input key={key} type="hidden" name={key} value={value} />)}
+    <button type="submit" className={`btn btn-sm ${tone}`} disabled={!xReady} title={xReady ? undefined : "Account connections are currently unavailable."}>{action.label}</button>
+  </form>
   if (action.kind === "x") {
     return <form action="/api/accounts/x/connect" method="post">
       <button type="submit" className={`btn btn-sm ${tone}`} disabled={!xReady} title={xReady ? undefined : "X connection is currently unavailable."}>{action.label}</button>
