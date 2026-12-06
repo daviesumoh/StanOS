@@ -19,7 +19,8 @@
     "save-network": "tsx scripts/save-network.ts",
     "migrate-disk": "tsx scripts/migrate-disk.ts",
     "x-engagements": "tsx scripts/x-engagements.ts",
-    "x-profiles": "tsx scripts/x-profiles.ts"
+    "x-profiles": "tsx scripts/x-profiles.ts",
+    "embed-people": "tsx scripts/embed-people.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
