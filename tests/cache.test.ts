@@ -32,6 +32,14 @@ describe("cache", () => {
     assert.equal(runs, 1)
   })
 
+  it("a key set to null is gone at once, as it is from Postgres after a restart, so remember runs again", async () => {
+    clearCache()
+    cacheSet("t", "cleared", "v", null)
+    cacheSet("t", "cleared", null, 60_000)
+    assert.equal(cacheGet("t", "cleared"), undefined)
+    assert.equal(await remember("t", "cleared", null, async () => "fresh"), "fresh")
+  })
+
   it("survives a restart: cache entries and network writes are saved to disk and replayed", () => {
     // Two separate processes with persistence on, sharing one data/ directory.
     const script = (body: string) => execFileSync("npx", ["tsx", "-e", body], {
