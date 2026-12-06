@@ -136,7 +136,7 @@ Primary key `(user_id, provider)`.
 | sources | text[] | `ig_scrape`, `x_scrape`, `ig_export`, `linkedin`, `contacts`, `manual`, `fb_export`, `calendar`, `gmail`, `x_export`, `tiktok_export`, `snapchat_export`, `telegram_export`, `whatsapp_export`, `discord_export`, `bluesky`, `github`, `mastodon`, `event`, `screenshot`, `browser` |
 | updated_at | timestamptz | |
 
-Primary key `(user_id, person_id)`. Index on `person_id`.
+Primary key `(user_id, person_id)`. Index on `person_id`, and on `phone` where set, so a saved import can match a person by phone.
 
 **`requests`**: what the user asked for.
 

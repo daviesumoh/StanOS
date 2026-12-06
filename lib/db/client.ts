@@ -20,6 +20,9 @@ export function db(): postgres.Sql {
   return globalDb.__stanosDb
 }
 
+/** Gives every later statement in the transaction a 5 second timeout (code 57014 past it). */
+export const limitStatements = (tx: postgres.TransactionSql) => tx`set local statement_timeout = '5s'`
+
 /**
  * Runs one query with a 5 second statement timeout; a query that runs longer fails with
  * code 57014. The timeout is set with SET LOCAL in the query's own transaction, because
@@ -31,7 +34,7 @@ export async function withTimeout<T extends readonly postgres.MaybeRow[]>(
   sql: postgres.Sql | postgres.TransactionSql,
   query: (tx: postgres.TransactionSql) => postgres.PendingQuery<T>,
 ): Promise<T> {
-  const run = (tx: postgres.TransactionSql) => [tx`set local statement_timeout = '5s'`, query(tx)] as const
+  const run = (tx: postgres.TransactionSql) => [limitStatements(tx), query(tx)] as const
   const [, rows] = "savepoint" in sql ? await sql.savepoint(run) : await sql.begin(run)
   return rows as T
 }

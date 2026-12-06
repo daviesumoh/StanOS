@@ -15,7 +15,8 @@
     "ingest": "tsx scripts/ingest.ts",
     "demo:team": "tsx scripts/demo-team.ts",
     "doctor": "tsx scripts/doctor.ts",
-    "composio:check": "tsx scripts/composio-check.ts"
+    "composio:check": "tsx scripts/composio-check.ts",
+    "save-network": "tsx scripts/save-network.ts"
   },
   "dependencies": {
     "@radix-ui/react-checkbox": "^1.4.2",
