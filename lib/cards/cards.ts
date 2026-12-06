@@ -235,7 +235,8 @@ export async function routeCard(input: { store: LiveStore; user: UserRow; text: 
     if (ownsCard(card, user)) return { text: "That's your own card. Show it to someone you meet!", introId: null }
     if (card.kind === "group" && !card.armed) return { text: `${first(card.introTo)} hasn't said yes yet. Try again in a minute.`, introId: null }
     setState(user.id, { code: card.code, step: user.name ? "offer" : "name" })
-    linkScan(user, card, now) // the referral edge exists from the scan, before any answer
+    // The referral edge exists from the scan, before any answer; a new one tells the owner.
+    if (linkScan(user, card, now)) await tellOwnerScanned(card, messenger)
     const owner = first(cardOwner(card)?.personId ?? null, "A friend")
     if (!user.name) return { text: card.kind === "group" ? `Hey! ${owner} wants to put you in a group chat with ${first(card.introTo)}. What's your first name?` : `Hey! ${owner} shared their StanOS card with you. What's your first name?`, introId: null }
     if (card.kind === "group") {
@@ -328,19 +329,45 @@ export async function acceptCard(input: { store: LiveStore; user: UserRow; card:
  * The scan is a referral: the newcomer and the card's owner are linked at once, both ways, as people
  * who met in person (a strong tie for ranking), labelled with the card, and the referral is kept.
  */
-export function linkScan(user: UserRow, card: Card, now: Date): void {
+export function linkScan(user: UserRow, card: Card, now: Date): boolean {
   const owner = network.users.find((u) => u.id === card.owner)
   addUser({ id: user.id, person_id: user.person_id, phone: user.phone, name: user.name })
-  if (!owner) return
+  if (!owner) return false
   // Already connected (say, an imported "cofounder" tie): leave that tie and its label alone.
   const known = network.connections.some((c) => (c.user_id === user.id && c.person_id === owner.person_id) || (c.user_id === owner.id && c.person_id === user.person_id))
-  if (known) return
+  if (known) return false
   const met = { source: "manual", met_count: 1, last_met_at: now.toISOString(), i_follow: true, follows_me: true }
   addConnection({ user_id: user.id, person_id: owner.person_id, ...met, label: `met via ${safeFirstName(owner.name, "their")}'s StanOS card` })
   addConnection({ user_id: owner.id, person_id: user.person_id, ...met, label: "scanned your StanOS card" })
   addFollow(user.person_id, owner.person_id, "manual")
   addFollow(owner.person_id, user.person_id, "manual")
   if (!cacheGet("referred-by", user.id)) cacheSet("referred-by", user.id, { owner: owner.id, code: card.code, at: now.toISOString() }, null)
+  return true
+}
+
+type Referral = { owner: string; code: string; at: string; told?: boolean }
+
+/** The owner hears the moment a new person scans their card (the "who" follows at sign-up). */
+async function tellOwnerScanned(card: Card, messenger: Messenger): Promise<void> {
+  const owner = network.users.find((u) => u.id === card.owner)
+  if (!owner?.phone || isWebUser(owner)) return
+  await messenger.send(owner.phone, "Someone just scanned your StanOS card. I'll text you who they are once they sign up.").catch(() => undefined)
+}
+
+/**
+ * Sign-up finished for someone who came in through a card: the owner gets their name and the
+ * handles they gave (they scanned the owner's card to meet them), once.
+ */
+export async function tellOwnerSignedUp(user: UserRow, handles: Array<{ platform: string; handle: string }>, messenger: Messenger): Promise<void> {
+  const ref = cacheGet<Referral>("referred-by", user.id)
+  if (!ref || ref.told) return
+  const owner = network.users.find((u) => u.id === ref.owner)
+  cacheSet("referred-by", user.id, { ...ref, told: true }, null)
+  if (!owner?.phone || isWebUser(owner)) return
+  const APP: Record<string, string> = { instagram: "ig", x: "x", tiktok: "tiktok", linkedin: "linkedin" }
+  const list = handles.map((h) => `${APP[h.platform] ?? h.platform} @${safePhrase(h.handle, 40)}`).join(", ")
+  const who = safeFirstName(user.name, "The person who scanned your card")
+  await messenger.send(owner.phone, `${who} just finished signing up on StanOS${list ? ` (${list})` : ""}. They're in your network now, as someone you met in person.`).catch(() => undefined)
 }
 
 /** First degree: the scan and the owner's card are both agreement, so the chat opens now; sign-up follows. */

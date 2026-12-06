@@ -2,7 +2,7 @@ import { runAgent } from "@/lib/agent/run"
 import { parseRules, type Goal } from "@/lib/ranking/parse-request.ts"
 import { isNewAsk, mergeGoal } from "@/lib/agent/goal"
 import { SPOT_COMMAND, routeSpot, spotCommand } from "@/lib/intros/spot"
-import { CARD_COMMAND, cardCommand, GROUP_COMMAND, groupCommand, routeCard, routeGroupConsent } from "@/lib/cards/cards"
+import { CARD_COMMAND, cardCommand, GROUP_COMMAND, groupCommand, routeCard, routeGroupConsent, tellOwnerSignedUp } from "@/lib/cards/cards"
 import { CONNECT_GOOGLE, startGoogleConnect } from "@/lib/sync/flow"
 import { CONNECT_EVENTBRITE, startEventbriteConnect } from "@/lib/sync/eventbrite"
 import { CONNECT_OUTLOOK, startOutlookConnect } from "@/lib/sync/outlook"
@@ -293,8 +293,10 @@ async function decideReply(input: {
         })
       }
     }
-    // Sign-up finished this turn: offer what can be connected.
-    const offer = signup.handles?.length || signup.socialsSkipped ? offerConnections(input.user, input.now) : null
+    // Sign-up finished this turn: offer what can be connected, and tell whoever's card brought them in.
+    const finished = Boolean(signup.handles?.length || signup.socialsSkipped)
+    if (finished) await tellOwnerSignedUp({ ...input.user, name: signup.name ?? input.user.name }, signup.handles ?? [], input.messenger)
+    const offer = finished ? offerConnections(input.user, input.now) : null
     return { text: offer ? `${signup.reply}\n\n${offer}` : signup.reply, introId: null }
   }
 
