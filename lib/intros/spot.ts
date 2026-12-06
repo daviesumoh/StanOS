@@ -3,6 +3,7 @@
 // say yes, it opens a group of the three with a line about each. Both agree before any number is
 // shared, as with every intro.
 
+import { degreeOf, underDailyCap } from "@/lib/policy/reach"
 import { randomBytes } from "node:crypto"
 import { cacheGet, cacheSet } from "@/lib/cache"
 import type { Store, UserRow } from "@/lib/db/memory"
@@ -33,6 +34,9 @@ export async function spotCommand(friend: UserRow, text: string, messenger: Mess
   if (!a || !b) return `I need both on StanOS to make the chat. I couldn't find ${!a ? safePhrase(wa ?? "", 30) : safePhrase(wb ?? "", 30)}: try their @handle.`
   if (a.id === b.id) return "Those are the same person."
   if (a.id === friend.id || b.id === friend.id) return "To meet someone yourself, text \"I want to meet @them\"."
+  // You can introduce people you know, not strangers to each other and to you.
+  if (degreeOf(friend.id, a.person_id) !== 1 || degreeOf(friend.id, b.person_id) !== 1) return "I can only introduce people you know. Are you connected with both of them on StanOS?"
+  if (!underDailyCap("spot", friend.id, 10)) return "That's 10 intros today. Try again tomorrow."
   const spot: Spot = { id: randomBytes(6).toString("hex"), friend: friend.id, a: a.id, b: b.id, yes: [] }
   cacheSet("spot", spot.id, spot, DAY)
   const f = safeFirstName(friend.name, "A friend")

@@ -23,7 +23,11 @@ describe("contacts from Gmail", () => {
     const { network } = await import("@/lib/tools/network-data")
     const rohan = network.users.find((u) => u.phone === ROHAN)!
     saveContacts(rohan.id, new Set(), [{ ...contact("gmail", { name: "Maya Artiste", emails: ["maya@glowmakeup.com"] }), email_count: 20 } as never], "gmail")
-    const found = callStub("search_people", { userId: "x", now: new Date() }, { query: "glowmakeup" }) as { people: { name: string; org: string | null; handles: { platform: string }[] }[] }
+    // A stranger can't find someone known only from Rohan's Gmail; Luke (Rohan's friend) can.
+    const stranger = callStub("search_people", { userId: "u-stranger", now: new Date() }, { query: "glowmakeup" }) as { people: unknown[] }
+    assert.equal(stranger.people.length, 0)
+    const lukeId = network.users.find((u) => u.phone === LUKE)!.id
+    const found = callStub("search_people", { userId: lukeId, now: new Date() }, { query: "glowmakeup" }) as { people: { name: string; org: string | null; handles: { platform: string }[] }[] }
     const maya = found.people.find((p) => p.name === "Maya Artiste")
     assert.ok(maya, "found by company")
     assert.equal(maya!.org, "Glowmakeup")

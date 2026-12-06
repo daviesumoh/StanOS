@@ -9,6 +9,7 @@
 //
 // The newcomer joins the network as someone the owner met in person, a strong tie both ways.
 
+import { knownPersonFor, underDailyCap } from "@/lib/policy/reach"
 import { createHash } from "node:crypto"
 import { configuredLine } from "@/lib/linq/number"
 import { cacheGet, cacheSet } from "@/lib/cache"
@@ -108,11 +109,18 @@ const consentKey = (userId: string) => userId
  */
 export async function groupCommand(store: Store, owner: UserRow, text: string, messenger: Messenger): Promise<string> {
   const who = text.match(GROUP_COMMAND)?.[1]?.trim() ?? ""
-  const introTo = findUserPerson(who)
-  if (!introTo) return `I don't know ${safePhrase(who, 40)} yet. Try their @handle.`
+  // Only someone you know, and the same answer for everyone else (it reveals nothing).
+  const introTo = knownPersonFor(owner.id, who, store)
+  if (!introTo) return "I can only start a group with someone you or a friend know on StanOS. Try their @handle."
   const other = network.users.find((u) => u.person_id === introTo)
   if (!other?.phone || other.phone.startsWith("web:")) return `${first(introTo)} isn't on StanOS yet, so I can't add them to a chat.`
   if (other.id === owner.id) return "That's you! Name a friend to make the group with."
+  const pending = cacheGet<{ code: string }>("group-consent", consentKey(other.id))
+  if (pending) {
+    // Theirs: wait. Someone else's: a neutral "later" that doesn't say anyone else asked.
+    return findCard(pending.code)?.owner === owner.id ? `I've already asked ${first(introTo)}. I'll send your QR as soon as they answer.` : `I can't ask ${first(introTo)} right now. Try again in a bit.`
+  }
+  if (!underDailyCap("group", owner.id, 10)) return "That's 10 group asks today. Try again tomorrow."
   const card = makeCard(store, owner, introTo, "group")
   cacheSet("group-consent", consentKey(other.id), { code: card.code }, 2 * 86_400_000)
   await messenger.send(other.phone, `Hi ${first(introTo)}, ${safeFirstName(owner.name)} wants to start a group chat with you and someone they're meeting in person. OK if I share your number with them when they scan ${safeFirstName(owner.name)}'s StanOS code? YES or NO.`)
@@ -173,12 +181,9 @@ export function cardCommand(store: Store, owner: UserRow, text: string): string 
   const who = m?.[3]?.trim()
   let introTo: string | null = null
   if (who) {
-    const handle = who.replace(/^@/, "").toLowerCase()
-    const byHandle = network.handles.find((h) => h.handle.toLowerCase() === handle)?.person_id
-    const byName = network.people.find((p) => p.name?.toLowerCase() === who.toLowerCase() || p.name?.split(/\s+/)[0].toLowerCase() === who.toLowerCase())?.id
-    introTo = byHandle ?? personByHandle("instagram", handle)?.id ?? byName ?? null
-    if (!introTo) return `I don't know ${safePhrase(who, 40)} yet. Try their @handle, or "my card" for a plain card.`
-    if (!network.users.some((u) => u.person_id === introTo)) return `${first(introTo)} isn't on StanOS yet, so I can't ask them. Try "my card" for a plain card.`
+    // Only someone you know who's on StanOS; one answer for everyone else, so it reveals nothing.
+    introTo = knownPersonFor(owner.id, who, store)
+    if (!introTo || !network.users.some((u) => u.person_id === introTo)) return `I can only make an intro card for someone you or a friend know on StanOS. Try "my card" for a plain card.`
   }
   const card = makeCard(store, owner, introTo)
   const about = introTo ? `Whoever scans it gets offered a chat with ${first(introTo)}, and I'll ask ${first(introTo)} first.` : "Whoever scans it gets offered a chat with you."
@@ -288,6 +293,11 @@ export async function acceptCard(input: { store: Store; user: UserRow; card: Car
   const draft = web
     ? `Hi ${first(card.introTo)}, ${first(owner.person_id)} met ${safeFirstName(user.name)} in person and wants to introduce you. If you say yes, I'll send ${safeFirstName(user.name)} your number so they can text you. YES or NO.`
     : targetAskText(store, intro, user.name ?? "someone")
+  // Each scan asks the named person, so scans are capped: 20 a day per card and per person.
+  if (!underDailyCap("card-ask", card.code, 20, now) || !underDailyCap("card-target", card.introTo, 20, now)) {
+    store.updateIntro(intro.id, { status: "expired" })
+    return { text: `${first(card.introTo)} has had a lot of asks today. Try again tomorrow, or text ${first(owner.person_id)} directly.`, introId: id }
+  }
   const result = await sendAsk({ store, intro, to: "target", draft, messenger, now })
   return { text: result.waiting ? result.text : `Asking ${first(card.introTo)}. I'll put you in a chat if they say yes.`, introId: id }
 }

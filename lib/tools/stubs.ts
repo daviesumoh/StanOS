@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto"
+import { isPublicPerson, reach } from "@/lib/policy/reach"
 import { network as seed } from "@/lib/tools/network-data"
 import type {
   FindPathsInput,
@@ -70,6 +71,12 @@ export function toPerson(row: SeedPerson): Person {
   }
 }
 
+/** What anyone may match on: public handles and profile, never email or phone. */
+function publicBlob(row: SeedPerson): string {
+  const handles = (handlesByPerson.get(row.id) ?? []).filter((h) => h.platform !== "email" && h.platform !== "phone").map((h) => h.handle).join(" ")
+  return [row.name, row.bio, row.city, row.org, row.role, handles].filter(Boolean).join(" ").toLowerCase()
+}
+
 function blob(row: SeedPerson): string {
   const handles = (handlesByPerson.get(row.id) ?? []).map((handle) => handle.handle).join(" ")
   return [row.name, row.bio, row.city, row.org, row.role, handles].filter(Boolean).join(" ").toLowerCase()
@@ -84,26 +91,37 @@ function searchPeople(ctx: ToolContext, input: SearchPeopleInput): { people: Per
   const tokens = input.query.toLowerCase().split(/\s+/).filter(Boolean)
   const filters = input.filters
   const friends = new Set(connectionsFor(ctx.userId).map((connection) => connection.person_id))
+  const { map } = reach(ctx.userId)
   const people = seed.people.filter((row) => {
     if (friends.has(row.id)) return false
+    if (!((map.get(row.id) ?? 0) >= 2 || (!map.has(row.id) && isPublicPerson(row.id)))) return false // within reach, or public
     if (filters?.city && row.city?.toLowerCase() !== filters.city.toLowerCase()) return false
     const followers = followerCount(row) ?? 0
     if (filters?.followers_min != null && followers < filters.followers_min) return false
     if (filters?.followers_max != null && followers > filters.followers_max) return false
     if (filters?.platform && !(handlesByPerson.get(row.id) ?? []).some((handle) => handle.platform === filters.platform)) return false
-    const text = blob(row)
+    // Search never returns your own ties (they're my_network), so it matches public text only.
+    const text = publicBlob(row)
     return tokens.every((token) => text.includes(token))
   })
   return { people: people.map(toPerson) }
 }
 
-function lookupPerson(_ctx: ToolContext, input: LookupPersonInput): { people: Person[] } {
+function lookupPerson(ctx: ToolContext, input: LookupPersonInput): { people: Person[] } {
+  const { map, self } = reach(ctx.userId)
   const handle = input.handle?.replace(/^@/, "").toLowerCase()
+  const within = (id: string) => id === self || map.has(id)
+  const PUBLIC_PLATFORMS = new Set(["instagram", "x", "twitter", "tiktok", "linkedin", "youtube", "threads"])
   const people = seed.people.filter((row) => {
-    if (handle) {
-      const handles = handlesByPerson.get(row.id) ?? []
-      if (!handles.some((item) => item.handle === handle)) return false
+    const handles = handlesByPerson.get(row.id) ?? []
+    if (!within(row.id)) {
+      // Beyond reach: only an exact public @handle finds them, and nothing else is matched on
+      // (an email, a company or a role must not confirm a guess about someone's private data).
+      return Boolean(handle) && handles.some((item) => item.handle.toLowerCase() === handle && PUBLIC_PLATFORMS.has(item.platform)) && isPublicPerson(row.id)
     }
+    // An email or phone matches only for your own ties; for friends' people, public handles only.
+    const own = row.id === self || map.get(row.id) === 1
+    if (handle && !handles.some((item) => item.handle.toLowerCase() === handle && (own || PUBLIC_PLATFORMS.has(item.platform)))) return false
     if (input.name && !row.name?.toLowerCase().includes(input.name.toLowerCase())) return false
     if (input.org && !row.org?.toLowerCase().includes(input.org.toLowerCase())) return false
     if (input.role && !`${row.role ?? ""} ${row.bio ?? ""}`.toLowerCase().includes(input.role.toLowerCase())) return false
