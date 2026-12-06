@@ -52,6 +52,12 @@ function personFor(platform: Platform, handle: string, name: string | null): str
   return id
 }
 
+/**
+ * A user's own follows and followers: high enough for a real account (Luke follows ~1,119 on X, and
+ * the old 1,000 cap silently dropped the rest). Target lookups keep their smaller limits.
+ */
+export const USER_NETWORK_LIMIT = 5000
+
 /** Sign-up: who the user follows becomes their connections. Returns how many accounts. */
 export async function scrapeUserFollowing(
   user: { id: string; person_id: string },
@@ -75,7 +81,7 @@ export async function scrapeUserNetwork(
   for (const platform of ["instagram", "x"] as const) {
     const h = handles[platform]
     if (!h) continue
-    const list = await following(platform, norm(h), o.limit ?? 1000, o)
+    const list = await following(platform, norm(h), o.limit ?? USER_NETWORK_LIMIT, o)
     for (const acct of list.following) {
       const pid = personFor(platform, acct.handle, acct.name)
       if (pid === user.person_id) continue
@@ -88,7 +94,7 @@ export async function scrapeUserNetwork(
   let followers = 0, mutuals = 0
   if (handles.x) {
     try {
-      const list = await xFollowers(norm(handles.x), o.limit ?? 1000, o)
+      const list = await xFollowers(norm(handles.x), o.limit ?? USER_NETWORK_LIMIT, o)
       for (const acct of list.following) {
         const pid = personFor("x", acct.handle, acct.name)
         if (pid === user.person_id) continue
