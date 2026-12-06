@@ -219,3 +219,13 @@ insert into person_embeddings (person_id, model, embedding, text_hash) values
   ('10000000-0000-4000-8000-000000000009', 'seed-placeholder',
    (array[1::float8] || array_fill(0::float8, array[383]))::extensions.vector,
    repeat('0', 64));
+
+-- Sam replies to Lena's posts on X, and Lena quoted one of Sam's; both carry an affiliate badge
+-- from the same organisation.
+insert into engagements (from_person_id, to_person_id, platform, kind, count, first_at, last_at, source) values
+  ('10000000-0000-4000-8000-000000000003', '10000000-0000-4000-8000-000000000004', 'x', 'reply', 4, now() - interval '40 days', now() - interval '3 days', 'x_api'),
+  ('10000000-0000-4000-8000-000000000004', '10000000-0000-4000-8000-000000000003', 'x', 'quote', 1, now() - interval '9 days', now() - interval '9 days', 'x_api');
+
+insert into affiliations (person_id, kind, name, key, source) values
+  ('10000000-0000-4000-8000-000000000003', 'organization', 'Toronto Tech Week', 'x:800000099', 'x_api'),
+  ('10000000-0000-4000-8000-000000000004', 'organization', 'Toronto Tech Week', 'x:800000099', 'x_api');
