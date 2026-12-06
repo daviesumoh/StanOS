@@ -1,5 +1,5 @@
 import { linkMessagingAccount } from "@/lib/account/activity"
-import { calendarLink, syncCalendarLink } from "@/lib/account/ics-connect"
+import { calendarLink, queueCalendarLink, syncCalendarLink } from "@/lib/account/ics-connect"
 import { appUrl } from "@/lib/app-url"
 import { currentUser } from "@/lib/auth/cookie"
 import { getStore } from "@/lib/db/memory"
@@ -14,7 +14,8 @@ export async function POST(request: Request) {
   const link = calendarLink(String(form.get("url") ?? ""))
   if (!link) return Response.redirect(appUrl("/connect/apple?error=That+doesn%27t+look+like+a+calendar+link.+It+starts+with+webcal%3A%2F%2F+or+https%3A%2F%2F.", request), 303)
   try {
-    const r = await syncCalendarLink(getStore(), owner.id, link)
+    const r = await syncCalendarLink(getStore(), owner.id, link, new Date(), fetch, [session.email, owner.email].filter((e): e is string => Boolean(e)))
+    queueCalendarLink(getStore(), owner.id, link, new Date())
     return Response.redirect(appUrl(`/connect?saved=ics&events=${r.events}&met=${r.met}`, request), 303)
   } catch {
     return Response.redirect(appUrl("/connect/apple?error=Couldn%27t+read+that+calendar.+Check+it%27s+shared+as+a+public+calendar.", request), 303)

@@ -35,8 +35,10 @@ export async function completeComposioConnect(store: Store, state: string, brows
   if (!state || state !== browserState) return null
   const a = cacheGet<Attempt>("composio-connect", state)
   if (!a || !store.findUserById(a.userId)) return null
+  cacheSet("composio-connect", state, null, 1) // claimed: a second callback can't also finish it
   if ((await accountStatus(a.accountId, o).catch(() => "UNKNOWN")) !== "ACTIVE") return null
-  cacheSet("composio-connect", state, null, 1)
+  // Connecting again lifts an earlier "disconnect google" / "disconnect outlook".
+  cacheSet("sync-off", `${a.userId}:${a.toolkit === "outlook" ? "outlook" : "google"}`, null, 1)
   store.upsertAccount({ userId: a.userId, provider: `${WEB_TOOLKITS[a.toolkit].provider}:${a.accountId}`, externalId: a.accountId })
   const runAt = new Date(now.getTime() + POLL_MS).toISOString()
   // The same jobs as connecting by text: they sync, text the user what they found, and re-sync.

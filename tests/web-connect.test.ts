@@ -52,3 +52,36 @@ describe("web connect", () => {
     assert.deepEqual(rows.filter((r) => r.group === "Calendars").map((r) => r.name), ["Gmail", "Google Calendar", "Outlook", "Apple Calendar"])
   })
 })
+
+describe("web connect review fixes", () => {
+  it("one Gmail stays one account after its first sync; an old disconnect is lifted; disconnect removes it", async () => {
+    const { createMemoryStore } = await import("@/lib/db/memory")
+    const { startComposioConnect, completeComposioConnect, connectedCounts } = await import("@/lib/account/composio-connect")
+    const { cacheSet, cacheGet } = await import("@/lib/cache")
+    const { disconnect } = await import("@/lib/onboarding/optin")
+    const store = createMemoryStore()
+    const { user } = store.createUser({ phone: "+14165550902" })
+    cacheSet("sync-off", `${user.id}:google`, true, 60_000) // texted "disconnect google" before
+    const s = await startComposioConnect(user.id, "gmail", "https://stanos.example")
+    await completeComposioConnect(store, s.state, s.state, new Date())
+    assert.equal(cacheGet("sync-off", `${user.id}:google`), null)
+    const account = store.listAccounts(user.id)[0].external_id
+    store.upsertAccount({ userId: user.id, provider: `gmail:${account}`, externalId: account }) // what runGoogleJob writes
+    assert.equal(connectedCounts(store.listAccounts(user.id)).gmail, 1)
+    assert.match(await disconnect(store, user, "disconnect google"), /Google is disconnected/)
+    assert.equal(cacheGet("sync-off", `${user.id}:google`), true)
+  })
+
+  it("an Apple calendar's owner isn't their own contact", async () => {
+    const { syncCalendarLink } = await import("@/lib/account/ics-connect")
+    const { createMemoryStore } = await import("@/lib/db/memory")
+    const { network } = await import("@/lib/tools/network-data")
+    const ev = (i: number, who: string) => `BEGIN:VEVENT\nUID:${i}\nDTSTART:2026110${i}T150000Z\nSUMMARY:Coffee\nORGANIZER;CN=Me:mailto:me@icloud.com\nATTENDEE;CN=${who}:mailto:${who.toLowerCase()}@example.com\nATTENDEE;CN=Me:mailto:me@icloud.com\nEND:VEVENT`
+    const ics = `BEGIN:VCALENDAR\n${[ev(1, "Ann"), ev(2, "Bo"), ev(3, "Cy")].join("\n")}\nEND:VCALENDAR`
+    const store = createMemoryStore()
+    const r = await syncCalendarLink(store, "u-ics", new URL("https://p01-caldav.icloud.com/published/2/x"), new Date("2026-12-06"), (async () => ({ ok: true, status: 200, text: async () => ics })) as unknown as typeof fetch)
+    assert.equal(r.met, 3)
+    const names = network.connections.filter((c) => c.user_id === "u-ics").map((c) => network.people.find((p) => p.id === c.person_id)?.name)
+    assert.ok(!names.includes("Me"), `owner excluded: ${names}`)
+  })
+})

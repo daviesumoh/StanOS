@@ -4,7 +4,9 @@
 
 import { calendarContacts, upcomingEventLinks, type IcsEvent } from "@/lib/ingest/calendar.ts"
 import { contact, type Contact } from "@/lib/ingest/types.ts"
-import { accountStatus, proxyGet, type ComposioOptions } from "./composio"
+import { accountStatus, composioOn, connectLink, proxyGet, type ComposioOptions } from "./composio"
+import { cacheSet } from "@/lib/cache"
+import { publicUrl } from "@/lib/cards/cards"
 import type { Store, UserRow } from "@/lib/db/memory"
 import type { Messenger } from "@/lib/intros/flow"
 import { RESYNC_MS, syncOff, tellAboutEvent } from "./flow"
@@ -42,12 +44,19 @@ export async function outlookSync(userId: string, account: string, now = new Dat
     page = await proxyGet(userId, account, next, {}, o)
   }
   // Calendar: a year back, two weeks ahead.
-  const cal = await proxyGet<{ value?: Ev[] }>(userId, account, `${GRAPH}/me/calendarView`, {
+  const evs: Ev[] = []
+  let cal = await proxyGet<{ value?: Ev[]; "@odata.nextLink"?: string }>(userId, account, `${GRAPH}/me/calendarView`, {
     startDateTime: new Date(now.getTime() - 365 * 86_400_000).toISOString(), endDateTime: new Date(now.getTime() + 14 * 86_400_000).toISOString(),
     $select: "subject,start,end,isCancelled,location,bodyPreview,webLink,attendees,organizer", $top: 500,
   }, o)
+  for (let pages = 0; pages < 10; pages++) {
+    evs.push(...(cal.value ?? []))
+    const next = cal["@odata.nextLink"]
+    if (!next) break
+    cal = await proxyGet(userId, account, next, {}, o)
+  }
   const person = (a?: Addr) => (a?.emailAddress?.address ? { email: a.emailAddress.address.toLowerCase(), name: a.emailAddress.name ?? null, partstat: null } : null)
-  const events: IcsEvent[] = (cal.value ?? []).map((e) => ({
+  const events: IcsEvent[] = evs.map((e) => ({
     uid: null, summary: e.subject ?? null, start: iso(e.start?.dateTime), end: iso(e.end?.dateTime), location: e.location?.displayName ?? null,
     description: e.bodyPreview ?? null, url: null, status: e.isCancelled ? "CANCELLED" : null, organizer: person(e.organizer),
     attendees: (e.attendees ?? []).map(person).filter((p): p is NonNullable<typeof p> => Boolean(p)),
@@ -66,17 +75,28 @@ export type OutlookJob = { outlook: { account: string; synced?: boolean; told?: 
 export const isOutlookJob = (p: unknown): p is OutlookJob => Boolean(p && typeof p === "object" && "outlook" in (p as object))
 
 export async function runOutlookJob(store: Store, user: UserRow, job: OutlookJob, now: Date, messenger: Messenger, o: ComposioOptions = {}): Promise<void> {
-  if (syncOff(user.id, "outlook" as never)) return
+  if (syncOff(user.id, "outlook")) return
   const j = job.outlook
   const status = await accountStatus(j.account, o).catch(() => "UNKNOWN")
   if (["FAILED", "EXPIRED", "REVOKED"].includes(status)) return
   const told = new Set(j.told ?? [])
+  let ok = false
   try {
     if (status !== "ACTIVE") return
     const r = await outlookSync(user.id, j.account, now, o)
     if (!j.synced) await messenger.send(user.phone, `Outlook is synced: ${r.emailed} people you've emailed, ${r.met} you've met. I'll keep it up to date.`).catch(() => undefined)
+    ok = true
     for (const ev of r.upcoming.filter((e) => !told.has(e.url)).slice(0, 1)) { told.add(ev.url); await tellAboutEvent(store, user, ev.url, now, messenger) }
   } catch (e) { console.warn(`[outlook] ${String(e).slice(0, 160)}`) } finally {
-    store.enqueueJob({ kind: "scrape", userId: user.id, runAt: new Date(now.getTime() + RESYNC_MS).toISOString(), payload: { outlook: { ...j, synced: j.synced || status === "ACTIVE", told: [...told] } } satisfies OutlookJob })
+    if (!syncOff(user.id, "outlook")) store.enqueueJob({ kind: "scrape", userId: user.id, runAt: new Date(now.getTime() + RESYNC_MS).toISOString(), payload: { outlook: { ...j, synced: j.synced || ok, told: [...told] } } satisfies OutlookJob })
   }
+}
+
+/** "connect outlook" by text, or option 2 in the offer: a Composio link and the sync job. */
+export async function startOutlookConnect(store: Store, user: UserRow, now: Date, o: ComposioOptions = {}): Promise<string> {
+  if (!composioOn(o)) return "Outlook isn't switched on for this StanOS yet."
+  cacheSet("sync-off", `${user.id}:outlook`, null, 1)
+  const link = await connectLink(user.id, "outlook", o, `${publicUrl()}/connected?app=outlook`)
+  store.enqueueJob({ kind: "scrape", userId: user.id, runAt: new Date(now.getTime() + 60_000).toISOString(), payload: { outlook: { account: link.accountId } } satisfies OutlookJob })
+  return `Let's connect Outlook, so I can find the people you actually know. I only look at who you email and meet (names and dates), never what you wrote.\nTap to connect:\n${link.url}\nI'll text you as soon as it's synced.`
 }

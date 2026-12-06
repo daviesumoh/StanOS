@@ -1,4 +1,5 @@
 import type { Messenger } from "@/lib/intros/flow"
+import { isIcsJob, runIcsJob } from "@/lib/account/ics-connect"
 import { isOutlookJob, runOutlookJob } from "@/lib/sync/outlook"
 import { isResearchJob, queueResearch, researchNetwork, researchSummary } from "@/lib/enrich/research"
 import { getStore } from "@/lib/db/memory"
@@ -51,6 +52,11 @@ async function runDueOnce(store: Store, messenger: Messenger, now: Date): Promis
       continue
     }
     // Google sync (lib/sync/flow.ts) texts its own results and schedules its next run.
+    if (job.kind === "scrape" && isIcsJob(job.payload)) {
+      store.completeJob(job.id, now.toISOString())
+      await runIcsJob(store, user.id, job.payload, now).catch(() => undefined)
+      continue
+    }
     if (job.kind === "scrape" && isOutlookJob(job.payload)) {
       store.completeJob(job.id, now.toISOString())
       await runOutlookJob(store, user, job.payload, now, messenger).catch(() => undefined)

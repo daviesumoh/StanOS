@@ -41,7 +41,7 @@ describe("opt-in onboarding", () => {
     assert.doesNotMatch(await say(me, "sam@example.com"), /password/i)
     const done = await say(me, "skip")
     assert.match(done, /Want better intros\?[^]*\n1\. Google: who you email and meet \(names and dates only, never what you wrote\)/)
-    assert.match(done, /2\. Eventbrite: your upcoming tickets/)
+    assert.match(done, /3\. Eventbrite: your upcoming tickets/)
     const links = await say(me, "both")
     assert.match(links, /connect\.example\/gmail/)
     assert.match(links, /connect\.example\/googlecalendar/)
@@ -110,7 +110,7 @@ describe("opt-in answers", () => {
       assert.equal(await routeOptin(store, user, t, new Date()), null, t)
     }
     offerConnections(user, new Date())
-    assert.match(await routeOptin(store, user, "2", new Date()) ?? "", /connect\.example\/eventbrite/)
+    assert.match(await routeOptin(store, user, "3", new Date()) ?? "", /connect\.example\/eventbrite/)
   })
 })
 
@@ -121,7 +121,7 @@ describe("offer option 3", () => {
     const store = createMemoryStore()
     const user = { id: "u-three", person_id: "p-three", phone: "+1", name: "T" } as never
     offerConnections(user, new Date())
-    assert.match(await routeOptin(store, user, "3", new Date()) ?? "", /^Want me to know who's in your phone\?/)
+    assert.match(await routeOptin(store, user, "4", new Date()) ?? "", /^Want me to know who's in your phone\?/)
     offerConnections(user, new Date())
     const all = await routeOptin(store, user, "all", new Date()) ?? ""
     assert.match(all, /connect\.example\/gmail[^]*connect\.example\/eventbrite[^]*Open Contacts and tap Lists/)
