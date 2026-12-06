@@ -20,12 +20,14 @@ export function AuthLayout({
   children: ReactNode
 }) {
   return (
-    <div className="min-h-screen bg-page text-ink">
-      <header className="flex h-16 items-center justify-between px-5 md:px-8">
-        <Link href="/" aria-label="StanOS">
-          <Lockup size={30} />
-        </Link>
-        {action}
+    <div className="min-h-svh bg-page text-ink">
+      <header className="px-5 pt-[env(safe-area-inset-top,0px)] md:px-8">
+        <div className="flex h-16 items-center justify-between">
+          <Link href="/" aria-label="StanOS">
+            <Lockup size={30} />
+          </Link>
+          {action}
+        </div>
       </header>
       <main className="pane-in mx-auto grid w-full max-w-6xl items-start gap-8 px-5 pb-16 md:px-8 lg:grid-cols-[minmax(0,1fr)_28rem] lg:gap-16 lg:pt-4">
         <section className="lg:sticky lg:top-8">
@@ -57,7 +59,7 @@ export function ProfilePreview({ profile }: { profile: Profile & { email?: strin
 
   return (
     <div className="mt-8 max-w-md rounded-[28px] border border-line bg-white p-5">
-      <div className="flex items-center gap-2 text-[12px] text-mute">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-mute">
         <span className="font-medium text-ink">{you}</span>
         <span className="h-px w-8 bg-imessage" />
         <span>A friend</span>

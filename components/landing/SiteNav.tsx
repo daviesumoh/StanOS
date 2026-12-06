@@ -44,8 +44,8 @@ export function SiteNav() {
   }, [])
 
   return (
-    <header className="sticky top-0 z-40 border-b border-line bg-white">
-      <div className="flex h-16 items-center gap-6 px-5 md:px-8">
+    <header className="sticky top-0 z-40 border-b border-line bg-white pt-[env(safe-area-inset-top,0px)]">
+      <div className="flex h-16 items-center gap-3 px-4 sm:gap-6 sm:px-5 md:px-8">
         <Link href="/" aria-label="StanOS" className="flex shrink-0 items-center">
           <Lockup size={30} />
         </Link>
@@ -84,7 +84,7 @@ export function SiteNav() {
               <OpenAppLabel />
             </Link>
           ) : null}
-          <a href={LINQ_SMS} className="rounded-full bg-ink px-4 py-2 text-[14px] font-medium text-white transition-transform duration-150 ease-out active:scale-[0.98]">
+          <a href={LINQ_SMS} className="inline-flex h-11 items-center rounded-full bg-ink px-4 text-[14px] font-medium text-white transition-transform duration-150 ease-out active:scale-[0.98]">
             Text
           </a>
           <button
@@ -92,7 +92,7 @@ export function SiteNav() {
             aria-expanded={mobile}
             aria-label="Menu"
             onClick={() => setMobile((value) => !value)}
-            className="flex h-9 w-9 items-center justify-center rounded-full border border-line lg:hidden"
+            className="flex size-11 items-center justify-center rounded-full border border-line lg:hidden"
           >
             <span className="flex w-3.5 flex-col gap-[3px]">
               <span className="h-px bg-ink" />
@@ -104,14 +104,14 @@ export function SiteNav() {
       </div>
       <div className="dropdown-section lg:hidden" data-open={mobile ? "true" : "false"} inert={mobile ? undefined : true}>
         <div className="dropdown-section-inner">
-          <div className="border-t border-line px-5 py-4">
+          <div className="max-h-[calc(100svh-4rem-env(safe-area-inset-top,0px))] overflow-y-auto overscroll-contain border-t border-line px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))]">
           {MENUS.map((menu) => (
             <div key={menu.label} className="py-2">
               <p className="px-1 text-[12px] font-semibold text-faint">{menu.label}</p>
               <ul className="mt-1">
                 {menu.items.map((item) => (
                   <li key={item.href}>
-                    <NavLink item={item} className="block rounded-lg px-1 py-2" onPick={() => setMobile(false)} />
+                    <NavLink item={item} className="block rounded-lg px-1 py-2.5" onPick={() => setMobile(false)} />
                   </li>
                 ))}
               </ul>
@@ -119,11 +119,11 @@ export function SiteNav() {
           ))}
           <div className="mt-2 flex gap-2">
             {session ? (
-              <Link href="/inbox" className="inline-flex items-center gap-2 rounded-full border border-line px-4 py-2 text-[14px] font-medium transition-transform duration-150 ease-out active:scale-[0.97]">
+              <Link href="/inbox" className="inline-flex h-11 items-center gap-2 rounded-full border border-line px-4 text-[14px] font-medium transition-transform duration-150 ease-out active:scale-[0.97]">
                 <OpenAppLabel />
               </Link>
             ) : (
-              <Link href="/login" onClick={() => setMobile(false)} className="inline-flex rounded-full border border-line px-4 py-2 text-[14px] font-medium">
+              <Link href="/login" onClick={() => setMobile(false)} className="inline-flex h-11 items-center rounded-full border border-line px-4 text-[14px] font-medium">
                 Log in
               </Link>
             )}

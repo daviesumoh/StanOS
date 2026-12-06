@@ -47,8 +47,7 @@ describe("web connect", () => {
     const rows = connectionRows(user, [{ user_id: "u", provider: "gmail:ca_1", external_id: "ca_1", status: "active", connected_at: "" }] as never)
     const gmail = rows.find((r) => r.name === "Gmail")!
     assert.equal(gmail.group, "Calendars")
-    assert.equal(gmail.action, "Add another")
-    assert.deepEqual(gmail.post, { action: "/api/accounts/composio/connect", fields: { toolkit: "gmail" } })
+    assert.deepEqual(gmail.action, { kind: "post", label: "Add another", action: "/api/accounts/composio/connect", fields: { toolkit: "gmail" } })
     assert.deepEqual(rows.filter((r) => r.group === "Calendars").map((r) => r.name), ["Gmail", "Google Calendar", "Outlook", "Apple Calendar"])
   })
 })

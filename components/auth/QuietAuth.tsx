@@ -15,14 +15,16 @@ export function QuietAuth({
 }) {
   return (
     <div className="relative flex min-h-dvh flex-col bg-white text-ink">
-      <header className="flex h-16 items-center px-5 md:px-8">
-        <Link href="/" aria-label="StanOS" className="flex shrink-0 items-center">
-          <Lockup size={30} />
-        </Link>
+      <header className="px-5 pt-[env(safe-area-inset-top,0px)] md:px-8">
+        <div className="flex h-16 items-center">
+          <Link href="/" aria-label="StanOS" className="flex shrink-0 items-center">
+            <Lockup size={30} />
+          </Link>
+        </div>
       </header>
       <Ribbon />
-      <div className="relative z-10 m-auto w-full max-w-[400px] px-5 py-8">
-        <div className="pane-in rounded-[28px] bg-white px-8 py-8 shadow-[0_28px_70px_-36px_rgba(27,23,48,0.45)]">
+      <div className="relative z-10 m-auto w-full max-w-[400px] px-4 py-8 sm:px-5">
+        <div className="pane-in rounded-[28px] bg-white px-5 py-7 shadow-[0_28px_70px_-36px_rgba(27,23,48,0.45)] sm:px-8 sm:py-8">
           <h1 className="text-center text-[22px] font-semibold tracking-[-0.03em]">{title}</h1>
           {lede ? <p className="mx-auto mt-2 max-w-[32ch] text-center text-[13px] leading-5 text-mute">{lede}</p> : null}
           <div className="mt-6">{children}</div>
@@ -37,7 +39,7 @@ function Ribbon() {
   return (
     <svg
       aria-hidden
-      className="pointer-events-none fixed left-1/2 top-1/2 h-[240px] w-[160%] -translate-x-1/2 -translate-y-1/2"
+      className="pointer-events-none fixed left-0 top-1/2 h-[240px] w-screen -translate-y-1/2"
       viewBox="0 0 1600 240"
       preserveAspectRatio="none"
     >

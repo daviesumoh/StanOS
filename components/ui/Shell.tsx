@@ -75,7 +75,7 @@ export function Shell({
             <Link href="/" aria-label="StanOS" className="pl-1">
               <Lockup size={30} />
             </Link>
-            <SidebarTrigger className="size-9 rounded-lg text-mute" />
+            <SidebarTrigger className="size-11 rounded-lg text-mute" />
           </div>
           <div className="min-h-0 flex-1 md:py-2 md:pr-2">
             <div className="workspace-frame flex h-full min-w-0 overflow-hidden bg-white md:rounded-xl">
@@ -140,11 +140,11 @@ function AccountMenu({
               </DropdownMenuLabel>
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
-            <DropdownMenuItem className="h-8 rounded-md text-[13px]" render={<Link href={`/onboarding?next=${encodeURIComponent(path)}`} />}>
+            <DropdownMenuItem className="h-11 rounded-md text-[13px] md:h-8" render={<Link href={`/onboarding?next=${encodeURIComponent(path)}`} />}>
               <UserRound />
               Profile
             </DropdownMenuItem>
-            <DropdownMenuItem className="h-8 rounded-md text-[13px]" onClick={onSignOut}>
+            <DropdownMenuItem className="h-11 rounded-md text-[13px] md:h-8" onClick={onSignOut}>
               <LogOut />
               Log out
             </DropdownMenuItem>

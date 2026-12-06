@@ -49,8 +49,21 @@ describe("connection labels", () => {
       { user_id: "u", provider: "stan", external_id: "https://stan.store/review", status: "active", connected_at: "now" },
     ])
     assert.equal(connected.find((row) => row.name === "X")?.state, "Account connected")
+    assert.equal(connected.find((row) => row.name === "X")?.disconnect, "x")
+    assert.equal(connected.find((row) => row.name === "X")?.action.kind, "x")
     assert.equal(connected.find((row) => row.name === "Stan store")?.state, "Store link saved")
-    assert.equal(connectionRows(user, [{ user_id: "u", provider: "x", external_id: "ca_x", status: "revoked", connected_at: "now" }]).find((row) => row.name === "X")?.state, "Profile added")
+    assert.equal(connected.find((row) => row.name === "Stan store")?.disconnect, "stan")
+    const revoked = connectionRows(user, [{ user_id: "u", provider: "x", external_id: "ca_x", status: "revoked", connected_at: "now" }])
+    assert.equal(revoked.find((row) => row.name === "X")?.state, "Profile added")
+    assert.equal(revoked.find((row) => row.name === "X")?.disconnect, null)
+  })
+
+  it("revoking a connection hides it from the active list", () => {
+    const store = createMemoryStore()
+    const { user } = store.createUser({ phone: "+14165550198" })
+    store.upsertAccount({ userId: user.id, provider: "x", externalId: "ca_x" })
+    assert.equal(store.revokeAccount(user.id, "x")?.status, "revoked")
+    assert.deepEqual(store.listAccounts(user.id), [])
   })
 })
 

@@ -8,7 +8,7 @@ import { SiteNav } from "@/components/landing/SiteNav"
 
 export function Home() {
   return (
-    <div className="min-h-screen bg-page text-ink">
+    <div className="min-h-svh bg-page text-ink">
       <SiteNav />
       <IntroStage />
       <section className="px-2.5 py-3 md:px-4">
@@ -28,8 +28,8 @@ export function Home() {
       <PairStage />
       <SceneStage />
       <footer className="mt-20 bg-white">
-        <div className="mx-auto grid max-w-[1120px] items-start gap-10 px-6 py-16 sm:grid-cols-2 md:grid-cols-[auto_1fr_1fr_1fr_1fr] md:gap-12 md:px-8 md:py-20">
-          <Link href="/" aria-label="StanOS">
+        <div className="mx-auto grid max-w-[1120px] items-start gap-10 px-6 py-16 text-center sm:grid-cols-2 sm:text-left md:grid-cols-[auto_1fr_1fr_1fr_1fr] md:gap-12 md:px-8 md:py-20">
+          <Link href="/" aria-label="StanOS" className="mx-auto w-fit sm:mx-0">
             <Lockup size={28} />
           </Link>
           <FooterColumn title="Product" items={PAGE} />
@@ -40,11 +40,11 @@ export function Home() {
             <a href={LINQ_SMS} className="mt-4 block text-[14px] font-medium leading-8 text-ink hover:text-teal">
               {LINQ_NUMBER_DISPLAY}
             </a>
-            <p className="max-w-[24ch] text-[14px] leading-6 text-mute">The first reply asks for Instagram and X.</p>
+            <p className="mx-auto max-w-[24ch] text-[14px] leading-6 text-mute sm:mx-0">The first reply asks for Instagram and X.</p>
           </div>
         </div>
         <div className="border-t border-line">
-          <div className="mx-auto flex max-w-[1120px] items-center justify-between px-6 py-5 text-[13px] text-faint md:px-8">
+          <div className="mx-auto flex max-w-[1120px] flex-col items-center gap-1 px-6 py-5 pb-[max(1.25rem,env(safe-area-inset-bottom,0px))] text-center text-[13px] text-faint sm:flex-row sm:justify-between sm:text-left md:px-8">
             <p>Text who you want to meet.</p>
             <a href={LINQ_SMS} className="font-medium text-ink-soft hover:text-ink">
               {LINQ_NUMBER_DISPLAY}
@@ -94,6 +94,5 @@ const APP = [
 
 const NETWORK = [
   { href: LINQ_SMS, label: "iMessage" },
-  { href: "/connect/x", label: "X" },
-  { href: "/connect/export", label: "Instagram, LinkedIn, contacts" },
+  { href: "/connect", label: "X, Instagram, LinkedIn, contacts" },
 ]

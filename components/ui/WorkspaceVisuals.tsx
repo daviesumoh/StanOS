@@ -1,4 +1,4 @@
-import { ContactRound, MessageCircle, ShoppingBag, Mail, CalendarDays } from "lucide-react"
+import { ContactRound, MessageCircle, Mail, CalendarDays } from "lucide-react"
 
 /** A small connection motif, built from the same shapes as the product. */
 export function ConnectionArtwork({ compact = false }: { compact?: boolean }) {
@@ -36,5 +36,5 @@ export function ProviderIcon({ name }: { name: string }) {
   if (name === "Contacts") return <span className="provider-icon provider-contacts"><ContactRound aria-hidden /></span>
   if (name === "Gmail" || name === "Outlook") return <span className="provider-icon provider-contacts"><Mail aria-hidden /></span>
   if (/Calendar/.test(name)) return <span className="provider-icon provider-contacts"><CalendarDays aria-hidden /></span>
-  return <span className="provider-icon provider-store"><ShoppingBag aria-hidden /></span>
+  return <img src="/stan-store.png" alt="" width={24} height={24} className="provider-store-logo" />
 }

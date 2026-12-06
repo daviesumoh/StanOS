@@ -34,6 +34,8 @@ export function InboxView({
   const [pending, setPending] = useState(false)
   const [copiedId, setCopiedId] = useState("")
   const [details, setDetails] = useState(initialDetails)
+  const [sheet, setSheet] = useState(false)
+  const wide = useWideScreen()
   const [motion, setMotion] = useState(false)
   const [outgoing, setOutgoing] = useState("")
   const [outgoingFor, setOutgoingFor] = useState("")
@@ -214,10 +216,11 @@ export function InboxView({
             {intro.personId ? <div className="flex items-center gap-1">
               <span className="max-sm:hidden"><StatusBadge tone={toneOf(intro)}>{statusLabel(intro)}</StatusBadge></span>
               <Link href={`/graph?person=${encodeURIComponent(intro.personId)}`} className="icon-btn" aria-label="View connection map" title="View connection map"><MapIcon /></Link>
+              <button type="button" className="icon-btn xl:hidden" aria-pressed={sheet} aria-label="Details" title={sheet ? "Hide details" : "Show details"} onClick={() => setSheet((open) => !open)}><PanelRight /></button>
               <button type="button" className="icon-btn max-xl:hidden" aria-pressed={details} aria-label="Details" title={details ? "Hide details" : "Show details"} onClick={toggleDetails}><PanelRight /></button>
             </div> : null}
           </header>
-          <div className="flex min-h-0 flex-1">
+          <div className="relative flex min-h-0 flex-1">
             <div className="flex min-w-0 flex-1 flex-col">
               <div ref={scroller} className="thread-scroll">
                 <div key={intro.id} className="thread">
@@ -233,7 +236,7 @@ export function InboxView({
                 ? <p className="composer-note">Replies from {intro.name.split(/\s+/)[0]} show up here. To start something new, <Link href="/inbox?view=stan">ask StanOS</Link>.</p>
                 : composer}
             </div>
-            {hasRail ? <div className="rail-slot max-xl:hidden" data-open={details} data-motion={motion}><DetailsRail intro={intro} open={details} /></div> : null}
+            {hasRail ? <div className="rail-slot" data-open={details} data-sheet={sheet} data-motion={motion}><DetailsRail intro={intro} open={wide ? details : sheet} /></div> : null}
           </div>
         </> : <>
           {view !== "stan" ? <header className="detail-header md:hidden">{backToList}<h2 className="detail-title">{title}</h2></header> : null}
@@ -400,4 +403,16 @@ function dayLabel(time: string) {
 
 function metaLine(thread: AccountThread) {
   return [...new Set([thread.handle, thread.city].filter(Boolean))].join(" · ")
+}
+
+function useWideScreen() {
+  const [wide, setWide] = useState(true)
+  useLayoutEffect(() => {
+    const query = window.matchMedia("(min-width: 1280px)")
+    const apply = () => setWide(query.matches)
+    apply()
+    query.addEventListener("change", apply)
+    return () => query.removeEventListener("change", apply)
+  }, [])
+  return wide
 }

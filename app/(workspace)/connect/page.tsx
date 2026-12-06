@@ -4,19 +4,23 @@ import { connectionRows } from "@/lib/account/connections"
 import { normalizePhone } from "@/lib/auth/validate"
 import { getStore } from "@/lib/db/memory"
 import { KIND_LABEL } from "@/lib/ingest/kinds"
+import { composioOn } from "@/lib/sync/composio"
 
 export const dynamic = "force-dynamic"
 
 type Params = { saved?: string; people?: string; from?: string; offerings?: string; error?: string; welcome?: string; events?: string; met?: string }
 
+const DISCONNECTED: Record<string, string> = { x: "X", instagram: "Instagram", linkedin: "LinkedIn", contacts: "Contacts", stan: "Your Stan store" }
+
 export default async function ConnectPage({ searchParams }: { searchParams: Promise<Params> }) {
   const { user } = await loadSignedInActivity("/connect")
   const params = await searchParams
   const messaging = getStore().findUserByPhone(normalizePhone(user.profile.phone) || user.profile.phone)
-  return <ConnectView accounts={connectionRows(user, messaging ? getStore().listAccounts(messaging.id) : [])} saved={savedMessage(params)} error={params.error} welcome={params.welcome === "1"} />
+  return <ConnectView accounts={connectionRows(user, messaging ? getStore().listAccounts(messaging.id) : [])} saved={savedMessage(params)} error={params.error} xReady={composioOn()} welcome={params.welcome === "1"} />
 }
 
 function savedMessage({ saved, people, from, offerings }: Params) {
+  if (saved === "disconnected") return `${DISCONNECTED[from ?? ""] ?? "That source"} is disconnected.`
   if (saved === "x") return "Your X account is connected."
   if (saved === "gmail") return "Gmail is connected. StanOS is reading who you email and will text you when it's done."
   if (saved === "googlecalendar") return "Google Calendar is connected. StanOS is reading who you meet and will text you when it's done."

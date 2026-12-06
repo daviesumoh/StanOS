@@ -2,8 +2,15 @@ import type { PublicUser } from "@/lib/auth/types"
 import type { AccountRow } from "@/lib/db/memory"
 import { formatPhone } from "@/lib/auth/validate"
 
-/** A row's action is a link (href), or a POST form (post) for connections that start a sign-in. */
-export type ConnectRow = { group: string; name: string; detail: string; state: string; action: string; href: string; post?: { action: string; fields: Record<string, string> }; more?: { label: string; post?: { action: string; fields: Record<string, string> }; href?: string } }
+export type ConnectAction =
+  | { kind: "thread"; label: string; href: string }
+  | { kind: "link"; label: string; href: string }
+  | { kind: "post"; label: string; action: string; fields: Record<string, string> }
+  | { kind: "x"; label: string }
+  | { kind: "upload"; label: string; source: "instagram" | "linkedin" | "contacts"; accept: string }
+  | { kind: "store"; label: string; value: string }
+
+export type ConnectRow = { group: string; name: string; detail: string; state: string; action: ConnectAction; disconnect: string | null }
 
 export const READY_STATES = ["Account connected", "Connections imported", "Number saved", "Source added", "Store link saved", "Connected"]
 
@@ -24,8 +31,10 @@ export function connectionRows(user: PublicUser, accounts: AccountRow[]): Connec
       group: "Network", name,
       detail: count !== null ? `${lead}${people(count)}` : `${lead}${benefit}`,
       state: authorized ? "Account connected" : count !== null ? "Connections imported" : handle ? "Profile added" : "Not added",
-      action: authorized ? "Reconnect" : provider === "x" ? "Connect" : count !== null ? "Upload again" : "Upload export",
-      href: provider === "x" ? "/connect/x" : `/connect/export?source=${provider}`,
+      action: provider === "x"
+        ? { kind: "x", label: authorized ? "Reconnect" : "Connect" }
+        : { kind: "upload", label: count !== null ? "Upload again" : "Upload", source: provider as "instagram" | "linkedin", accept: provider === "instagram" ? ".zip,.json" : ".zip,.csv" },
+      disconnect: authorized || count !== null ? provider : null,
     }
   }
   // Calendars and email (Composio): each connected account is its own row ("gmail:<id>").
@@ -36,7 +45,7 @@ export function connectionRows(user: PublicUser, accounts: AccountRow[]): Connec
     return {
       group: "Calendars", name,
       detail: n ? `${n} ${n === 1 ? "account" : "accounts"} connected · ${benefit}` : benefit,
-      state: n ? "Connected" : "Not added", action: n ? "Add another" : "Connect", href: "/connect", post: form,
+      state: n ? "Connected" : "Not added", action: { kind: "post", label: n ? "Add another" : "Connect", ...form }, disconnect: null,
     }
   }
   const icsCount = active.filter((a) => a.provider.startsWith("ics:")).length
@@ -47,14 +56,14 @@ export function connectionRows(user: PublicUser, accounts: AccountRow[]): Connec
     {
       group: "Calendars", name: "Apple Calendar",
       detail: icsCount ? `${icsCount} ${icsCount === 1 ? "calendar" : "calendars"} added · Upcoming events and who's in them.` : "Add an iCloud calendar by its public link.",
-      state: icsCount ? "Connected" : "Not added", action: icsCount ? "Add another" : "Add", href: "/connect/apple",
+      state: icsCount ? "Connected" : "Not added", action: { kind: "link", label: icsCount ? "Add another" : "Add", href: "/connect/apple" }, disconnect: null,
     },
   ]
   const contacts = imported("contacts")
   const store = active.find((account) => account.provider === "stan")?.external_id
   return [
     ...calendars,
-    { group: "Messaging", name: "iMessage", detail: phone || "Add the number StanOS should text", state: phone ? "Number saved" : "Not added", action: "Open thread", href: "/inbox?view=stan" },
+    { group: "Messaging", name: "iMessage", detail: phone || "Add the number StanOS should text", state: phone ? "Number saved" : "Not added", action: { kind: "thread", label: "Open thread", href: "/inbox?view=stan" }, disconnect: null },
     network("X", user.profile.socials.x, "x", "Find people and introduction routes on X."),
     network("Instagram", user.profile.socials.instagram, "instagram", "Import who you follow to find introduction routes."),
     network("LinkedIn", user.profile.socials.linkedin, "linkedin", "Import your professional connections."),
@@ -62,12 +71,15 @@ export function connectionRows(user: PublicUser, accounts: AccountRow[]): Connec
       group: "Network", name: "Contacts",
       detail: contacts !== null ? people(contacts, "contacts") : "Add people you already know, with their numbers.",
       state: contacts !== null || linked.has("contacts") ? "Source added" : "Not added",
-      action: contacts !== null || linked.has("contacts") ? "Upload again" : "Upload", href: "/connect/export?source=contacts",
+      action: { kind: "upload", label: contacts !== null || linked.has("contacts") ? "Upload again" : "Upload", source: "contacts", accept: ".vcf,.zip" },
+      disconnect: contacts !== null || linked.has("contacts") ? "contacts" : null,
     },
     {
       group: "Store", name: "Stan store",
       detail: store ? `${store.replace(/^https?:\/\//, "")} · Used in collaboration requests.` : "Use your offerings in collaboration requests.",
-      state: store ? "Store link saved" : "Not added", action: store ? "Edit link" : "Add link", href: "/connect/stan",
+      state: store ? "Store link saved" : "Not added",
+      action: { kind: "store", label: store ? "Edit link" : "Add link", value: store ?? "" },
+      disconnect: store ? "stan" : null,
     },
   ]
 }
