@@ -15,6 +15,7 @@
 // - the disk never says a following list was read to the end, so every list is partial.
 
 import type postgres from "postgres"
+import { userColumn } from "@/lib/db/user-address"
 import type { Platform } from "@/lib/ingest/types.ts"
 import { handle as cleanHandle } from "@/lib/ingest/util.ts"
 import {
@@ -56,7 +57,8 @@ export type DiskMigration = {
    */
   followingLists: Array<FollowingList & { owner_handle: string | null; account_ids: string[] }>
   skipped: {
-    users_without_phone: number
+    /** Users whose address is no phone, Apple ID email, X id or web token. */
+    users_without_address: number
     /** Emails and phones with no tie to go on: the person is untied, or only followed. */
     private_handles: number
     /** Emails and phones that two users' contacts could each have brought: put on neither. */
@@ -82,7 +84,7 @@ const knownSource = (s: string) => (CONNECTION_SOURCES as string[]).includes(s)
 
 export function planDiskMigration(net: DiskNetwork): DiskMigration {
   const skipped: DiskMigration["skipped"] = {
-    users_without_phone: 0, private_handles: 0, private_handles_ambiguous: 0, unknown_platform_handles: 0, connections_without_person: 0, unknown_sources: 0, connections_without_source: 0,
+    users_without_address: 0, private_handles: 0, private_handles_ambiguous: 0, unknown_platform_handles: 0, connections_without_person: 0, unknown_sources: 0, connections_without_source: 0,
     follows_without_platform: 0, follows_without_handle: 0, people_unreached: 0,
     bad_phones: 0, bad_handles: 0, handles_of_another_person: 0, bad_topics: 0, bad_labels: 0, bad_emails: 0,
   }
@@ -117,7 +119,7 @@ export function planDiskMigration(net: DiskNetwork): DiskMigration {
 
   const imports: DiskMigration["imports"] = []
   for (const u of net.users) {
-    if (!PHONE.test(u.phone)) { skipped.users_without_phone++; continue }
+    if (!userColumn(u.phone)) { skipped.users_without_address++; continue }
     const ties = (tiesOf.get(u.id) ?? []).flatMap((c) => {
       const sources = c.sources.filter(knownSource)
       skipped.unknown_sources += c.sources.length - sources.length

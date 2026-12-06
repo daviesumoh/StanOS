@@ -6,6 +6,7 @@
 
 import type postgres from "postgres"
 import { limitStatements } from "@/lib/db/client"
+import { addressOf, userColumn, type UserIdentity } from "@/lib/db/user-address"
 import { applyEach } from "@/lib/db/write-behind"
 import type { Platform } from "@/lib/ingest/types.ts"
 import { handle as cleanHandle } from "@/lib/ingest/util.ts"
@@ -115,11 +116,14 @@ async function saveFollow(sql: Sql, follower: string, followed: string, platform
 
 // addUser: the user and their person; a name given later fills in the person's, and replaces the user's.
 async function saveUser(sql: Sql, u: UserWrite) {
+  const reach = userColumn(u.phone)
+  // Class 22, so applyEach reports it as refused rather than retrying the batch.
+  if (!reach) throw Object.assign(new Error("a user's address is no phone, Apple ID email, x:<id> or web:<token>"), { code: "22023" })
   await sql`
     insert into people (id, name, refreshed_at) values (${u.person_id}, ${u.name}, now())
     on conflict (id) do update set name = coalesce(people.name, excluded.name)`
   await sql`
-    insert into users (id, person_id, phone, name) values (${u.id}, ${u.person_id}, ${u.phone}, ${u.name})
+    insert into users (id, person_id, ${sql(reach.column)}, name) values (${u.id}, ${u.person_id}, ${reach.value}, ${u.name})
     on conflict (id) do update set name = coalesce(excluded.name, users.name)`
 }
 
@@ -180,7 +184,10 @@ async function readNetwork(sql: postgres.TransactionSql): Promise<LoadedNetwork>
     from people p left join (select person_id, max(followers) as followers from handles group by person_id) h on h.person_id = p.id`
   const handles = await sql<Record<string, unknown>[]>`select platform, handle, person_id, url from handles`
   const follows = await sql<Record<string, unknown>[]>`select follower_id, followed_id, platform, seen_at from follows`
-  const users = await sql<Record<string, unknown>[]>`select id, person_id, phone, name, city, created_at from users`
+  // The app names a user by one string, whichever column holds it.
+  const users = (await sql<Array<UserIdentity & { id: string; person_id: string; name: string | null; city: string | null; created_at: Date }>>`
+    select id, person_id, phone, imessage_email, x_user_id, web_token, name, city, created_at from users`)
+    .map((u) => ({ id: u.id, person_id: u.person_id, phone: addressOf(u), name: u.name, city: u.city, created_at: u.created_at }))
   const ties = await sql<Record<string, unknown>[]>`
     select user_id, person_id, i_follow, follows_me, dm_count, last_dm_at, comment_count, like_count, met_count, last_met_at,
            email_count, last_email_at, phone, sources, topics, label, emails, updated_at

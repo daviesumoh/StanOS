@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto"
 import type postgres from "postgres"
 import { limitStatements } from "@/lib/db/client"
+import { EMAIL, PHONE, userColumn } from "@/lib/db/user-address"
 import type { Platform, Source } from "@/lib/ingest/types.ts"
 import { handle as cleanHandle } from "@/lib/ingest/util.ts"
 
@@ -70,7 +71,6 @@ const FOLLOW_PLATFORM: Array<[source: string, platform: string]> = [
   ["bluesky", "bluesky"], ["github", "github"], ["mastodon", "mastodon"],
 ]
 
-export const PHONE = /^\+[1-9][0-9]{6,14}$/
 /** connections.topics holds at most this many; the live app keeps the first six too. */
 export const MAX_TOPICS = 6
 /** The longest topic and label the live app writes (app/api/admin/ties). */
@@ -78,7 +78,7 @@ export const MAX_TOPIC_LENGTH = 40
 export const MAX_LABEL_LENGTH = 30
 /** connections.emails holds at most this many addresses. */
 export const MAX_EMAILS = 10
-export const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
+export { EMAIL, PHONE }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 /** Checks an import file's shape; the error names the first bad field. */
@@ -125,7 +125,8 @@ export function parseImport(value: unknown): NetworkImport {
   const user = {
     id: uuid(u.id, "users[0].id"),
     person_id: uuid(u.person_id, "users[0].person_id"),
-    phone: phone(u.phone, "users[0].phone") ?? fail("users[0].phone", "is required: StanOS finds users by phone"),
+    // A number, an Apple ID email, "x:<id>" or "web:<token>": how StanOS reaches them (users columns).
+    phone: typeof u.phone === "string" && userColumn(u.phone) ? u.phone : fail("users[0].phone", "must be a phone, an Apple ID email, x:<id> or web:<token>"),
     name: text(u.name, "users[0].name"),
   }
 
@@ -213,9 +214,10 @@ async function save(tx: postgres.TransactionSql, file: NetworkImport): Promise<I
   await limitStatements(tx)
   await lockPeople(tx)
 
-  const phones = [...new Set([file.user.phone, ...file.connections.flatMap((c) => (c.phone ? [c.phone] : []))])]
+  const reach = userColumn(file.user.phone)!
+  const phones = [...new Set([...(reach.column === "phone" ? [reach.value] : []), ...file.connections.flatMap((c) => (c.phone ? [c.phone] : []))])]
   const [existingUser] = await tx<{ id: string; person_id: string }[]>`
-    select id, person_id from users where phone = ${file.user.phone}`
+    select id, person_id from users where ${tx(reach.column)} = ${reach.value}`
   const handleOwners = await tx<{ platform: string; handle: string; person_id: string }[]>`
     select h.platform, h.handle, h.person_id
     from handles h
@@ -297,7 +299,7 @@ async function save(tx: postgres.TransactionSql, file: NetworkImport): Promise<I
   const userId = existingUser?.id ?? file.user.id
   if (!existingUser) {
     await tx`
-      insert into users (id, person_id, phone, name) values (${userId}, ${me}, ${file.user.phone}, ${file.user.name})`
+      insert into users (id, person_id, ${tx(reach.column)}, name) values (${userId}, ${me}, ${reach.value}, ${file.user.name})`
   } else if (file.user.name) {
     // A user created from their first text has no name yet.
     await tx`update users set name = ${file.user.name} where id = ${userId} and name is null`

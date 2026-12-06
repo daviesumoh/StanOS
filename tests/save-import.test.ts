@@ -67,14 +67,14 @@ describe("parseImport", () => {
     assert.equal(parsed.connections.length, 0)
   })
 
-  it("requires the user's phone, since users are found by phone", () => {
-    assert.throws(() => parseImport(ingestOutput(null)), /users\[0\]\.phone is required/)
+  it("requires how StanOS reaches the user: a phone, an Apple ID email, an X id or a web token", () => {
+    assert.throws(() => parseImport(ingestOutput(null)), /users\[0\]\.phone must be a phone, an Apple ID email, x:<id> or web:<token>/)
   })
 
   const rejects: Array<[string, (raw: Record<string, any>) => void, RegExp]> = [
     ["users that aren't a list", (raw) => { raw.users = "x" }, /users must be an array/],
     ["two users in one file", (raw) => { raw.users.push({ ...raw.users[0] }) }, /users must hold exactly the one user/],
-    ["a phone not in E.164", (raw) => { raw.users[0].phone = "416-555-0190" }, /users\[0\]\.phone must be an E\.164 number/],
+    ["a user's address that is none of those", (raw) => { raw.users[0].phone = "416-555-0190" }, /users\[0\]\.phone must be a phone, an Apple ID email/],
     ["a person id that isn't a uuid", (raw) => { raw.people[1].id = "rae" }, /people\[1\]\.id must be a uuid/],
     ["an unknown platform", (raw) => { raw.handles[0].platform = "myspace" }, /handles\[0\]\.platform is not a known platform/],
     ["a blank handle", (raw) => { raw.handles[1].handle = "  " }, /handles\[1\]\.handle must be non-empty text/],

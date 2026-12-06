@@ -3,7 +3,10 @@
 // who DMs @stanos__ on X, or "web:<token>" for a web card sign-up. The users table keeps each
 // kind in its own column (supabase/migrations/20261206160000_user_identities.sql).
 
-import { EMAIL, PHONE } from "@/lib/network/save-import"
+/** An E.164 phone number, as users.phone and connections.phone hold it. */
+export const PHONE = /^\+[1-9][0-9]{6,14}$/
+/** An email address, as the schema's checks accept it. */
+export const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
 
 export type UserColumn = "phone" | "imessage_email" | "x_user_id" | "web_token"
 export type UserIdentity = Record<UserColumn, string | null>
