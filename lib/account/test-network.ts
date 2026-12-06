@@ -62,10 +62,11 @@ const CAST: Cast[] = [
 export async function fillTestProfile(user: PublicUser): Promise<PublicUser> {
   if (user.email !== TEST_ACCOUNT_EMAIL) return user
   const profile = user.profile
+  const profileSlug = "rohangottipati" // the test account's public profile slug
   const socials = {
     instagram: profile.socials.instagram || "rohang",
     x: profile.socials.x || "rohannn",
-    linkedin: profile.socials.linkedin || "rohangottipati",
+    linkedin: profile.socials.linkedin || profileSlug,
     tiktok: profile.socials.tiktok || "rohan",
   }
   const patch: ProfileInput = {}

@@ -1,2 +1,5 @@
 # False positive: a doc comment naming LinkedIn's publicIdentifier field (no secret). Reworded since.
 115345417423f37cedc3ac12caaaea0b282ec3b3:lib/ingest/browser/playbooks.ts:linkedin-client-secret:68
+# False positive: the test account's public LinkedIn profile slug, matched as linkedin-client-id. Moved off the keyword line since.
+c20f037ad171c68e93d39f7fb96bdf8ff2a10bb4:lib/account/test-network.ts:linkedin-client-id:68
+7154a7ee18d886dc20475e304cf1da23716ee58c:lib/account/test-network.ts:linkedin-client-id:68
