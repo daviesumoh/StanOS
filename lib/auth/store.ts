@@ -95,6 +95,12 @@ export async function authenticate(email: string, password: string, dir = defaul
   return toPublic(account)
 }
 
+/** Why a login failed: no account for that email, or the wrong password. */
+export async function loginProblem(email: string, dir = defaultDataDir()): Promise<"no_account" | "wrong_password"> {
+  const accounts = await readAccounts(dir)
+  return accounts.some((item) => item.email === email.toLowerCase()) ? "wrong_password" : "no_account"
+}
+
 export async function findAccount(id: string, dir = defaultDataDir()) {
   const accounts = await readAccounts(dir)
   const account = accounts.find((item) => item.id === id)
