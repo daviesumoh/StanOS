@@ -2,7 +2,9 @@
 -- note; iMessage sign-up has none of them, so all are optional. Handles a user connects
 -- through a sign-in (X, Instagram Business or Creator) are proven theirs; handles they type,
 -- such as a personal Instagram the sign-in won't accept, are claims. verified_at tells them
--- apart, and needs the platform's own id the sign-in returned.
+-- apart, and needs the platform's own id the sign-in returned. A sign-in the provider stops
+-- honouring (LinkedIn after 60 days, Google in testing after 7) is marked expired, so StanOS
+-- stops using it and can ask the user to reconnect.
 
 alter table users
   add column email     text unique check (email = lower(email) and email ~ '^[^@\s]+@[^@\s]+\.[^@\s]+$'),
@@ -19,3 +21,6 @@ alter table accounts add constraint accounts_provider_check check (provider in (
   'x', 'instagram', 'linkedin', 'gmail', 'stan', 'kernel:luma', 'kernel:linkedin', 'kernel:instagram',
   'google_calendar', 'luma_host', 'eventbrite', 'browser:luma'
 ));
+
+alter table accounts drop constraint accounts_status_check;
+alter table accounts add constraint accounts_status_check check (status in ('active', 'expired', 'revoked'));
