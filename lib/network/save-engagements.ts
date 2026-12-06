@@ -266,10 +266,13 @@ export async function saveXIds(sql: postgres.Sql | postgres.TransactionSql, ids:
         select distinct on (handle) handle, x_id from jsonb_to_recordset(${tx.json(ids)}) as r (handle text, x_id text)
       ), known as (
         select r.handle, r.x_id, h.platform_user_id from r join handles h on h.platform = 'x' and h.handle = r.handle
+      ), claim as (
+        -- One handle per id: a renamed account can appear under its old and new name in one call.
+        select distinct on (x_id) handle, x_id from known where platform_user_id is null order by x_id, handle
       ), updated as (
         update handles h set platform_user_id = k.x_id, updated_at = now()
-        from known k
-        where h.platform = 'x' and h.handle = k.handle and k.platform_user_id is null
+        from claim k
+        where h.platform = 'x' and h.handle = k.handle
           and not exists (select 1 from handles o where o.platform = 'x' and o.platform_user_id = k.x_id)
         returning h.handle
       )
