@@ -40,9 +40,9 @@ describe("about me", () => {
     const { say, luke } = await setup()
     // A researched bio isn't "theirs": asks only use the user's own words.
     assert.match(await say(LUKE, "about me"), /^You haven't written an about you yet \(asks only use your own words\)\. .*Sharing: name \+ about me\./)
-    assert.equal(await say(LUKE, "about me: I build <b>StanOS</b>, warm intros over iMessage."), "Saved. I'll tell people: \"I build bStanOS/b, warm intros over iMessage.\".")
-    assert.equal(cacheGet("about-me", luke.person_id), "I build bStanOS/b, warm intros over iMessage.")
-    assert.match(await say(LUKE, "About me?"), /I tell people: "I build bStanOS\/b/)
+    assert.equal(await say(LUKE, "about me: I build <b>Moot</b>, warm intros over iMessage."), "Saved. I'll tell people: \"I build bMoot/b, warm intros over iMessage.\".")
+    assert.equal(cacheGet("about-me", luke.person_id), "I build bMoot/b, warm intros over iMessage.")
+    assert.match(await say(LUKE, "About me?"), /I tell people: "I build bMoot\/b/)
     assert.match(await say(LUKE, "share more"), /^Now it's your name, your about me, and how you know the friend/)
     assert.match(await say(LUKE, "share more"), /^You're already sharing the most/)
     await say(LUKE, "share less")
@@ -68,14 +68,14 @@ describe("about me", () => {
     // Default (2), no about me written: the ask is as before (no researched bio); the heads-up keeps it.
     setShareLevel(luke.id, 2)
     assert.equal(await targetAskText(store, intro, "Luke"), "Hi Davies, Rohan wants to introduce you to Luke. Want me to put you in a group chat? YES or NO.")
-    assert.match((await briefs(store, intro)).toTarget ?? "", /^Heads-up: Luke \(Builds StanOS\. Hockey and basketball analytics\) is keen to connect\. Rohan vouched for them\. Opener: ask Luke about StanOS\.$/)
+    assert.match((await briefs(store, intro)).toTarget ?? "", /^Heads-up: Luke \(Builds Moot\. Hockey and basketball analytics\) is keen to connect\. Rohan vouched for them\. Opener: ask Luke about Moot\.$/)
 
     // Their own words, at 2: in the ask and the heads-up. No tie.
-    setAboutMe(luke.person_id, "I run hockey analytics for junior teams. Also StanOS.")
+    setAboutMe(luke.person_id, "I run hockey analytics for junior teams. Also Moot.")
     const ask2 = await targetAskText(store, intro, "Luke")
     assert.equal(ask2, "Hi Davies, Rohan wants to introduce you to Luke (I run hockey analytics for junior teams). Want me to put you in a group chat? YES or NO.")
     const brief2 = (await briefs(store, intro)).toTarget ?? ""
-    assert.match(brief2, /^Heads-up: Luke \(I run hockey analytics for junior teams\. Also StanOS\) is keen to connect\. Rohan vouched for them\. Opener: ask Luke about hockey analytics for junior teams\.$/)
+    assert.match(brief2, /^Heads-up: Luke \(I run hockey analytics for junior teams\. Also Moot\) is keen to connect\. Rohan vouched for them\. Opener: ask Luke about hockey analytics for junior teams\.$/)
     assert.doesNotMatch(brief2 + ask2, /have met|DMed/)
 
     // 3: plus how Luke knows Rohan. Kinds only.

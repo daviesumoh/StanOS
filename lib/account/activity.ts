@@ -66,7 +66,7 @@ export type AccountActivity = {
 }
 
 /** Shown, and returned by the web send routes, when a web account can't use the number's text thread. */
-export const CONNECT_BY_TEXT = 'Text StanOS from your number first (send "web login" and this account\'s email), then come back.'
+export const CONNECT_BY_TEXT = 'Text Moot from your number first (send "web login" and this account\'s email), then come back.'
 
 const readSignedIn = cache(async () => {
   const signedIn = await currentUser()
@@ -104,7 +104,7 @@ export async function accountActivity(user: PublicUser): Promise<AccountActivity
     const last = thread[thread.length - 1]
     threads.push({
       id: `chat:${chats[0]?.id ?? messaging.id}`,
-      name: "StanOS",
+      name: "Moot",
       handle: "iMessage",
       preview: clip(last?.body ?? ""),
       time: formatWhen(last?.created_at ?? messaging.created_at),
@@ -116,7 +116,7 @@ export async function accountActivity(user: PublicUser): Promise<AccountActivity
       ask: "",
       needsYes: false,
       reviewing: false,
-      recipient: "StanOS",
+      recipient: "Moot",
       personId: null,
       friendId: null,
       messages: thread.map((message) => ({

@@ -53,7 +53,7 @@ describe("review fixes: data", () => {
     assert.ok(network.people.length > 0)
   })
 
-  it("a contact file can't set a StanOS user's public company", async () => {
+  it("a contact file can't set a Moot user's public company", async () => {
     const { addUser, addPerson, network } = await import("@/lib/tools/network-data")
     const { saveContacts } = await import("@/lib/sync/google")
     const { contact } = await import("@/lib/ingest/types")

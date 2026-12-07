@@ -1,6 +1,6 @@
 // Phone contacts, by text: the user shares a contact card or their whole list (Contacts → Lists →
-// hold "All Contacts" → Export) to StanOS in iMessage. Each contact becomes a tie with source
-// "phone_contacts": StanOS knows they have each other's number. Matched to people already in the
+// hold "All Contacts" → Export) to Moot in iMessage. Each contact becomes a tie with source
+// "phone_contacts": Moot knows they have each other's number. Matched to people already in the
 // network by phone or email, never by name alone. "disconnect contacts" removes them.
 
 import { parseVcf } from "@/lib/ingest/contacts"

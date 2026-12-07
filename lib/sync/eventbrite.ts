@@ -1,4 +1,4 @@
-// Eventbrite through Composio: the user's upcoming tickets, so StanOS can line up intros before
+// Eventbrite through Composio: the user's upcoming tickets, so Moot can line up intros before
 // they go (who's there and who can introduce them, via the same event reader as a pasted link).
 // Composio holds the tokens; we read GET /v3/users/me/orders through its proxy, as the user.
 
@@ -17,7 +17,7 @@ const API = "https://www.eventbriteapi.com/v3"
 const DAY = 86_400_000
 
 export async function startEventbriteConnect(store: LiveStore, user: UserRow, now: Date, o: ComposioOptions = {}): Promise<string> {
-  if (!composioOn(o)) return "Eventbrite isn't switched on for this StanOS yet."
+  if (!composioOn(o)) return "Eventbrite isn't switched on for this Moot yet."
   cacheSet("sync-off", `${user.id}:eventbrite`, null, 1)
   const link = await connectLink(user.id, "eventbrite", o, `${publicUrl()}/connected?app=eventbrite`)
   await store.enqueueJob({

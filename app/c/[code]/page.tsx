@@ -1,4 +1,4 @@
-// A StanOS card: the owner's name, a QR code that opens iMessage to StanOS with the card's
+// A Moot card: the owner's name, a QR code that opens iMessage to Moot with the card's
 // text typed in, and the same as a button for whoever opens the link on their phone.
 import QRCode from "qrcode"
 import { cardOwner, findCard, joinUrl, smsLink } from "@/lib/cards/cards"
@@ -18,13 +18,13 @@ export default async function CardPage({ params }: { params: Promise<{ code: str
   return (
     <main style={wrap}>
       <div style={box}>
-        <p style={eyebrow}>StanOS card</p>
+        <p style={eyebrow}>Moot card</p>
         <h1 style={h1}>{owner.name ?? "A friend"}</h1>
         {owner.bio ? <p style={muted}>{owner.bio}</p> : null}
         <div style={qr} dangerouslySetInnerHTML={{ __html: svg }} />
         <p style={muted}>Scan with your camera. {card.introTo ? `${firstName} wants to introduce you to someone.` : `It'll set up a chat with ${firstName}.`}</p>
         <a href={joinUrl(card)} style={button}>Open</a>
-        <a href={link} style={{ ...button, background: "#e4e4e7", color: "#111" }}>Or text StanOS</a>
+        <a href={link} style={{ ...button, background: "#e4e4e7", color: "#111" }}>Or text Moot</a>
         <a href={`/c/${card.code}/apple`} style={wallet}>Add to Apple Wallet</a>
         <a href={`/c/${card.code}/google`} style={wallet}>Save to Google Wallet</a>
         <p style={tiny}>Card {card.code}</p>

@@ -29,7 +29,7 @@ export async function PATCH(request: Request) {
       const fresh = /@signin\.stanos$/i.test(user.email)
       return NextResponse.json({
         error: fresh
-          ? "You already have a StanOS account with that email. Log out, log in with that email and password, then use Continue with X again: it'll link to that account."
+          ? "You already have a Moot account with that email. Log out, log in with that email and password, then use Continue with X again: it'll link to that account."
           : "An account with that email already exists.",
       }, { status: 409 })
     }

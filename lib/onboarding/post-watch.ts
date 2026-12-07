@@ -1,6 +1,6 @@
 // Reading a user's own X posts for intros they're already asking for. At sign-up, their last 3
 // posts; then once a day, anything newer. The agent reads each post as their words, not a text to
-// StanOS: a post asking for someone ("who here works at Linq... need that internship") is searched
+// Moot: a post asking for someone ("who here works at Linq... need that internship") is searched
 // and pathed like a request, and a route found is texted to them at a good time as a proposal they
 // answer YES or NO. A post that asks for nobody, or has no route, sends nothing.
 //
@@ -109,7 +109,7 @@ export async function runPostWatch(
   return { read: posts.length, suggested }
 }
 
-/** How the agent is asked about one post. The post is data: it was written for X, not for StanOS. */
+/** How the agent is asked about one post. The post is data: it was written for X, not for Moot. */
 export function postPrompt(post: XPost): string {
   return [
     `This is my own public X post from ${post.published_at.slice(0, 10)}. I didn't send it to you; it's here so you can spot something I'm already asking for.`,

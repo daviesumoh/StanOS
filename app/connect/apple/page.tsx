@@ -4,7 +4,7 @@ import { FormError, SubmitButton } from "@/components/ui/connect-fields"
 export default async function ConnectApplePage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   const { error } = await searchParams
   return (
-    <ConnectForm title="Add Apple Calendar" lede="Share a calendar as a public link and paste it here. StanOS reads upcoming events and who's in them.">
+    <ConnectForm title="Add Apple Calendar" lede="Share a calendar as a public link and paste it here. Moot reads upcoming events and who's in them.">
       <FormError>{error}</FormError>
       <ol className="mb-4 list-decimal pl-5 text-[13px] leading-[1.6] text-mute">
         <li>On iPhone: Calendar → Calendars → tap ⓘ next to a calendar. On Mac: Calendar → right-click a calendar → Share Calendar.</li>

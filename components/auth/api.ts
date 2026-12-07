@@ -11,7 +11,7 @@ export async function sendJson<T>(url: string, method: "POST" | "PATCH", body: u
     if (!response.ok) return { ok: false as const, error: data.error || "Something went wrong. Try again." }
     return { ok: true as const, data }
   } catch {
-    return { ok: false as const, error: "Can't reach StanOS right now. Try again." }
+    return { ok: false as const, error: "Can't reach Moot right now. Try again." }
   }
 }
 

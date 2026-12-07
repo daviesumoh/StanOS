@@ -13,7 +13,7 @@ export type SentMessage = {
 }
 
 /**
- * STANOS_SEND_ONLY_TO (comma-separated E.164 numbers): for live demos, StanOS texts only these
+ * STANOS_SEND_ONLY_TO (comma-separated E.164 numbers): for live demos, Moot texts only these
  * numbers. Anyone else (seed people have made-up numbers that may be real) is never contacted.
  * Someone who already texted the number is opted in and can be replied to either way.
  */
@@ -34,7 +34,7 @@ async function optedIn(phone: string): Promise<boolean> {
   return Boolean(await store.findUserByPhone(phone) ?? await store.findUserByPhone(handle))
 }
 
-/** Allowlisted, or a person who already texted StanOS and can finish sign-up. */
+/** Allowlisted, or a person who already texted Moot and can finish sign-up. */
 export async function recipientAllowed(phones: string[]): Promise<boolean> {
   for (const phone of phones) {
     if (!sendAllowed([phone]) && !(await optedIn(phone))) return false
@@ -130,7 +130,7 @@ async function beat(text: string, budget: number): Promise<number> {
   return ms
 }
 
-/** StanOS's contact card, with a line of text, as one message (text part + media part). Linq only. */
+/** Moot's contact card, with a line of text, as one message (text part + media part). Linq only. */
 export async function sendContactCard(to: string): Promise<void> {
   const key = process.env.LINQ_API_KEY
   if (!key || to.startsWith("x:") || !await recipientAllowed([to])) return

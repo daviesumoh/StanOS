@@ -1,8 +1,8 @@
-// What StanOS asks people to connect, and how they see and undo it.
+// What Moot asks people to connect, and how they see and undo it.
 //
 // - Right after sign-up: one offer listing what can be connected today, each with what's read and
 //   why it helps. Reply with a number, a name, "both"/"yes", or SKIP. Nothing connects without it.
-// - When StanOS finds no way in: one nudge to connect Google, once.
+// - When Moot finds no way in: one nudge to connect Google, once.
 // - "what do you know about me": what's connected and what it gave; "disconnect google" stops the
 //   sync, deletes Composio's connection, and drops the ties it added.
 // - "web login": the web app's email and password, set on request instead of during sign-up.
@@ -42,7 +42,7 @@ const HOURS = 3_600_000
 /** "gmail:ca_123" → "gmail": one family per kind of account, however many are connected. */
 const family = (provider: string) => provider.split(":")[0]
 
-/** The offer sent once sign-up is done. Null when nothing can be connected on this StanOS. */
+/** The offer sent once sign-up is done. Null when nothing can be connected on this Moot. */
 export function offerConnections(user: UserRow, now: Date): string | null {
   if (!composioOn()) return null
   cacheSet("optin", user.id, { at: now.toISOString() }, 12 * HOURS)
@@ -81,7 +81,7 @@ export async function routeOptin(store: LiveStore, user: UserRow, text: string, 
   return parts.join("\n\n")
 }
 
-/** Once per user: when StanOS finds no way in, offer Google. Null if connected or already asked. */
+/** Once per user: when Moot finds no way in, offer Google. Null if connected or already asked. */
 export async function noPathNudge(store: LiveStore, user: UserRow, reply: string): Promise<string | null> {
   if (!composioOn() || !/nobody in your network|couldn't find a way|no way in|not connected to them yet/i.test(reply)) return null
   if ((await store.listAccounts(user.id)).some((a) => family(a.provider) === "gmail") || cacheGet("nudged-google", user.id)) return null

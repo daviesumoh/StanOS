@@ -23,7 +23,7 @@ export function AuthLayout({
     <div className="min-h-svh bg-page text-ink">
       <header className="px-5 pt-[env(safe-area-inset-top,0px)] md:px-8">
         <div className="flex h-16 items-center justify-between">
-          <Link href="/" aria-label="StanOS">
+          <Link href="/" aria-label="Moot">
             <Lockup size={30} />
           </Link>
           {action}

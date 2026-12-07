@@ -81,7 +81,7 @@ export async function researchQueue(userId: string, limit: number): Promise<stri
   const strength = (c: Record<string, unknown>) => Number(c.email_count ?? 0) + 3 * Number(c.met_count ?? 0) + (c.i_follow && c.follows_me ? 5 : 0) + Number(c.dm_count ?? 0)
   const ids = ties.sort((a, b) => strength(b) - strength(a)).map((c) => c.person_id)
   if (limit <= 0) return []
-  // Cheap, in-memory filters first: no bio yet, not tried lately, identifiable, not a StanOS user.
+  // Cheap, in-memory filters first: no bio yet, not tried lately, identifiable, not a Moot user.
   const candidates = ids.filter((id) => !network.users.some((u) => u.person_id === id)
     && !(network.people.find((p) => p.id === id) as { bio?: string | null } | undefined)?.bio && !cacheGet("research", id) && whoIs(id))
   // Then the store, one at a time until there are enough (on Postgres it's a query each, and

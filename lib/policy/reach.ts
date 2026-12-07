@@ -1,9 +1,9 @@
-// Who a user can see and reach through StanOS: the information hierarchy every tool enforces,
+// Who a user can see and reach through Moot: the information hierarchy every tool enforces,
 // so a model that's talked into misbehaving still has nothing to leak.
 //
 //   0  you
 //   1  your own ties (your contacts, follows, Gmail/Calendar, people you were introduced to)
-//   2  people a friend on StanOS knows        (seen as name + public profile, reached via that friend)
+//   2  people a friend on Moot knows        (seen as name + public profile, reached via that friend)
 //   3  people a friend's friend knows          (same, reached friend → friend, each saying YES)
 //   null  everyone else: never messaged (unless they opted into cold intros), and searchable only
 //         if they have a public account; someone known only from another user's private data
@@ -24,7 +24,7 @@ type UserRef = { id: string; person_id: string }
 const USER_TTL_MS = 60_000
 const usersFromStore = new WeakMap<object, Map<string, { at: number; u: Promise<UserRef | null> }>>()
 /**
- * The StanOS user who is this person. Memory first (network.users, kept current by addUser);
+ * The Moot user who is this person. Memory first (network.users, kept current by addUser);
  * the store only for someone who joined some other way since the network loaded. Store answers,
  * misses included, are kept for a minute: a find_paths asks about every tie, and on Postgres each
  * lookup is a round trip. `forTies`: the caller only reads the user's ties (connectionsOfUser).
@@ -74,7 +74,7 @@ async function computeReach(userId: string, store: LiveStore, v: string): Promis
     if (i.target_id === self) set(await personOfUser(store, i.user_id), 1) // i.user_id is a user id, not a person id
   }
   // 2: anyone a friend follows or is followed by (the follow graph that paths run on), and the
-  // ties of friends on StanOS. 3: the ties of those people who are on StanOS (two hops).
+  // ties of friends on Moot. 3: the ties of those people who are on Moot (two hops).
   const adj = new Map<string, string[]>()
   const link = (a: string, b: string) => { const l = adj.get(a); if (l) l.push(b); else adj.set(a, [b]) }
   for (const f of network.follows) { link(f.follower_id, f.followed_id); link(f.followed_id, f.follower_id) }
@@ -121,11 +121,11 @@ export function setOpenness(personId: string, text: string): string {
     : "Done: only people connected to you through friends can reach you."
 }
 
-/** Whether StanOS may ask this person on the user's behalf without a friend in between. */
+/** Whether Moot may ask this person on the user's behalf without a friend in between. */
 export const directAskAllowed = async (userId: string, personId: string, store: LiveStore = getStore()) =>
   (await degreeOf(userId, personId, store)) === 1 || openToCold(personId)
 
-/** At most this many new asks a day per person, so StanOS can't be used to spam. */
+/** At most this many new asks a day per person, so Moot can't be used to spam. */
 export const DAILY_ASKS = 10
 export async function asksToday(userId: string, now: Date, store: LiveStore = getStore()): Promise<number> {
   const since = new Date(now.getTime() - 86_400_000).toISOString()

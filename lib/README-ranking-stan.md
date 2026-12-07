@@ -5,7 +5,7 @@ No dependencies. CI uses Node 24. `npm test` runs `tests/`; `node --test lib/` r
 | File | Issue #3 task |
 | --- | --- |
 | `ranking/rank.ts` | 1, 10: the score in docs/3-agent-and-ranking.md, reason lines, open-ask and 14-day cooldown, smoothed yes rate |
-| `ranking/find-paths.ts` | 3: reads signals through a `NetworkReader`, ranks, inserts `proposed` intros, adds the direct path for StanOS-user targets |
+| `ranking/find-paths.ts` | 3: reads signals through a `NetworkReader`, ranks, inserts `proposed` intros, adds the direct path for Moot-user targets |
 | `ranking/memory-network.ts` | In-memory `NetworkReader` over rows shaped like the data model tables, mirroring the key queries; swap for `lib/network` |
 | `ranking/parse-request.ts` | 2: free text → `requests.goal`; LLM (injected, any provider) with a rules fallback; 20-request test set |
 | `ranking/drafts.ts` | 4: proposal, ask to friend, ask to target, forward blurb |

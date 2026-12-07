@@ -215,7 +215,7 @@ export type Store = {
     createdAt?: string
   }): MessageRow
   deleteMessageByLinqId(linqMessageId: string): void
-  /** Drop the user's own StanOS thread. Introduction threads stay. */
+  /** Drop the user's own Moot thread. Introduction threads stay. */
   clearStanThread(userId: string): number
   listMessages(chatId: string, limit: number): MessageRow[]
   listOpenRequests(userId: string): RequestRow[]

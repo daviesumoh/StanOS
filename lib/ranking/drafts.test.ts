@@ -18,8 +18,8 @@ const c: DraftContext = {
 
 test('proposal to the user', () => {
   assert.equal(proposal(c), 'Priya and Jess follow each other, and you DMed Priya last week. Ask Priya to introduce you to Jess? YES or NO. (2 other paths if not.)');
-  const direct = proposal({ ...c, friend: undefined, reason: 'Lena is on StanOS. No mutual friend, but StanOS can ask Lena directly.', target: 'Lena', alternatives: 0 });
-  assert.equal(direct, 'Lena is on StanOS. No mutual friend, but StanOS can ask Lena directly. Want me to ask Lena about co-hosting a workshop? YES or NO.');
+  const direct = proposal({ ...c, friend: undefined, reason: 'Lena is on Moot. No mutual friend, but Moot can ask Lena directly.', target: 'Lena', alternatives: 0 });
+  assert.equal(direct, 'Lena is on Moot. No mutual friend, but Moot can ask Lena directly. Want me to ask Lena about co-hosting a workshop? YES or NO.');
 });
 
 test('ask to the friend names the offer and the observed tie', () => {

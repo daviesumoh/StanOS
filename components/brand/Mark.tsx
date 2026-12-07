@@ -15,21 +15,19 @@ export function Mark({ size, tone = "onLight", className }: { size?: number; ton
         fill={c.primary}
       />
       <path
-        d="M31 12.5C24 12.5 17.5 13.5 17.5 16.8C17.5 20.4 30.5 19.6 30.5 23.4C30.5 26.8 24 27.5 17 27.5"
+        d="M15.5 27V13.5L24 22.5L32.5 13.5V27"
         stroke={c.onPrimary}
-        strokeWidth={3.4}
+        strokeWidth={3.6}
         strokeLinecap="round"
+        strokeLinejoin="round"
       />
-      <circle cx={31} cy={12.5} r={3.3} fill={c.onPrimary} />
-      <circle cx={17} cy={27.5} r={3.3} fill={c.onPrimary} />
     </svg>
   )
 }
 
-/** The bubble and the StanOS name at one optical size. The tail hangs below the word, so the bar lines up with the name. */
+/** The bubble and the Moot name at one optical size. The tail hangs below the word, so the bar lines up with the name. */
 export function Lockup({ size, dark, className }: { size: number; dark?: boolean; className?: string }) {
   const text = dark ? "#ffffff" : "#1b1730"
-  const accent = dark ? "#a99fff" : "#5b4bff"
   const fontSize = size * 0.6
   const bubbleTop = fontSize / 2 - size * (20 / 48)
   return (
@@ -40,7 +38,7 @@ export function Lockup({ size, dark, className }: { size: number; dark?: boolean
         </span>
       </span>
       <span className="whitespace-nowrap font-bold leading-none" style={{ fontSize, color: text, letterSpacing: "-0.045em" }}>
-        Stan<span style={{ color: accent }}>OS</span>
+        Moot
       </span>
     </span>
   )

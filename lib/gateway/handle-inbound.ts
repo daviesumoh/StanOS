@@ -99,7 +99,7 @@ export async function handleInbound(input: {
       linqMessageId: sent.messageId,
       introId: reply.introId,
     })
-    // First text ever: StanOS's contact card follows the reply, so its texts show its name and logo.
+    // First text ever: Moot's contact card follows the reply, so its texts show its name and logo.
     if (!existing && !message.from.startsWith("x:") && send === sendLinqMessage) void sendContactCard(message.from).catch(() => undefined)
     // The reply is already delivered: on the Linq webhook, due jobs (asks, scrapes) run after it
     // without holding the webhook open (Linq gives up at 10 s). runDue shares one in-flight run,
@@ -164,7 +164,7 @@ async function decideReply(input: {
     }
     // A new request ends the review (routeReview skips the intro): answer it as a new ask instead of dropping it.
     const status = (await input.store.findIntro(intro.id))?.status
-    if (status === "proposed" || status === "reviewing") return { text: "Open your StanOS thread to start a new request.", introId: intro.id }
+    if (status === "proposed" || status === "reviewing") return { text: "Open your Moot thread to start a new request.", introId: intro.id }
   }
   // Feedback (lib/feedback.ts): the answer to "What should I have said?", or "feedback: …".
   const fb = await feedbackText(input.store, input.user, input.text, input.now)
@@ -174,13 +174,13 @@ async function decideReply(input: {
   if (reset) return { text: reset, introId: null }
   // Works at any point, sign-up included.
   if (WHAT_DO_YOU_KNOW.test(input.text)) return { text: await whatDoYouKnow(input.store, input.user), introId: null }
-  // What StanOS says about you in intros, and how much (lib/account/about-me.ts).
+  // What Moot says about you in intros, and how much (lib/account/about-me.ts).
   if (ABOUT_COMMAND.test(input.text)) return { text: aboutCommand(input.user, input.text), introId: null }
   if (SHARE_COMMAND.test(input.text)) return { text: shareCommand(input.user.id, input.text), introId: null }
   if (CONTACTS_ASK.test(input.text)) return { text: CONTACTS_HOW, introId: null }
   if (OPEN_COMMAND.test(input.text)) return { text: setOpenness(input.user.person_id, input.text), introId: null }
   if (RESEARCH_COMMAND.test(input.text)) {
-    return { text: (await queueResearch(input.store, input.user.id, input.now)) ? "On it: I'm looking up the people you know best. I'll text you what I find in a minute or two." : "Research isn't switched on for this StanOS yet.", introId: null }
+    return { text: (await queueResearch(input.store, input.user.id, input.now)) ? "On it: I'm looking up the people you know best. I'll text you what I find in a minute or two." : "Research isn't switched on for this Moot yet.", introId: null }
   }
   // Stan payment links (lib/stan/links.ts).
   if (MY_STAN.test(input.text)) return { text: myStan(input.user), introId: null }
@@ -197,7 +197,7 @@ async function decideReply(input: {
     }
   }
   if (SYNC_X.test(input.text)) return { text: await syncX(input.store, input.user, input.now), introId: null }
-  // StanOS cards (lib/cards): "my card" / "card for @x", and onboarding someone who scanned one.
+  // Moot cards (lib/cards): "my card" / "card for @x", and onboarding someone who scanned one.
   if (CARD_COMMAND.test(input.text)) return { text: await cardCommand(input.store, input.user, input.text), introId: null }
   if (GROUP_COMMAND.test(input.text)) return { text: await groupCommand(input.store, input.user, input.text, input.messenger), introId: null }
   if (SPOT_COMMAND.test(input.text)) return { text: await spotCommand(input.user, input.text, input.messenger), introId: null }
@@ -268,7 +268,7 @@ async function decideReply(input: {
       }
       if (!asking) {
         cacheSet("x-ig-ask", input.user.id, true, 24 * 3_600_000)
-        return { text: "Hey! I'm StanOS. I've got your X. Want me to use your Instagram too? Text your handle, like @name, or SKIP.", introId: null }
+        return { text: "Hey! I'm Moot. I've got your X. Want me to use your Instagram too? Text your handle, like @name, or SKIP.", introId: null }
       }
       // Asked once and this isn't an answer: X is enough, so answer it normally.
       cacheSet("x-ig-ask", input.user.id, null, 1)
@@ -369,13 +369,13 @@ async function decideReply(input: {
     return { text: offer ? `${signup.reply}\n\n${offer}` : signup.reply, introId: null }
   }
 
-  // Opting in (lib/onboarding/optin.ts): the reply to the offer, "web login", what StanOS knows.
+  // Opting in (lib/onboarding/optin.ts): the reply to the offer, "web login", what Moot knows.
   const webLogin = await routeWebLogin(input.store, input.user, input.text, async (email, password) => {
     const user = (await input.store.findUserById(input.user.id)) ?? input.user
     // X DMs and iMessage emails have no phone number: their web account has none either.
     const phone = textPhone(user.phone)
     try {
-      await createAccount({ name: user.name ?? "StanOS user", email, password, phone: phone ?? "", textUserId: user.id })
+      await createAccount({ name: user.name ?? "Moot user", email, password, phone: phone ?? "", textUserId: user.id })
     } catch (error) {
       if (error instanceof EmailTakenError) return "That email already has a web login, so I didn't make one. Text \"web login\" to try another email."
       if (error instanceof PhoneInvalidError) return "I couldn't make a web login for this number. Sign up on the web instead."
@@ -398,7 +398,7 @@ async function decideReply(input: {
   if (CONNECT_GOOGLE.test(input.text)) return { text: await startGoogleConnect(input.store, input.user, input.now), introId: null }
 
   // A bare YES or NO with nothing waiting on it (every ask, card and offer was checked above).
-  // If StanOS's last message asked a question, it's the answer: the agent takes it. Otherwise
+  // If Moot's last message asked a question, it's the answer: the agent takes it. Otherwise
   // it's stray, and a new request would make no sense.
   if (/^\s*(yes|yeah|yep|yup|no|nope|nah)\s*[.!]*\s*$/i.test(input.text)
     && !(await input.store.listOpenIntros(input.user.id)).length

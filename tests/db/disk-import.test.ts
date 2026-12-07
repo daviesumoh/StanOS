@@ -123,7 +123,7 @@ describe("saveDiskMigration", () => {
           handles: [...disk.handles, { platform: "instagram", handle: "avery_lin_demo", person_id: AVA, url: null }],
         }))
       }),
-      /already a StanOS user with another phone/,
+      /already a Moot user with another phone/,
     )
     // Counts only this migration's rows: other test files commit people while this one runs.
     const [left] = await sql<{ users: number; people: number; handles: number }[]>`

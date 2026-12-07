@@ -61,13 +61,13 @@ export async function loadEvent(url: string, fetchImpl: Fetch = fetch as unknown
     // Redirects are followed by hand, and only to another supported event site (lu.ma → luma.com),
     // so a user-sent link can't bounce the server to an internal address.
     let at = url
-    let res = await fetchImpl(at, { headers: { "user-agent": "Mozilla/5.0 (compatible; StanOS)", accept: "text/html" }, redirect: "manual" })
+    let res = await fetchImpl(at, { headers: { "user-agent": "Mozilla/5.0 (compatible; Moot)", accept: "text/html" }, redirect: "manual" })
     for (let hops = 0; res.status >= 300 && res.status < 400 && hops < 3; hops++) {
       const loc = res.headers?.get("location")
       const next = loc ? new URL(loc, at).toString() : null
       if (!next || !siteOf(next)) return empty(site, "the link redirects off the event site")
       at = next
-      res = await fetchImpl(at, { headers: { "user-agent": "Mozilla/5.0 (compatible; StanOS)", accept: "text/html" }, redirect: "manual" })
+      res = await fetchImpl(at, { headers: { "user-agent": "Mozilla/5.0 (compatible; Moot)", accept: "text/html" }, redirect: "manual" })
     }
     if (!res.ok) return empty(site, `page returned ${res.status}`)
     html = await res.text()

@@ -6,7 +6,7 @@ import { ABOUT_MAX, SHARE_LEVELS, type ShareLevel } from "@/lib/account/share-le
 
 const LEVELS = [1, 2, 3] as const
 
-/** What StanOS tells people about you, and how much it shares (lib/account/about-me.ts). */
+/** What Moot tells people about you, and how much it shares (lib/account/about-me.ts). */
 export function AboutView({ about: savedAbout, hint = "", level: savedLevel, name }: { about: string; hint?: string; level: ShareLevel; name: string }) {
   const [about, setAbout] = useState(savedAbout)
   const [level, setLevel] = useState<ShareLevel>(savedLevel)
@@ -26,7 +26,7 @@ export function AboutView({ about: savedAbout, hint = "", level: savedLevel, nam
       setAbout(next.about)
       setLevel(next.level)
       setSaved(next)
-      setStatus({ tone: "ok", text: "Saved. StanOS will use this in your next intros." })
+      setStatus({ tone: "ok", text: "Saved. Moot will use this in your next intros." })
     } catch (error) {
       setStatus({ tone: "bad", text: error instanceof Error ? error.message : "That didn't save. Try again." })
     } finally {
@@ -42,7 +42,7 @@ export function AboutView({ about: savedAbout, hint = "", level: savedLevel, nam
     <div className="settings-body">
       <header>
         <h1>About you</h1>
-        <p>What StanOS tells people when it introduces you, and how much it shares. You can also text &ldquo;about me&rdquo;, &ldquo;share less&rdquo; or &ldquo;share more&rdquo;.</p>
+        <p>What Moot tells people when it introduces you, and how much it shares. You can also text &ldquo;about me&rdquo;, &ldquo;share less&rdquo; or &ldquo;share more&rdquo;.</p>
       </header>
       {status ? <p role={status.tone === "ok" ? "status" : "alert"} className="notice" data-tone={status.tone === "bad" ? "bad" : undefined}>{status.tone === "ok" ? <CircleCheck /> : <CircleAlert />}{status.text}</p> : null}
 
@@ -83,7 +83,7 @@ export function AboutView({ about: savedAbout, hint = "", level: savedLevel, nam
 
       <section className="settings-group" aria-labelledby="preview">
         <h2 id="preview">Preview</h2>
-        <p>An ask StanOS might send for you.</p>
+        <p>An ask Moot might send for you.</p>
         <div className="settings-list"><p className="settings-row text-[13px] leading-relaxed text-ink">{preview}</p></div>
       </section>
 

@@ -32,16 +32,16 @@ describe("group QR", () => {
     const code = qr.match(/\/c\/([A-Z0-9]{6})/)?.[1]
     assert.ok(code, qr)
 
-    assert.match(await say(ALICE, `Hi StanOS! Luke's group code: ${code}`), /group chat with Davies\. What's your first name\?/)
+    assert.match(await say(ALICE, `Hi Moot! Luke's group code: ${code}`), /group chat with Davies\. What's your first name\?/)
     assert.match(await say(ALICE, "Alice"), /You're in a group with Luke and Davies/)
     assert.deepEqual(new Set(groups[0]), new Set([ALICE, LUKE, DAVIES]))
-    assert.match(out.find((l) => l.startsWith("group: ")) ?? "", /Luke, Davies, meet Alice! Luke started this chat on StanOS\./)
+    assert.match(out.find((l) => l.startsWith("group: ")) ?? "", /Luke, Davies, meet Alice! Luke started this chat on Moot\./)
     const alice = network.users.find((u) => u.phone === ALICE)!
     const davies = network.users.find((u) => u.phone === DAVIES)!
     assert.ok(network.connections.some((c) => c.user_id === davies.id && c.person_id === alice.person_id)) // now tied
   })
 
-  it("web scan: joins StanOS and gets a link that starts the group from their own phone", async () => {
+  it("web scan: joins Moot and gets a link that starts the group from their own phone", async () => {
     const { createMemoryStore } = await import("@/lib/db/memory")
     const { handleInbound } = await import("@/lib/gateway/handle-inbound")
     const { findCard } = await import("@/lib/cards/cards")
@@ -49,7 +49,7 @@ describe("group QR", () => {
     const store = createMemoryStore()
     const out: string[] = []
     const send = async (to: string, text: string) => { out.push(`${to}: ${text}`); return { messageId: "m", chatId: "c" } }
-    const group = async () => { throw new Error("web sign-ups never get a StanOS-made group") }
+    const group = async () => { throw new Error("web sign-ups never get a Moot-made group") }
     let n = 100
     const say = async (from: string, text: string) => {
       const id = `e${++n}`

@@ -190,6 +190,6 @@ describe("messages sent from an intro thread", () => {
     const result = await handleInbound({ store, deliveryId: "d2", send, group: send as never, now: new Date(), message: message("find me fitness creators with 50k followers"), introId: "chosen", keepOnError: true })
     assert.equal(result.status, "replied")
     assert.equal(store.findIntro("chosen")?.status, "skipped")
-    assert.notEqual(result.status === "replied" ? result.reply : "", "Open your StanOS thread to start a new request.")
+    assert.notEqual(result.status === "replied" ? result.reply : "", "Open your Moot thread to start a new request.")
   })
 })

@@ -29,7 +29,7 @@ export interface FriendTargetSignals {
   target_follows_friend: boolean | null;
   friend_follows_target: boolean | null;
   /**
-   * From the friend's own synced data (they're a StanOS user): "well" = they meet or email often,
+   * From the friend's own synced data (they're a Moot user): "well" = they meet or email often,
    * "some" = an email or two, "contact" = saved in their contacts. Worded only as "knows".
    */
   friend_knows_target?: 'well' | 'some' | 'contact' | null;
@@ -60,7 +60,7 @@ export type Candidate =
       context?: string; // extra clause for the reason, e.g. "Sam is going tonight"
     }
   | {
-      kind: 'direct'; // target is a StanOS user; StanOS asks them directly
+      kind: 'direct'; // target is a Moot user; Moot asks them directly
       target_id: Uuid;
       history: History; // the target's
       names: Names;
@@ -98,7 +98,7 @@ function recentContact(s: UserFriendSignals, now: Date): 'dm' | 'met' | 'email' 
 }
 
 /**
- * user → friend: the strongest signal, +1 if the friend is a StanOS user. A recent DM, a
+ * user → friend: the strongest signal, +1 if the friend is a Moot user. A recent DM, a
  * meeting in the last 180 days, or a recent email thread all count as talking one-to-one (3).
  * Saved in the user's contacts counts like a mutual follow (2).
  */
@@ -169,7 +169,7 @@ export function reason(c: Candidate, now: Date): string {
   const t = c.names.target;
   let r: string;
   if (c.kind === 'direct') {
-    r = `${t} is on StanOS. No mutual friend, but StanOS can ask ${t} directly.`;
+    r = `${t} is on Moot. No mutual friend, but Moot can ask ${t} directly.`;
     return c.context ? `${r} ${c.context}.` : r;
   }
   const f = c.names.friend ?? 'Your friend';

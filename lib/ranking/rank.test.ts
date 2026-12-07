@@ -18,7 +18,7 @@ test('user → friend points follow the doc table', () => {
   assert.equal(userFriendTie(UF({ dm_count: 5, last_dm_at: ago(200), i_follow: true, follows_me: true }), NOW), 2, 'old DMs fall back to follows');
   assert.equal(userFriendTie(UF({ i_follow: true, follows_me: true }), NOW), 2);
   assert.equal(userFriendTie(UF({ follows_me: true }), NOW), 1);
-  assert.equal(userFriendTie(UF({ i_follow: true, friend_is_user: true }), NOW), 2, 'StanOS user +1');
+  assert.equal(userFriendTie(UF({ i_follow: true, friend_is_user: true }), NOW), 2, 'Moot user +1');
   assert.equal(userFriendTie(UF(), NOW), 0);
 });
 
@@ -53,7 +53,7 @@ test('reason lines match the doc examples', () => {
   assert.equal(score(sam, NOW).reason, 'Jess follows Sam, and you and Sam follow each other. Sam is going tonight.');
 
   const direct: Candidate = { kind: 'direct', target_id: 'lena', history: H(), names: { target: 'Lena' } };
-  assert.equal(score(direct, NOW).reason, 'Lena is on StanOS. No mutual friend, but StanOS can ask Lena directly.');
+  assert.equal(score(direct, NOW).reason, 'Lena is on Moot. No mutual friend, but Moot can ask Lena directly.');
 });
 
 test('ranking order, drop rules and tie-breaks', () => {

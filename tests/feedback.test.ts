@@ -1,4 +1,4 @@
-// Tapbacks and verbal feedback on StanOS's replies.
+// Tapbacks and verbal feedback on Moot's replies.
 import assert from "node:assert/strict"
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -9,7 +9,7 @@ process.env.STANOS_DATA_DIR = mkdtempSync(path.join(tmpdir(), "stanos-fb-"))
 delete process.env.STANOS_NETWORK
 
 describe("feedback", () => {
-  it("parses a reaction.added webhook, and skips StanOS's own", async () => {
+  it("parses a reaction.added webhook, and skips Moot's own", async () => {
     const { parseReaction } = await import("@/lib/linq/parse")
     const body = { event_type: "reaction.added", event_id: "ev1", data: { chat_id: "c1", message_id: "m-out", reaction_type: "dislike", is_from_me: false, from: "+14165559900", reacted_at: "2026-12-06T08:00:00Z" } }
     assert.deepEqual(parseReaction(body), { eventId: "ev1", chatId: "c1", messageId: "m-out", type: "dislike", from: "+14165559900", at: "2026-12-06T08:00:00Z" })

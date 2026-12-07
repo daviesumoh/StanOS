@@ -126,7 +126,7 @@ async function saveUser(sql: Sql, u: UserWrite) {
 }
 
 // forgetSources: the sources go from the user's ties; a tie only they gave goes; Gmail takes its
-// email counts, and the calendar its meetings unless StanOS itself recorded one (manual).
+// email counts, and the calendar its meetings unless Moot itself recorded one (manual).
 async function forget(sql: Sql, userId: string, sources: string[]) {
   await sql`delete from connections where user_id = ${userId} and sources <@ ${sources}::text[]`
   await sql`

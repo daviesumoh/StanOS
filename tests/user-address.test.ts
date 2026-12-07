@@ -30,7 +30,7 @@ describe("addressOf", () => {
     assert.equal(addressOf({ ...none, imessage_email: "ava@icloud.com" }), "ava@icloud.com")
   })
 
-  test("a phone wins when a user has several, since StanOS texts it", () => {
+  test("a phone wins when a user has several, since Moot texts it", () => {
     assert.equal(addressOf({ ...none, phone: "+14165550101", x_user_id: "1" }), "+14165550101")
   })
 })

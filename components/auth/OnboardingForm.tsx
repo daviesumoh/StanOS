@@ -57,7 +57,7 @@ export function OnboardingForm({ user }: { user: PublicUser }) {
   async function savePhone(event: FormEvent) {
     event.preventDefault()
     if (!phone.trim()) {
-      setError("Add the phone number StanOS should text.")
+      setError("Add the phone number Moot should text.")
       return
     }
     const saved = await save({ email, phone })
@@ -83,7 +83,7 @@ export function OnboardingForm({ user }: { user: PublicUser }) {
     return (
       <QuietAuth
         title="Almost there"
-        lede="Step 1 of 2. Two details, and StanOS can start finding you intros."
+        lede="Step 1 of 2. Two details, and Moot can start finding you intros."
         footer={<LogOut />}
       >
         {viaName ? (
@@ -95,7 +95,7 @@ export function OnboardingForm({ user }: { user: PublicUser }) {
           <Field id="email" label="Email" hint="For logging in to the web app. Any email you use, like Gmail.">
             <Input id="email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
           </Field>
-          <Field id="phone" label="iMessage number" hint="The phone number StanOS texts. Use your number even if your iMessage shows an email.">
+          <Field id="phone" label="iMessage number" hint="The phone number Moot texts. Use your number even if your iMessage shows an email.">
             <PhoneField id="phone" value={phone} onChange={setPhone} />
           </Field>
           {error ? <Alert innerRef={errorRef}>{error}</Alert> : null}
@@ -113,7 +113,7 @@ export function OnboardingForm({ user }: { user: PublicUser }) {
       lede={
         editing
           ? "Save the usernames that identify you. Manage account access and imports in Connect."
-          : "Step 2 of 2. Add the accounts you use so StanOS can find your people, or skip and do it later."
+          : "Step 2 of 2. Add the accounts you use so Moot can find your people, or skip and do it later."
       }
       footer={
         editing ? (

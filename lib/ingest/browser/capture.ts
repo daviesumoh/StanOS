@@ -1,7 +1,7 @@
 // A local web agent for pages the user can already see while signed in: a Luma guest list,
 // Instagram "Followed by", LinkedIn mutuals (issue #1 task 10, without Kernel).
 //
-// It drives the user's installed Google Chrome with a dedicated StanOS profile that they sign
+// It drives the user's installed Google Chrome with a dedicated Moot profile that they sign
 // into once. Two ways to read a page:
 //   1. Network: keep the JSON responses the page itself loaded (the data behind what's shown).
 //   2. Screenshots: one per scroll step, for OCR when no response matches.
@@ -54,7 +54,7 @@ export interface Captured {
 export const STANOS_DIR = join(homedir(), ".stanos")
 
 /**
- * Opens Chrome with the StanOS profile (persistent, so sign-ins stay). Headed by default: the
+ * Opens Chrome with the Moot profile (persistent, so sign-ins stay). Headed by default: the
  * user can see what it does and sign in when asked.
  */
 export async function openBrowser(opts: { profileDir?: string; headless?: boolean } = {}): Promise<BrowserContext> {

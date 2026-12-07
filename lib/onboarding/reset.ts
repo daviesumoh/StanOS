@@ -1,4 +1,4 @@
-// Testing onboarding from a team phone: "/reset" forgets you (StanOS treats your next text as a
+// Testing onboarding from a team phone: "/reset" forgets you (Moot treats your next text as a
 // stranger's first), "/team" puts your team identity back. Only phones in STANOS_DEMO_TEAM.
 
 import { cacheGet, cacheSet } from "@/lib/cache"

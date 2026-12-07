@@ -46,7 +46,7 @@ export async function POST(request: Request) {
     return Response.json({ error: "invalid json" }, { status: 400 })
   }
 
-  // A tapback on a StanOS reply: feedback (lib/feedback.ts).
+  // A tapback on a Moot reply: feedback (lib/feedback.ts).
   const reaction = parseReaction(body)
   if (reaction) {
     const store = getStore()

@@ -1,4 +1,4 @@
-// The end of an intro when the target isn't on StanOS and the friend has no email for them.
+// The end of an intro when the target isn't on Moot and the friend has no email for them.
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 
@@ -22,13 +22,13 @@ async function setup(id: string) {
   return { store, intro, sent, messenger, davies }
 }
 
-describe("intro to someone not on StanOS", () => {
+describe("intro to someone not on Moot", () => {
   it("the friend gets a note to send and the requester's number; the requester hears who's reaching out", async () => {
     const { openIntro } = await import("@/lib/intros/flow")
     const { store, intro, sent, messenger } = await setup("one")
     const toLuke = await openIntro({ store, intro, messenger })
     const toRohan = sent.find((l) => l.startsWith(`${ROHAN}: `)) ?? ""
-    assert.match(toRohan, /Maya isn't on StanOS yet, so here's an intro you can send/)
+    assert.match(toRohan, /Maya isn't on Moot yet, so here's an intro you can send/)
     assert.match(toRohan, /Hey Maya! My friend Luke would love to chat with you/)
     assert.match(toRohan, new RegExp(`start a group chat with Luke: \\${LUKE}`))
     assert.match(toLuke, /^Rohan is reaching out to Maya for you, and has your number/)

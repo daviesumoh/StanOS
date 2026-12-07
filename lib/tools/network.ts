@@ -26,7 +26,7 @@ const follows = (a: string, b: string) => {
 }
 
 /**
- * How well someone on StanOS knows a person, from their own synced data (Gmail, Calendar,
+ * How well someone on Moot knows a person, from their own synced data (Gmail, Calendar,
  * contacts, DMs, follows). Null if they aren't a user or have no tie. Never shown as how.
  */
 export async function knowsTarget(store: LiveStore, personId: string, target: string): Promise<PathRow["friend_knows_target"]> {
@@ -43,8 +43,8 @@ export async function knowsTarget(store: LiveStore, personId: string, target: st
 const KNOW_SCORE = { well: 3, some: 2, contact: 1 } as const
 
 /**
- * Two hops, when nobody the user knows knows the target: a friend on StanOS (F) who knows
- * someone on StanOS (U) who knows the target. StanOS asks F to vouch, then asks U.
+ * Two hops, when nobody the user knows knows the target: a friend on Moot (F) who knows
+ * someone on Moot (U) who knows the target. Moot asks F to vouch, then asks U.
  */
 export async function twoHopPaths(store: LiveStore, userId: string, target: string, self: string | null): Promise<PathIntro[]> {
   const mine = seed.connections.filter((c) => c.user_id === userId)
@@ -176,7 +176,7 @@ export async function findPathsTool(store: LiveStore, ctx: ToolContext, targetId
   const self = seed.users.find((u) => u.id === ctx.userId)?.person_id ?? (await store.findUserById(ctx.userId))?.person_id ?? null
   const reached = new Set(direct.map((p) => p.target_id))
   const twoHop = (await Promise.all(targetIds.filter((t) => !reached.has(t)).map((t) => twoHopPaths(store, ctx.userId, t, self)))).flat()
-  // No cold asks: StanOS asks someone directly only if they're your own tie or opted in.
+  // No cold asks: Moot asks someone directly only if they're your own tie or opted in.
   const allowed = []
   for (const p of direct) {
     if (p.friend_id || await directAskAllowed(ctx.userId, p.target_id, store)) allowed.push(p)

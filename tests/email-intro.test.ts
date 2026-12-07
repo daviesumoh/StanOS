@@ -50,7 +50,7 @@ describe("contacts from Gmail", () => {
     const messenger = { send: async (to: string, text: string) => { sent.push(`${to}: ${text}`); return { messageId: "m", chatId: "c" } }, group: async () => { throw new Error("no group") } }
     const toLuke = await openIntro({ store, intro, messenger })
     const toRohan = sent.find((l) => l.startsWith(`${ROHAN}: `)) ?? ""
-    assert.match(toRohan, /Maya isn't on StanOS, so I wrote an intro email for you to send \(Luke is cc'd\)/)
+    assert.match(toRohan, /Maya isn't on Moot, so I wrote an intro email for you to send \(Luke is cc'd\)/)
     const code = toRohan.match(/\/m\/([0-9a-f]+)$/)?.[1]
     assert.ok(code, toRohan)
     const { cacheGet } = await import("@/lib/cache")
@@ -58,12 +58,12 @@ describe("contacts from Gmail", () => {
     assert.match(mailto, /^mailto:maya%40glowmakeup\.com\?cc=luke%40example\.com&subject=Intro%3A%20Maya%20%3C%3E%20Luke&body=/)
     assert.match(decodeURIComponent(mailto), /who'd like to connect about a makeup artist for a shoot|I'd love to introduce you to Luke/)
     assert.match(toLuke, /Rohan is emailing Maya to introduce you, cc'ing you at luke@example\.com/)
-    assert.doesNotMatch(toLuke, /glowmakeup/, "Luke never gets Maya's email from StanOS")
+    assert.doesNotMatch(toLuke, /glowmakeup/, "Luke never gets Maya's email from Moot")
   })
 })
 
 describe("another user's contacts never decide who your contact is", () => {
-  it("same email in two users' Gmail: two people until a StanOS user vouches", async () => {
+  it("same email in two users' Gmail: two people until a Moot user vouches", async () => {
     const { saveContacts } = await import("@/lib/sync/google")
     const { contact } = await import("@/lib/ingest/types")
     const { network } = await import("@/lib/tools/network-data")

@@ -153,7 +153,7 @@ export async function oauthAccount(id: { provider: string; subject: string; emai
 
 export class IdentityTakenError extends Error {
   constructor() {
-    super("That sign-in is already linked to another StanOS account.")
+    super("That sign-in is already linked to another Moot account.")
     this.name = "IdentityTakenError"
   }
 }

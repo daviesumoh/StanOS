@@ -2,7 +2,7 @@ export const SOCIAL_ASK =
   "Which accounts do you have? Send just the ones you use, each with its app, like:\nig @name\nx @name\ntiktok @name\nlinkedin.com/in/name\nOr text SKIP."
 
 const site = () => (process.env.STANOS_PUBLIC_URL || "https://stanos-production.up.railway.app").replace(/\/$/, "")
-const WEB_OFFER_TEXT = () => `Hey! I'm StanOS. We can set you up right here, or on your laptop if that's easier, where you can also see your network mapped out: ${site()}/signup\n\nWhat's your name?`
+const WEB_OFFER_TEXT = () => `Hey! I'm Moot. We can set you up right here, or on your laptop if that's easier, where you can also see your network mapped out: ${site()}/signup\n\nWhat's your name?`
 const GREETING = /^(hi|hey|hello|yo|sup|hiya|start|help)[.!?\s]*$/i
 const SKIP = /^(skip|none|later|not now|no thanks|no)[.!?\s]*$/i
 
@@ -137,15 +137,15 @@ const ASK = /\b(need|find|meet|intro|introduce|looking|who do i know|connect me|
 
 const GREETING_WORD = /^(hi|hey|hello|yo|sup|hiya|howdy|heya|hola|good (morning|afternoon|evening)|start|help)\b/i
 
-/** The name in "Sam", "I'm Sam", "it's Dana", "Sam here". Null for a greeting ("hi stan") or not a name. */
+/** The name in "Sam", "I'm Sam", "it's Dana", "Sam here". Null for a greeting ("hi stan", "hi moot") or not a name. */
 export function nameIn(value: string): string | null {
   const bare = value.trim()
-    .replace(/^(hi|hey|hello|yo)( there| stan(os)?)?[!,.\s]+/i, "")
+    .replace(/^(hi|hey|hello|yo)( there| stan(os)?| moot)?[!,.\s]+/i, "")
     .replace(/[!.?,]+$/, "")
     .replace(/^(i'?m|i am|my name is|my name'?s|name'?s|it'?s|this is)\s+/i, "")
     .replace(/\s+here$/i, "")
     .trim()
-  if (!bare || GREETING_WORD.test(bare) || /^(there|stan(os)?|everyone|all)$/i.test(bare) || /^web\s*login$/i.test(bare)) return null
+  if (!bare || GREETING_WORD.test(bare) || /^(there|stan(os)?|moot|everyone|all)$/i.test(bare) || /^web\s*login$/i.test(bare)) return null
   return isName(bare) ? cleanName(bare) : null
 }
 

@@ -2,7 +2,7 @@
 //   "my stan is stan.store/luke"    → reads the store's products (lib/stan/store-page.ts)
 //   "my stan"                       → lists them
 //   "send Maya my coaching link"    → texts Maya a tracked checkout link; you're told when she opens it
-// Only people already on StanOS can be texted (they texted the number first). The tracked link,
+// Only people already on Moot can be texted (they texted the number first). The tracked link,
 // /r/<code>, redirects to the product with ?ref=<code>; a sale from Zapier with that ref is credited
 // back to the intro (lib/stan/stan.ts saleFromZapier → /api/stan/sale).
 
@@ -56,7 +56,7 @@ export function myStan(user: UserRow): string {
   return `Your Stan store (stan.store/${s.username}):\n${list(s.products)}`
 }
 
-/** Someone on StanOS by @handle or first name; people you've been introduced to come first. */
+/** Someone on Moot by @handle or first name; people you've been introduced to come first. */
 async function findRecipient(store: LiveStore, me: UserRow, who: string): Promise<{ personId: string; phone: string; name: string } | null> {
   const w = who.trim().replace(/^@/, "").toLowerCase()
   const onStanOS = async (pid: string) => {
@@ -100,7 +100,7 @@ export async function sendStanLink(input: { store: LiveStore; user: UserRow; tex
   const product = pickProduct(s.products, what)
   if (!product) return `Which one?\n${list(s.products)}\nText "send ${who || "Maya"} my <name> link".`
   const to = await findRecipient(input.store, input.user, who)
-  if (!to) return `I can only text people you're connected with on StanOS. Here's the link to send ${safeFirstName(who, "them")} yourself: ${product.url}`
+  if (!to) return `I can only text people you're connected with on Moot. Here's the link to send ${safeFirstName(who, "them")} yourself: ${product.url}`
   let intro = null
   for (const row of await input.store.listIntros()) {
     if (row.status !== "connected") continue

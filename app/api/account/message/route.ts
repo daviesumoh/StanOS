@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic"
 
 export async function POST(request: Request) {
   const user = await currentUser()
-  if (!user) return Response.json({ error: "Log in to text StanOS." }, { status: 401 })
+  if (!user) return Response.json({ error: "Log in to text Moot." }, { status: 401 })
   const phone = normalizePhone(user.profile.phone) || user.profile.phone
   if (!phone) return Response.json({ error: "Add a phone number first." }, { status: 400 })
   let body: { text?: string; introId?: string; expectedReviewing?: boolean; expectedDraft?: string }

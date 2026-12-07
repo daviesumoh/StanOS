@@ -36,7 +36,7 @@ export async function POST(request: Request) {
     if (problem === "wrong_password") return NextResponse.json({ error: "That password isn't right. Try again." }, { status: 401 })
     // Same answer whether or not they signed up by text, so this reveals nothing sign-up doesn't.
     return NextResponse.json({
-      error: `There's no web account with that email. Check the spelling, or sign up. Signed up by texting StanOS? Text "web login" to ${stanosNumber().replace(/^\+1(\d{3})(\d{3})(\d{4})$/, "($1) $2-$3")} to set a password.`,
+      error: `There's no web account with that email. Check the spelling, or sign up. Signed up by texting Moot? Text "web login" to ${stanosNumber().replace(/^\+1(\d{3})(\d{3})(\d{4})$/, "($1) $2-$3")} to set a password.`,
     }, { status: 401 })
   }
   await writeSessionCookie(user)

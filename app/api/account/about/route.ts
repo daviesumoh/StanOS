@@ -4,10 +4,10 @@ import { currentUser } from "@/lib/auth/cookie"
 
 export const dynamic = "force-dynamic"
 
-/** Save what StanOS tells people about you, and how much it shares (lib/account/about-me.ts). */
+/** Save what Moot tells people about you, and how much it shares (lib/account/about-me.ts). */
 export async function POST(request: Request) {
   const user = await currentUser()
-  if (!user) return Response.json({ error: "Log in to edit what StanOS shares." }, { status: 401 })
+  if (!user) return Response.json({ error: "Log in to edit what Moot shares." }, { status: 401 })
   let body: unknown
   try {
     body = await request.json()

@@ -1,4 +1,4 @@
-// The bug: Luke's phone had a stranger record ("hi") from before it was a team phone, so StanOS
+// The bug: Luke's phone had a stranger record ("hi") from before it was a team phone, so Moot
 // onboarded him onto his own card and opened a chat with himself. Plus /reset and /team.
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"

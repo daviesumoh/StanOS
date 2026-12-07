@@ -17,7 +17,7 @@ function fakeTools(out: Record<string, any> = {}) {
     calls.push({ name, input })
     if (out[name]) return out[name](input)
     if (name === "search_people") return { people: [person(`p-${input.query}`, `${input.query}acct`)] }
-    if (name === "find_paths") return { intros: [{ intro_id: "i1", friend_id: null, target_id: input.target_ids[0], score: 1, reason: "Jess is on StanOS. No mutual friend, but StanOS can ask Jess directly." }] }
+    if (name === "find_paths") return { intros: [{ intro_id: "i1", friend_id: null, target_id: input.target_ids[0], score: 1, reason: "Jess is on Moot. No mutual friend, but Moot can ask Jess directly." }] }
     if (name === "my_network") return { people: [] }
     if (name === "load_event") return { event_id: "e", title: "t", attendee_ids: [] }
     return { people: [] }

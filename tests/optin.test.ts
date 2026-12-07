@@ -1,4 +1,4 @@
-// Opting in after sign-up, seeing what StanOS knows, disconnecting, and the web login.
+// Opting in after sign-up, seeing what Moot knows, disconnecting, and the web login.
 import assert from "node:assert/strict"
 import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -65,7 +65,7 @@ describe("opt-in onboarding", () => {
     assert.equal(calls.length, before)
   })
 
-  it("what StanOS knows, and disconnect drops only what that source added", async () => {
+  it("what Moot knows, and disconnect drops only what that source added", async () => {
     const { store, say } = await setup()
     const { addConnection, network, addPerson } = await import("@/lib/tools/network-data")
     const me = "+14165559003"

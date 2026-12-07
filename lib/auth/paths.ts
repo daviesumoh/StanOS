@@ -19,7 +19,7 @@ export function gateCopy(pathname: string) {
   if (pathname.startsWith("/graph")) return "Your graph opens after you log in."
   if (pathname.startsWith("/people")) return "People opens after you log in."
   if (pathname.startsWith("/connect")) return "Connect opens after you log in."
-  if (pathname.startsWith("/you")) return "Log in to edit what StanOS says about you."
+  if (pathname.startsWith("/you")) return "Log in to edit what Moot says about you."
   return "Log in to pick up where you left off."
 }
 

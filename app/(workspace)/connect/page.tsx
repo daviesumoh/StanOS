@@ -24,20 +24,20 @@ export default async function ConnectPage({ searchParams }: { searchParams: Prom
 
 function savedMessage({ saved, people, from, offerings }: Params) {
   if (saved === "disconnected") return `${DISCONNECTED[from ?? ""] ?? "That source"} is disconnected.`
-  if (saved === "x") return "Your X account is connected. StanOS will import who you follow, who follows you, and the connections between them."
-  if (saved === "gmail") return "Gmail is connected. StanOS is reading who you email and will text you when it's done."
-  if (saved === "googlecalendar") return "Google Calendar is connected. StanOS is reading who you meet and will text you when it's done."
-  if (saved === "outlook") return "Outlook is connected. StanOS is reading who you email and meet and will text you when it's done."
-  if (saved === "ics") return "Calendar added. StanOS will use its upcoming events to line up intros."
+  if (saved === "x") return "Your X account is connected. Moot will import who you follow, who follows you, and the connections between them."
+  if (saved === "gmail") return "Gmail is connected. Moot is reading who you email and will text you when it's done."
+  if (saved === "googlecalendar") return "Google Calendar is connected. Moot is reading who you meet and will text you when it's done."
+  if (saved === "outlook") return "Outlook is connected. Moot is reading who you email and meet and will text you when it's done."
+  if (saved === "ics") return "Calendar added. Moot will use its upcoming events to line up intros."
   if (saved === "stan") {
     const n = Number(offerings)
     if (offerings === undefined) return "Your store link is saved."
-    return n ? `Your store link is saved. StanOS found ${n} ${n === 1 ? "offering" : "offerings"} it can mention in requests.` : "Your store link is saved. It doesn't list any products yet."
+    return n ? `Your store link is saved. Moot found ${n} ${n === 1 ? "offering" : "offerings"} it can mention in requests.` : "Your store link is saved. It doesn't list any products yet."
   }
   if (saved === "export") {
     const n = Number(people) || 0
     const sources = (from ?? "").split(",").map((kind) => KIND_LABEL[kind as keyof typeof KIND_LABEL]).filter(Boolean)
-    return `Imported ${n.toLocaleString("en-US")} ${n === 1 ? "person" : "people"}${sources.length ? ` from your ${sources.join(" and ")} export` : ""}. StanOS will use them to find introduction routes.`
+    return `Imported ${n.toLocaleString("en-US")} ${n === 1 ? "person" : "people"}${sources.length ? ` from your ${sources.join(" and ")} export` : ""}. Moot will use them to find introduction routes.`
   }
   return undefined
 }

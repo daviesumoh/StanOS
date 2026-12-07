@@ -1,5 +1,5 @@
 // Phone contacts as vCard (.vcf), from iPhone, Google Contacts or Android. These carry the
-// phone numbers StanOS needs to text a friend.
+// phone numbers Moot needs to text a friend.
 
 import type { Contact } from "./types.ts"
 import { contact } from "./types.ts"

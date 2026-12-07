@@ -8,7 +8,7 @@ describe("link bubbles", () => {
       ["Connect Google. Gmail (headers only):", "https://c.example/g1", "Calendar:", "https://c.example/g2", "I'll text you once it's synced."])
   })
   it("a link at the end of a sentence keeps its punctuation out", () => {
-    assert.deepEqual(bubbles("Your StanOS card: https://s.example/c/HCY7AG."), ["Your StanOS card:", "https://s.example/c/HCY7AG"])
+    assert.deepEqual(bubbles("Your Moot card: https://s.example/c/HCY7AG."), ["Your Moot card:", "https://s.example/c/HCY7AG"])
   })
   it("no links: one message, unchanged", () => {
     assert.deepEqual(bubbles("What's your name?"), ["What's your name?"])

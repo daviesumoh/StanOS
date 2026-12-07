@@ -1,5 +1,5 @@
-// Wallet passes for StanOS cards: your card in Apple Wallet or Google Wallet, with the same QR
-// code as the card page (it opens iMessage to StanOS with the card's code typed in).
+// Wallet passes for Moot cards: your card in Apple Wallet or Google Wallet, with the same QR
+// code as the card page (it opens iMessage to Moot with the card's code typed in).
 //
 // Apple: a signed .pkpass (passkit-generator). Needs an Apple Developer account's Pass Type ID
 // certificate: APPLE_PASS_TYPE_ID, APPLE_TEAM_ID, APPLE_PASS_CERT and APPLE_PASS_KEY (PEM),
@@ -48,19 +48,19 @@ export async function applePass(card: Card): Promise<Buffer> {
     formatVersion: 1,
     passTypeIdentifier: env("APPLE_PASS_TYPE_ID"),
     teamIdentifier: env("APPLE_TEAM_ID"),
-    organizationName: "StanOS",
-    description: `${name}'s StanOS card`,
+    organizationName: "Moot",
+    description: `${name}'s Moot card`,
     serialNumber: card.code,
     backgroundColor: "rgb(17,17,17)",
     foregroundColor: "rgb(255,255,255)",
     labelColor: "rgb(161,161,170)",
-    logoText: "StanOS",
+    logoText: "Moot",
     generic: {
-      primaryFields: [{ key: "name", label: "STANOS CARD", value: name }],
+      primaryFields: [{ key: "name", label: "MOOT CARD", value: name }],
       secondaryFields: owner?.bio ? [{ key: "about", label: "ABOUT", value: owner.bio }] : [],
       auxiliaryFields: [{ key: "code", label: "CODE", value: card.code }],
       backFields: [
-        { key: "how", label: "How it works", value: card.introTo ? `Scan with your camera to text StanOS. ${name.split(/\s+/)[0]} wants to introduce you to someone, and StanOS sets up the chat.` : `Scan with your camera to text StanOS, and it sets up a chat with ${name.split(/\s+/)[0]}.` },
+        { key: "how", label: "How it works", value: card.introTo ? `Scan with your camera to text Moot. ${name.split(/\s+/)[0]} wants to introduce you to someone, and Moot sets up the chat.` : `Scan with your camera to text Moot, and it sets up a chat with ${name.split(/\s+/)[0]}.` },
         { key: "link", label: "Card", value: `${publicUrl()}/c/${card.code}` },
       ],
     },
@@ -99,12 +99,12 @@ export function googleSaveUrl(card: Card): string {
         id: `${issuer}.card_${card.code}`,
         classId,
         state: "ACTIVE",
-        cardTitle: t("StanOS card"),
+        cardTitle: t("Moot card"),
         header: t(name),
         ...(owner?.bio ? { subheader: t(owner.bio) } : {}),
         barcode: { type: "QR_CODE", value: joinUrl(card), alternateText: card.code },
         hexBackgroundColor: "#111111",
-        textModulesData: [{ id: "how", header: "How it works", body: "Scan with your camera to text StanOS, and it sets up the chat." }],
+        textModulesData: [{ id: "how", header: "How it works", body: "Scan with your camera to text Moot, and it sets up the chat." }],
         linksModuleData: { uris: [{ uri: `${publicUrl()}/c/${card.code}`, description: "Open the card" }] },
       }],
     },

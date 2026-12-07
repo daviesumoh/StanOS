@@ -68,7 +68,7 @@ function filesFromParts(parts: Part[] | undefined): InboundImage[] {
 
 export type InboundReaction = { eventId: string; chatId: string; messageId: string; type: string; from: string; at: string }
 
-/** A Linq reaction.added (a tapback). Null for anything else, or a reaction StanOS made. */
+/** A Linq reaction.added (a tapback). Null for anything else, or a reaction Moot made. */
 export function parseReaction(body: unknown): InboundReaction | null {
   const p = body as { event_type?: string; event_id?: string; data?: { chat_id?: string; message_id?: string; reaction_type?: string; is_from_me?: boolean; from?: string; from_handle?: { handle?: string }; reacted_at?: string } }
   if (p?.event_type !== "reaction.added" || !p.data || p.data.is_from_me) return null

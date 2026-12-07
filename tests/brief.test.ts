@@ -27,8 +27,8 @@ describe("walk-up brief", () => {
     await say(LUKE, "yes"); await say(LUKE, "send"); await say(ROHAN, "yes"); await say(DAVIES, "yes")
     const toLuke = out.filter((l) => l.startsWith(`${LUKE}: Before you meet`)).at(-1) ?? ""
     const toDavies = out.filter((l) => l.startsWith(`${DAVIES}: Heads-up`)).at(-1) ?? ""
-    assert.match(toLuke, /Before you meet Davies: About Davies: Builds StanOS\. Data and Postgres\. Opener: ask Davies about StanOS\./)
-    assert.match(toDavies, /Heads-up: Luke \(Builds StanOS\. Hockey and basketball analytics\) is keen to connect about a collab\. Rohan vouched for them\. Opener: ask Luke about StanOS\./)
+    assert.match(toLuke, /Before you meet Davies: About Davies: Builds Moot\. Data and Postgres\. Opener: ask Davies about Moot\./)
+    assert.match(toDavies, /Heads-up: Luke \(Builds Moot\. Hockey and basketball analytics\) is keen to connect about a collab\. Rohan vouched for them\. Opener: ask Luke about Moot\./)
     assert.doesNotMatch(toDavies, /DMed|follow each other|met you/) // no private ranking signals
   })
 })
@@ -49,11 +49,11 @@ describe("on-the-spot intro", () => {
       return r.status === "replied" ? r.reply : ""
     }
     assert.match(await say(ROHAN, "intro Luke and @davies.stanos"), /Asking Luke and Davies/)
-    assert.match(out.find((l) => l.startsWith(`${LUKE}: `)) ?? "", /Rohan wants to introduce you to Davies \(Builds StanOS[^)]*\)\. OK if I put the three of you in a group chat\? YES or NO\./)
+    assert.match(out.find((l) => l.startsWith(`${LUKE}: `)) ?? "", /Rohan wants to introduce you to Davies \(Builds Moot[^)]*\)\. OK if I put the three of you in a group chat\? YES or NO\./)
     assert.match(await say(LUKE, "yes"), /Waiting on Davies/)
     assert.match(await say(DAVIES, "yes"), /group now/)
     assert.deepEqual(new Set(groups[0]), new Set([LUKE, DAVIES, ROHAN]))
-    assert.match(out.find((l) => l.startsWith("group: ")) ?? "", /^group: Luke, meet Davies! Rohan introduced you on StanOS\.\nLuke: Builds StanOS/)
+    assert.match(out.find((l) => l.startsWith("group: ")) ?? "", /^group: Luke, meet Davies! Rohan introduced you on Moot\.\nLuke: Builds Moot/)
   })
 
   it("a NO stops it and tells only the friend", async () => {

@@ -78,7 +78,7 @@ export async function runAgent(input: {
   now?: Date
   /**
    * Run on these messages instead of the chat, with no open request: something the user didn't
-   * text StanOS, such as their own X post (lib/onboarding/post-watch.ts).
+   * text Moot, such as their own X post (lib/onboarding/post-watch.ts).
    */
   thread?: ThreadMessage[]
   /** With a thread: the request its proposals answer, so a YES to one of them works. */

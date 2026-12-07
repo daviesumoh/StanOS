@@ -33,7 +33,7 @@ export function userColumnFor(address: string): { column: UserColumn; value: str
   return reach
 }
 
-/** The app's string for a users row. A phone comes first: it is how StanOS texts them. */
+/** The app's string for a users row. A phone comes first: it is how Moot texts them. */
 export function addressOf(u: UserIdentity): string {
   if (u.phone) return u.phone
   if (u.imessage_email) return u.imessage_email

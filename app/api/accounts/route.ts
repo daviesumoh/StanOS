@@ -38,7 +38,7 @@ export async function POST(request: Request) {
     }
     const missing = "connect link is missing or expired"
     if (!browserForm(request)) return Response.json({ error: missing }, { status: 401 })
-    return fail(request, provider, "Log in, or open the connect link StanOS texted you.", form)
+    return fail(request, provider, "Log in, or open the connect link Moot texted you.", form)
   }
 
   if (provider === "export") {

@@ -5,7 +5,7 @@ export const signupSchema = z.object({
   name: z.string().trim().min(1, "Add your name.").max(80, "Keep your name under 80 characters."),
   email: z.string().trim().email("Use a valid email.").max(200).refine((e) => !/@signin\.stanos$/i.test(e), "Use your own email."),
   password: z.string().min(8, "Use at least 8 characters.").max(200),
-  phone: z.string().trim().min(1, "Add the phone number StanOS should text.").max(32),
+  phone: z.string().trim().min(1, "Add the phone number Moot should text.").max(32),
 })
 
 export const loginSchema = z.object({

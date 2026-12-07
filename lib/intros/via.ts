@@ -1,7 +1,7 @@
 // Asking people to ask people: a two-hop intro (lib/tools/network.ts twoHopPaths). The friend
 // (F) is asked first: "Davies knows Maya. OK if I ask Davies, saying you suggested it?" F's YES
 // hands the intro to Davies (U), who is asked as the friend, with F's name as the vouch. From
-// there it's a normal intro: U's YES asks Maya, or emails her if she's not on StanOS.
+// there it's a normal intro: U's YES asks Maya, or emails her if she's not on Moot.
 
 import { cacheGet, cacheSet } from "@/lib/cache"
 import type { IntroRow, LiveStore } from "@/lib/db/memory"

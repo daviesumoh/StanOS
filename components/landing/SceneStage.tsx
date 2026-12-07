@@ -35,15 +35,15 @@ export function SceneStage() {
         </div>
       </div>
       <div className="mx-auto grid max-w-[1180px] gap-6 px-4 pt-14 md:grid-cols-[1.5fr_1fr] md:px-6">
-        <h2 className="text-[26px] font-semibold leading-[1.2] tracking-[-0.025em] md:text-[34px]">After the yes, StanOS steps back.</h2>
-        <p className="max-w-[40ch] text-[15px] leading-6 text-mute">Three people, one thread. A no, or three quiet days, and StanOS tries the next person.</p>
+        <h2 className="text-[26px] font-semibold leading-[1.2] tracking-[-0.025em] md:text-[34px]">After the yes, Moot steps back.</h2>
+        <p className="max-w-[40ch] text-[15px] leading-6 text-mute">Three people, one thread. A no, or three quiet days, and Moot tries the next person.</p>
       </div>
     </section>
   )
 }
 
 const GROUP = [
-  { from: "them" as const, label: "StanOS", text: "Davies, meet Rohan. He wants a Toronto creator to co-host a workshop around his content planner." },
+  { from: "them" as const, label: "Moot", text: "Davies, meet Rohan. He wants a Toronto creator to co-host a workshop around his content planner." },
   { from: "them" as const, label: "Davies", text: "Saturday, 2 PM at my studio on Ossington?" },
   { from: "you" as const, text: "Done. I will bring planners for everyone." },
   { from: "them" as const, label: "Luke", text: "Send me photos after." },

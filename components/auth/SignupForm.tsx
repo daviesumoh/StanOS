@@ -55,7 +55,7 @@ export function SignupForm() {
   return (
     <QuietAuth
       title="Create your account"
-      lede="Name, email, and a password. The phone number is how StanOS texts you."
+      lede="Name, email, and a password. The phone number is how Moot texts you."
       footer={
         <>
           Already have an account?{" "}
@@ -123,7 +123,7 @@ function accountProblem(input: { name: string; email: string; password: string; 
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email.trim())) return "Use a valid email."
   if (input.password.length < 8) return "Use at least 8 characters."
   if (input.password !== input.confirm) return "Those passwords don't match."
-  if (!input.phone.trim()) return "Add the phone number StanOS should text."
+  if (!input.phone.trim()) return "Add the phone number Moot should text."
   return ""
 }
 

@@ -53,7 +53,7 @@ export async function runTool<K extends ToolName>(
   if (name === "find_paths") {
     const ids = (input as ToolInput["find_paths"]).target_ids
     // With Apify, fetch who each target follows first. A fast scrape is used right away; a slow
-    // one is reported as `scraping`, and StanOS texts the proposal when it lands.
+    // one is reported as `scraping`, and Moot texts the proposal when it lands.
     const running = await scrapeTargets(ids, deps.scrapeWaitMs ?? Number(process.env.STANOS_APIFY_WAIT_MS ?? 20_000), deps.apify)
     const out = await findPathsTool(store, ctx, ids)
     const scraping = [...running.keys()].filter((t) => !out.intros.some((i) => i.target_id === t))

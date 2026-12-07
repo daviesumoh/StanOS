@@ -67,7 +67,7 @@ describe("parseImport", () => {
     assert.equal(parsed.connections.length, 0)
   })
 
-  it("requires how StanOS reaches the user: a phone, an Apple ID email, an X id or a web token", () => {
+  it("requires how Moot reaches the user: a phone, an Apple ID email, an X id or a web token", () => {
     assert.throws(() => parseImport(ingestOutput(null)), /users\[0\]\.phone must be a phone, an Apple ID email, x:<id> or web:<token>/)
   })
 

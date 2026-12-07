@@ -115,7 +115,7 @@ export function calendarContacts(events: IcsEvent[], o: CalendarOptions): Contac
 
 const EVENT_URL = /https?:\/\/(?:www\.)?(?:lu\.ma|luma\.com|eventbrite\.[a-z.]+|partiful\.com|meetup\.com|posh\.vip)\/[^\s"<>)]+/gi
 
-/** Upcoming events that link to an event page, so StanOS can offer "want me to see who's going?". */
+/** Upcoming events that link to an event page, so Moot can offer "want me to see who's going?". */
 export function upcomingEventLinks(events: IcsEvent[], now = new Date(), days = 14): { summary: string | null; start: string; url: string }[] {
   const from = now.toISOString(), to = new Date(now.getTime() + days * 86_400_000).toISOString()
   const out = new Map<string, { summary: string | null; start: string; url: string }>()

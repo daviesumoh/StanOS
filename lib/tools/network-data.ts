@@ -324,7 +324,7 @@ type Index = {
   byUserPhone: Map<string, NetConnection> // "user|phone"
   users: Map<string, NetUser> // by id
   usersByPhone: Map<string, NetUser> // phone or iMessage email, lowercase
-  userPersons: Set<string> // person ids of StanOS users
+  userPersons: Set<string> // person ids of Moot users
   usersByPerson: Map<string, NetUser> // by person id, first match wins
   follows: Set<string> // "follower>followed"
 }
@@ -369,7 +369,7 @@ export function ownsPrivateHandle(userId: string, h: { platform: string; handle:
   return fromContacts.size === 1 && fromContacts.has(userId)
 }
 export const isUserPerson = (personId: string): boolean => index().userPersons.has(personId)
-/** The StanOS user who is this person, from memory (network.users; addUser keeps it current). */
+/** The Moot user who is this person, from memory (network.users; addUser keeps it current). */
 export const userOfPerson = (personId: string): NetUser | null => index().usersByPerson.get(personId) ?? null
 /**
  * Whether some user with ties in memory isn't in network.users (joined since the network loaded,
@@ -529,7 +529,7 @@ export function addFollow(follower: string, followed: string, platform: string):
 
 export type UserWrite = { id: string; person_id: string; phone: string; name: string | null }
 
-/** A StanOS user joining the network at runtime (onboarded from a card): texts and intros use it. */
+/** A Moot user joining the network at runtime (onboarded from a card): texts and intros use it. */
 export function addUser(u: UserWrite): void {
   record(["user", u])
   if (!network.people.some((p) => p.id === u.person_id)) {

@@ -97,7 +97,7 @@ describe("Qodo fixes on #16", () => {
 
   it("3: a delayed direct-path ask is announced to the requester", async () => {
     const { h } = await setup()
-    // Direct ask to Nia (not a StanOS user), approved, waiting for the runner.
+    // Direct ask to Nia (not a Moot user), approved, waiting for the runner.
     intro(h.store, { id: "d", friend_id: null, target_id: P.nia, status: "approved", friend_asked_at: null, friend_answer: null, target_asked_at: null, target_answer: null, draft: "Hi Nia, Alex would like to connect with you. Want a group chat? YES or NO." })
     await runDue(h.store, h.messenger, new Date("2026-12-05T15:00:00Z"))
     assert.match(h.to(ALEX).at(-1) ?? "", /Hi Nia, Alex would like to connect/)

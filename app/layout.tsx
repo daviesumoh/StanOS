@@ -20,7 +20,7 @@ const inter = Inter({
 })
 
 export const metadata: Metadata = {
-  title: "StanOS",
+  title: "Moot",
   description: "Text who you want to meet. A friend you already know makes the introduction.",
 }
 

@@ -1,6 +1,6 @@
 // Inbound X DMs: every X_POLL_MS (20 s), read @StanOS's recent DM events and hand new ones to the
 // gateway, exactly like a Linq webhook. The newest handled event id is saved, so a restart
-// doesn't answer old messages. Group DMs are skipped: StanOS takes asks in 1:1 DMs.
+// doesn't answer old messages. Group DMs are skipped: Moot takes asks in 1:1 DMs.
 
 import { cacheGet, cacheSet } from "@/lib/cache"
 import type { LiveStore, Store } from "@/lib/db/memory"
@@ -38,7 +38,7 @@ export async function pollOnce(store: LiveStore, f: typeof fetch = fetch): Promi
   const batch = await xApi<{ data?: DmEvent[] }>(`/dm_events?event_types=MessageCreate&max_results=10&${FIELDS}`, {}, f)
   const events = (batch.data ?? []).filter((e) => e.event_type === "MessageCreate" && e.sender_id && e.sender_id !== me.id && e.text)
   const fresh = events.filter((e) => BigInt(e.id) > BigInt(last)).sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1))
-  cacheSet("x-poll", "last", newest.id, null) // StanOS's own newest message counts as seen too
+  cacheSet("x-poll", "last", newest.id, null) // Moot's own newest message counts as seen too
   let n = 0
   for (const e of fresh) {
     const convo = e.dm_conversation_id ?? ""

@@ -1,4 +1,4 @@
-// StanOS cards end to end, with the demo team: Luke's card for Davies is scanned by Alice (second
+// Moot cards end to end, with the demo team: Luke's card for Davies is scanned by Alice (second
 // degree), and Luke's plain card by Bob (first degree).
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
@@ -9,7 +9,7 @@ delete process.env.STANOS_NETWORK
 delete process.env.STANOS_SEND_ONLY_TO
 delete process.env.LINQ_API_KEY
 
-describe("StanOS cards", () => {
+describe("Moot cards", () => {
   it("second degree: Luke's card for Davies → Alice scans → Davies says yes → a group of three", async () => {
     const { createMemoryStore } = await import("@/lib/db/memory")
     const { handleInbound } = await import("@/lib/gateway/handle-inbound")
@@ -31,9 +31,9 @@ describe("StanOS cards", () => {
     assert.ok(code, made)
     assert.match(made, /offered a chat with Davies/)
     const card = findCard(code!)!
-    assert.match(smsLink(card), /^sms:\+19492322007&body=Hi%20StanOS!%20Luke's%20card%3A%20[A-Z0-9]{6}$/)
+    assert.match(smsLink(card), /^sms:\+19492322007&body=Hi%20Moot!%20Luke's%20card%3A%20[A-Z0-9]{6}$/)
 
-    assert.equal(await say(ALICE, `Hi StanOS! Luke's card: ${code}`), "Hey! Luke shared their StanOS card with you. What's your first name?")
+    assert.equal(await say(ALICE, `Hi Moot! Luke's card: ${code}`), "Hey! Luke shared their Moot card with you. What's your first name?")
     assert.match(await say(ALICE, "I'm Alice"), /^Nice to meet you, Alice\. Luke wants to introduce you to Davies \(.+\)\. Want to chat with Davies\? YES or NO\.$/)
     const asked = await say(ALICE, "yes")
     assert.match(asked, /^Asking Davies/)
@@ -59,13 +59,13 @@ describe("StanOS cards", () => {
       return r.status === "replied" ? r.reply : `(${r.status})`
     }
     const code = (await say(LUKE, "my card")).match(/\/c\/([A-Z0-9]{6})/)![1]
-    await say(BOB, `Hi StanOS! Luke's card: ${code}`)
+    await say(BOB, `Hi Moot! Luke's card: ${code}`)
     // The scan is a referral: Bob and Luke are linked both ways before Bob answers anything.
     const bob = network.users.find((u) => u.phone === BOB)!
     const luke = network.users.find((u) => u.phone === LUKE)!
     const tie = (a: { id: string }, p: string) => network.connections.find((c) => c.user_id === a.id && c.person_id === p) as { met_count?: number; label?: string } | undefined
     assert.equal(tie(luke, bob.person_id)?.met_count, 1)
-    assert.equal(tie(bob, luke.person_id)?.label, "met via Luke's StanOS card")
+    assert.equal(tie(bob, luke.person_id)?.label, "met via Luke's Moot card")
     // His name, then the chat opens at once (no YES: he scanned, Luke shared), then sign-up.
     const done = await say(BOB, "Bob")
     assert.match(done, /^Nice to meet you, Bob! You're in a group with Bob, Luke/)
@@ -83,9 +83,12 @@ describe("StanOS cards", () => {
       const r = await handleInbound({ store, deliveryId: id, send, group: send as never, now: new Date(), message: { eventId: id, messageId: id, chatId: `chat-${from}`, isGroup: false, from, text, sentAt: new Date().toISOString() } })
       return r.status === "replied" ? r.reply : ""
     }
-    assert.match(await say(ALICE, "Hi StanOS! Luke's card: ZZZZZZ", "x1"), /don't recognise that card/)
+    assert.match(await say(ALICE, "Hi Moot! Luke's card: ZZZZZZ", "x1"), /don't recognise that card/)
     const code = (await say(LUKE, "my card", "x2")).match(/\/c\/([A-Z0-9]{6})/)![1]
-    assert.match(await say(LUKE, `Hi StanOS! Luke's card: ${code}`, "x3"), /your own card/)
+    assert.match(await say(LUKE, `Hi Moot! Luke's card: ${code}`, "x3"), /your own card/)
+    // QR codes printed before the rename still prefill "Hi StanOS!": they must keep working.
+    assert.match(await say(LUKE, `Hi StanOS! Luke's card: ${code}`, "x4"), /your own card/)
+    assert.equal(await say("+14165550077", `Hi StanOS! Luke's card: ${code}`, "x5"), "Hey! Luke shared their Moot card with you. What's your first name?")
   })
 })
 
@@ -104,7 +107,7 @@ describe("card sign-up guards", () => {
       return r.status === "replied" ? r.reply : ""
     }
     const code = (await say(LUKE, "my card")).match(/\/c\/([A-Z0-9]{6})/)![1]
-    await say("+14165550093", `Hi StanOS! Luke's card: ${code}`)
+    await say("+14165550093", `Hi Moot! Luke's card: ${code}`)
     assert.equal(await say("+14165550093", "hi!"), "Hey! What's your first name?")
     assert.match(await say("+14165550093", "Dana"), /Nice to meet you, Dana!/)
     // Left-over state for the owner (from before they were recognised) is ignored.

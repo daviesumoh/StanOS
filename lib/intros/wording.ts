@@ -1,4 +1,4 @@
-// Every text StanOS sends about an intro, built from Luke's drafts (lib/ranking/drafts.ts)
+// Every text Moot sends about an intro, built from Luke's drafts (lib/ranking/drafts.ts)
 // with the live intro, request goal and seed names. One place, so the rules the draft eval
 // checks (YES/NO question, no invented relationships, no private signals to others) hold here.
 
@@ -55,7 +55,7 @@ export async function purposeFor(store: LiveStore, intro: IntroRow): Promise<str
   return ACTIVITY.test(phrase) && !PRIVATE.test(phrase) && !/\b(friend|someone|somebody|that|this|it|them)\b/i.test(phrase) ? phrase : ""
 }
 
-/** StanOS → user: the suggested path, with how many others remain. */
+/** Moot → user: the suggested path, with how many others remain. */
 export async function proposalText(store: LiveStore, intro: IntroRow): Promise<string> {
   const n = await names(store, intro)
   const via = viaOf(intro.id)
@@ -72,7 +72,7 @@ export async function proposalText(store: LiveStore, intro: IntroRow): Promise<s
   })
 }
 
-/** StanOS → friend: states only the observed tie. */
+/** Moot → friend: states only the observed tie. */
 export async function friendAskText(store: LiveStore, intro: IntroRow, requesterName: string): Promise<string> {
   const n = await names(store, intro)
   if (!intro.friend_id || !n.friend) throw new Error("friendAskText needs a friend")
@@ -87,7 +87,7 @@ export async function friendAskText(store: LiveStore, intro: IntroRow, requester
 }
 
 /**
- * StanOS → target, via the friend or directly. What it says about the requester follows their
+ * Moot → target, via the friend or directly. What it says about the requester follows their
  * sharing level (lib/account/about-me.ts): their own about me from level 2 (a researched bio never
  * went in this ask, so it still doesn't), how they know the friend at level 3.
  */

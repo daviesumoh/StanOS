@@ -1,6 +1,6 @@
 // Apple Calendar (and any calendar with a public link): Apple has no sign-in we can use, but an
 // iCloud calendar can be shared as a public link (Calendar → Share Calendar → Public Calendar).
-// StanOS reads it as .ics: upcoming events (for who's-going heads-ups) and, when the feed lists
+// Moot reads it as .ics: upcoming events (for who's-going heads-ups) and, when the feed lists
 // attendees, who you meet. Only known calendar hosts, over https, so the server never fetches an
 // arbitrary address.
 

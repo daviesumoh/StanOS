@@ -74,7 +74,7 @@ export function connectionRows(user: PublicUser, accounts: AccountRow[], xSync?:
   const store = active.find((account) => account.provider === "stan")?.external_id
   return [
     ...calendars,
-    { group: "Messaging", name: "iMessage", detail: phone || "Add the number StanOS should text", state: phone ? "Number saved" : "Not added", action: { kind: "thread", label: "Open thread", href: "/inbox?view=stan" }, disconnect: null },
+    { group: "Messaging", name: "iMessage", detail: phone || "Add the number Moot should text", state: phone ? "Number saved" : "Not added", action: { kind: "thread", label: "Open thread", href: "/inbox?view=stan" }, disconnect: null },
     network("X", user.profile.socials.x, "x", "Find people and introduction routes on X."),
     network("Instagram", user.profile.socials.instagram, "instagram", "Import who you follow to find introduction routes."),
     network("LinkedIn", user.profile.socials.linkedin, "linkedin", "Import your professional connections."),
