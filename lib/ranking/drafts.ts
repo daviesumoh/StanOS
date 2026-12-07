@@ -54,7 +54,7 @@ function clean(c: DraftContext): DraftContext {
 }
 const offerPhrase = (c: DraftContext) => (c.offer ? ` around ${c.offer.title}` : '');
 
-/** StanOS → user: suggest the top path. */
+/** Moot → user: suggest the top path. */
 export function proposal(raw: DraftContext): string {
   const c = clean(raw);
   const more = c.alternatives ? ` (${c.alternatives} other ${c.alternatives === 1 ? 'path' : 'paths'} if not.)` : '';
@@ -73,7 +73,7 @@ function tieLine(tie: Tie, t: string): string {
   }
 }
 
-/** StanOS → friend, in their own thread. States the observed tie, never claims more. */
+/** Moot → friend, in their own thread. States the observed tie, never claims more. */
 export function askFriend(raw: DraftContext): string {
   const c = clean(raw);
   if (!c.friend) throw new Error('askFriend needs a friend');
@@ -84,7 +84,7 @@ export function askFriend(raw: DraftContext): string {
   );
 }
 
-/** StanOS → target, after the friend's YES (or directly, on a direct path). */
+/** Moot → target, after the friend's YES (or directly, on a direct path). */
 export function askTarget(raw: DraftContext): string {
   const c = clean(raw);
   const who = c.user_blurb ? `${c.user} (${c.user_blurb})` : c.user;

@@ -59,7 +59,7 @@ export async function readStore(store: string, fetchImpl: typeof fetch = fetch):
   const hit = cacheGet<Offering[]>("stan-offerings", store)
   if (hit) return { ok: true, offerings: hit }
   try {
-    const response = await fetchImpl(store, { headers: { "user-agent": "Mozilla/5.0 (StanOS)" }, signal: AbortSignal.timeout(8000) })
+    const response = await fetchImpl(store, { headers: { "user-agent": "Mozilla/5.0 (Moot)" }, signal: AbortSignal.timeout(8000) })
     if (response.status === 404) return { ok: false, reason: "not_found" }
     if (!response.ok) return { ok: false, reason: "unreachable" }
     const offerings = parseStorePage(await response.text(), store)

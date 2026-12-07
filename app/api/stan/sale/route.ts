@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic"
 /**
  * A Stan sale, from the creator's Zapier (Stan → "New purchase" → Webhook POST here with
  * ?key=STAN_WEBHOOK_KEY; body: order_id, amount, currency, product_name, ref). A sale whose ref
- * is a StanOS link is credited: the creator hears who bought, and the friend who made the intro
+ * is a Moot link is credited: the creator hears who bought, and the friend who made the intro
  * gets a thank-you. Idempotent on order_id.
  */
 export async function POST(req: Request) {

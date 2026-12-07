@@ -60,7 +60,7 @@ export function parseStanStore(html: string, username: string): StanProduct[] {
 export async function readStanStore(username: string, f: Fetch = fetch as unknown as Fetch): Promise<StanProduct[] | null> {
   const u = username.replace(/^@/, "").trim()
   if (!/^[\w.-]{1,60}$/.test(u)) return null
-  const res = await f(`https://stan.store/${encodeURIComponent(u)}`, { headers: { "User-Agent": "Mozilla/5.0 (StanOS)" } })
+  const res = await f(`https://stan.store/${encodeURIComponent(u)}`, { headers: { "User-Agent": "Mozilla/5.0 (Moot)" } })
   if (res.status === 404) return null
   if (!res.ok) throw new Error(`stan.store ${res.status}`)
   return parseStanStore(await res.text(), u)

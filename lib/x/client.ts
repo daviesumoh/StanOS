@@ -1,4 +1,4 @@
-// StanOS on X: the @StanOS account's DMs, through X API v2 (classic DMs, OAuth 2.0 user context).
+// Moot on X: the @StanOS account's DMs, through X API v2 (classic DMs, OAuth 2.0 user context).
 //
 // - Login: /api/x/login?key=X_LOGIN_KEY, as @StanOS, once. Tokens (with offline.access) are kept in
 //   the cache on the data volume and refreshed when they expire.

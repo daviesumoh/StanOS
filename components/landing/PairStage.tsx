@@ -25,13 +25,13 @@ export function PairStage() {
         <div className="flex items-start gap-6 sm:gap-16">
           <motion.div className="flex flex-col items-center" style={{ y: leftY, rotate: leftRotate }}>
             <Phone>
-              <StaticThread title="StanOS" people={[{ letter: "S", tone: TONES.stan }]} messages={YOURS} />
+              <StaticThread title="Moot" people={[{ letter: "M", tone: TONES.stan }]} messages={YOURS} />
             </Phone>
             <p className="mt-9 text-[17px] font-medium text-ink-soft">Your thread</p>
           </motion.div>
           <motion.div className="flex flex-col items-center" style={{ y: rightY, rotate: rightRotate }}>
             <Phone>
-              <StaticThread title="StanOS" people={[{ letter: "S", tone: TONES.stan }]} messages={LUKES} />
+              <StaticThread title="Moot" people={[{ letter: "M", tone: TONES.stan }]} messages={LUKES} />
             </Phone>
             <p className="mt-9 text-[17px] font-medium text-ink-soft">Luke’s thread</p>
           </motion.div>

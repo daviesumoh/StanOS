@@ -58,7 +58,7 @@ export async function finishOAuth(p: OAuthProvider, code: string, verifier: stri
   const tr = await f(c.token, { method: "POST", headers, body: form, signal: AbortSignal.timeout(15_000) })
   const tok = await tr.json() as { access_token?: string; error?: string }
   if (!tr.ok || !tok.access_token) throw new Error(`token: ${tok.error ?? tr.status}`)
-  const auth = { Authorization: `Bearer ${tok.access_token}`, Accept: "application/json", "User-Agent": "StanOS" }
+  const auth = { Authorization: `Bearer ${tok.access_token}`, Accept: "application/json", "User-Agent": "Moot" }
   if (p === "google") {
     const u = await (await f("https://openidconnect.googleapis.com/v1/userinfo", { headers: auth })).json() as { sub?: string; email?: string; email_verified?: boolean; name?: string }
     if (!u.sub) throw new Error("google: no subject")

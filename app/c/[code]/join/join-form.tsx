@@ -13,7 +13,7 @@ export function JoinForm({ code, ownerName, groupWith }: { code: string; ownerNa
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
-  // While StanOS waits on the person being asked, check for their answer every few seconds.
+  // While Moot waits on the person being asked, check for their answer every few seconds.
   useEffect(() => {
     if (!token || v?.status !== "asking") return
     const t = setInterval(async () => {
@@ -48,9 +48,9 @@ export function JoinForm({ code, ownerName, groupWith }: { code: string; ownerNa
   if (!v) {
     return (
       <Shell>
-        <p style={eyebrow}>StanOS</p>
+        <p style={eyebrow}>Moot</p>
         <h1 style={h1}>{groupWith ? `${ownerName} wants to put you in a chat with ${groupWith}` : `${ownerName} shared their card`}</h1>
-        <p style={muted}>{groupWith ? "StanOS starts the group. No app, no LinkedIn." : "StanOS sets up the intro for you. No app, no LinkedIn."}</p>
+        <p style={muted}>{groupWith ? "Moot starts the group. No app, no LinkedIn." : "Moot sets up the intro for you. No app, no LinkedIn."}</p>
         <form onSubmit={join} style={{ marginTop: 20, textAlign: "left" }}>
           <label style={label}>First name<input style={input} value={name} onChange={(e) => setName(e.target.value)} autoComplete="given-name" required /></label>
           <label style={label}>Phone number <span style={{ color: "#a1a1aa" }}>(optional)</span><input style={input} value={phone} onChange={(e) => setPhone(e.target.value)} type="tel" autoComplete="tel" placeholder="+1 416 555 0123" /></label>
@@ -63,7 +63,7 @@ export function JoinForm({ code, ownerName, groupWith }: { code: string; ownerNa
 
   return (
     <Shell>
-      <p style={eyebrow}>StanOS</p>
+      <p style={eyebrow}>Moot</p>
       <p style={bubble}>{v.offer}</p>
       {group?.link ? <a style={button} href={group.link}>Start the group chat</a> : null}
       {group && !group.link ? <p style={muted}>You're in! Watch for the group text.</p> : null}
@@ -73,9 +73,9 @@ export function JoinForm({ code, ownerName, groupWith }: { code: string; ownerNa
           <button style={{ ...button, flex: 1, background: "#e4e4e7", color: "#111" }} disabled={busy} onClick={() => answer(false)}>No</button>
         </div>
       ) : null}
-      {v.answered === "no" ? <p style={muted}>No problem. You're on StanOS now, so friends can intro you later.</p> : null}
+      {v.answered === "no" ? <p style={muted}>No problem. You're on Moot now, so friends can intro you later.</p> : null}
       {v.status === "asking" ? <p style={bubble}>Asking now. This page updates when they answer.</p> : null}
-      {v.status === "closed" ? <p style={bubble}>This one won't happen right now. You're on StanOS, so we'll find another way in.</p> : null}
+      {v.status === "closed" ? <p style={bubble}>This one won't happen right now. You're on Moot, so we'll find another way in.</p> : null}
       {v.status === "connected" && v.contact ? (
         <>
           <p style={bubble}>{v.contact.name} said yes! Here's their number. Say hi 👋</p>

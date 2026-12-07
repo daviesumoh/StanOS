@@ -209,6 +209,6 @@ export const accounts = [
   { group: "Network", name: "X", detail: "Search, follows, and DMs from your account", state: "Not connected", action: "Connect", href: "/connect" },
   { group: "Network", name: "Instagram export", detail: "DMs, comments, and likes. Stronger ties than a public follow.", state: "Waiting", action: "Upload", href: "/connect" },
   { group: "Network", name: "LinkedIn CSV", detail: "Connections export. Adds work ties the public scrape misses.", state: "Waiting", action: "Upload", href: "/connect" },
-  { group: "Network", name: "Contacts", detail: "Phone numbers, so StanOS can text people you already know.", state: "Connected", action: "Replace", href: "/connect" },
-  { group: "Store", name: "Stan store", detail: "Offerings StanOS can name in a collab ask.", state: "Not connected", action: "Paste link", href: "/connect" },
+  { group: "Network", name: "Contacts", detail: "Phone numbers, so Moot can text people you already know.", state: "Connected", action: "Replace", href: "/connect" },
+  { group: "Store", name: "Stan store", detail: "Offerings Moot can name in a collab ask.", state: "Not connected", action: "Paste link", href: "/connect" },
 ]

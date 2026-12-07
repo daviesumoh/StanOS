@@ -52,9 +52,9 @@ const CAST: Cast[] = [
   { id: person.lena, name: "Lena Park", city: "San Francisco", org: "Cohere", role: "Design", bio: "Sam knows her from Cohere. On the Luma guest list.", platform: "luma", handle: "lena.park" },
   { id: person.maya, name: "Maya Chen", city: "New York", org: null, role: "Friend", bio: "You follow each other on X.", platform: "x", handle: "mayachen", followers: 9100 },
   { id: person.avery, name: "Avery Cole", city: "Remote", org: "Vercel", role: "Creator partnerships", bio: "Maya follows Avery. A forward is the clean path.", platform: "x", handle: "averycole", followers: 22000 },
-  { id: person.luke, name: "Luke Blommesteyn", city: "Toronto", org: "StanOS", role: "Cofounder", bio: "You text often. He knows the Toronto creator scene.", platform: "linkedin", handle: "lukeblommesteyn" },
+  { id: person.luke, name: "Luke Blommesteyn", city: "Toronto", org: "Moot", role: "Cofounder", bio: "You text often. He knows the Toronto creator scene.", platform: "linkedin", handle: "lukeblommesteyn" },
   { id: person.tara, name: "Tara Singh", city: "Toronto", org: null, role: "Tech creator", bio: "Luke introduced you. She cohosts builder nights.", platform: "instagram", handle: "tara.builds", followers: 31000 },
-  { id: person.davies, name: "Davies", city: "Toronto", org: "StanOS", role: "Cofounder", bio: "Knows operators and investors from school.", platform: "linkedin", handle: "davies" },
+  { id: person.davies, name: "Davies", city: "Toronto", org: "Moot", role: "Cofounder", bio: "Knows operators and investors from school.", platform: "linkedin", handle: "davies" },
   { id: person.noah, name: "Noah Patel", city: "Chicago", org: "Slow Ventures", role: "Investor", bio: "Davies asked. Noah passed for this quarter.", platform: "linkedin", handle: "noahpatel" },
   { id: person.nico, name: "Nico Alvarez", city: "Toronto", org: null, role: "Host", bio: "Runs the Thursday Luma. In your contacts.", platform: "contacts", handle: "nicoalvarez" },
   { id: person.alexis, name: "Alexis Nguyen", city: "Toronto", org: "Stripe", role: "Startups", bio: "Nico knows her. Waiting until her current intro closes.", platform: "linkedin", handle: "alexisnguyen" },
@@ -77,9 +77,9 @@ export async function fillTestProfile(user: PublicUser): Promise<PublicUser> {
   }
   const patch: ProfileInput = {}
   if (!profile.city) patch.city = "Toronto"
-  if (!profile.org) patch.org = "StanOS"
+  if (!profile.org) patch.org = "Moot"
   if (!profile.role) patch.role = "Founder"
-  if (!profile.bio) patch.bio = "Building StanOS. I want warm intros to creators, founders, and the people who can reach them."
+  if (!profile.bio) patch.bio = "Building Moot. I want warm intros to creators, founders, and the people who can reach them."
   if (profile.intents.length === 0) patch.intents = ["intros", "collabs", "sales", "events"]
   if (!profile.onboarded) patch.onboarded = true
   if ((["instagram", "x", "linkedin", "tiktok"] as const).some((key) => socials[key] !== profile.socials[key])) {
@@ -91,7 +91,7 @@ export async function fillTestProfile(user: PublicUser): Promise<PublicUser> {
 
 /**
  * Write a finished network onto this messaging user: people, handles, connected
- * accounts, intro threads, and a short StanOS thread. Safe to call again.
+ * accounts, intro threads, and a short Moot thread. Safe to call again.
  */
 export async function seedTestNetwork(store: LiveStore, user: UserRow): Promise<boolean> {
   // Never write sample data onto anyone else's account, whoever calls this.
@@ -118,9 +118,9 @@ export async function seedTestNetwork(store: LiveStore, user: UserRow): Promise<
   (await store.upsertPerson({
     id: user.person_id,
     name: user.name || "Rohan Gottipati",
-    bio: "Building StanOS.",
+    bio: "Building Moot.",
     city: "Toronto",
-    org: "StanOS",
+    org: "Moot",
     role: "Founder",
     refreshed_at: "2026-12-05T18:00:00.000Z",
   }));
@@ -221,7 +221,7 @@ export async function seedTestNetwork(store: LiveStore, user: UserRow): Promise<
     status: "proposed",
     channel: "x_dm",
     reason: "Maya Chen follows Avery Cole, who leads creator partnerships at Vercel.",
-    draft: "Maya, would you forward this from Rohan's X account? Three lines on StanOS for creator collabs.",
+    draft: "Maya, would you forward this from Rohan's X account? Three lines on Moot for creator collabs.",
   }), [
     ["seed-avery-1", "out", "Maya follows the creator partnerships lead at Vercel. Ask her to forward a three-line pitch from your X account?", "2026-12-04T18:12:00.000Z"],
   ])
@@ -380,7 +380,7 @@ function intro(userId: string, requestId: string, row: {
 /** Update only known demo copy already seeded by earlier versions. */
 async function refreshDemoPrivacy(store: LiveStore) {
   const avery = (await store.findIntro("00000000-0000-4000-8000-00000000c004"))
-  if (avery?.status === "reviewing" && avery.draft === "Maya, would you forward this from Rohan's X account? Three lines on StanOS for creator collabs." && !(await store.snapshot()).messages.some((message) => message.intro_id === avery.id && !message.linq_message_id.startsWith("seed-"))) {
+  if (avery?.status === "reviewing" && ["Maya, would you forward this from Rohan's X account? Three lines on StanOS for creator collabs.", "Maya, would you forward this from Rohan's X account? Three lines on Moot for creator collabs."].includes(avery.draft ?? "") && !(await store.snapshot()).messages.some((message) => message.intro_id === avery.id && !message.linq_message_id.startsWith("seed-"))) {
     (await store.updateIntro(avery.id, { status: "proposed" }))
   }
   const replacements: Record<string, string> = {
@@ -548,7 +548,7 @@ async function seedMoreNetwork(store: LiveStore, user: UserRow) {
   await add(intro(user.id, request.id, {
     id: id(0x18), friend_id: person.luke, target_id: more.omar, score: 0.76, status: "asking_target", channel: "imessage",
     reason: "Luke knows Omar Haddad, who invests in Toronto consumer startups.",
-    draft: "Omar, Luke thought you and Rohan should talk about StanOS.",
+    draft: "Omar, Luke thought you and Rohan should talk about Moot.",
     user_yes_at: "2026-12-04T15:00:00.000Z", friend_asked_at: "2026-12-04T15:05:00.000Z", friend_answer: "yes", target_asked_at: "2026-12-04T16:00:00.000Z",
   }), [
     ["seed-omar-1", "out", "Luke is handling it. I'll let you know if it comes together.", "2026-12-04T16:02:00.000Z"],
@@ -558,7 +558,7 @@ async function seedMoreNetwork(store: LiveStore, user: UserRow) {
   await add(intro(user.id, request.id, {
     id: id(0x19), friend_id: null, target_id: more.naomi, score: 0.48, status: "proposed", channel: "manual",
     reason: "You follow Naomi Brooks, and her newsletter covers exactly this. No shared contacts.",
-    draft: "Hi Naomi, I'm Rohan. I'm building StanOS, which maps warm paths between creators. Your issue on creator business models is the best thing I've read on it. Open to a short chat?",
+    draft: "Hi Naomi, I'm Rohan. I'm building Moot, which maps warm paths between creators. Your issue on creator business models is the best thing I've read on it. Open to a short chat?",
   }), [
     ["seed-naomi-1", "out", "No one you know can reach Naomi Brooks, but you follow her. I drafted a note you can send yourself.", "2026-12-05T12:30:00.000Z"],
   ])
@@ -575,7 +575,7 @@ async function seedMoreNetwork(store: LiveStore, user: UserRow) {
   await add(intro(user.id, request.id, {
     id: id(0x1b), friend_id: person.tara, target_id: more.aisha, score: 0.87, status: "connected", channel: "imessage",
     reason: "Tara Singh works with Aisha Rahman on Creator Week every year.",
-    draft: "Aisha, Tara thought you and Rohan should talk about a StanOS session at Creator Week.",
+    draft: "Aisha, Tara thought you and Rohan should talk about a Moot session at Creator Week.",
     user_yes_at: "2026-12-03T21:00:00.000Z", friend_asked_at: "2026-12-03T21:05:00.000Z", friend_answer: "yes",
     target_asked_at: "2026-12-03T22:00:00.000Z", target_answer: "yes",
   }), [

@@ -53,7 +53,7 @@ export function Shell({
       <Sidebar collapsible="icon" className="workspace-sidebar border-0">
         <SidebarHeader>
           <div className="sidebar-brand flex h-9 items-center gap-1 group-data-[collapsible=icon]:h-auto group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:gap-2">
-            <Link href="/" aria-label="StanOS" className="flex min-w-0 flex-1 items-center overflow-hidden rounded-md py-1 group-data-[collapsible=icon]:w-8 group-data-[collapsible=icon]:flex-none group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:overflow-visible group-data-[collapsible=icon]:py-0">
+            <Link href="/" aria-label="Moot" className="flex min-w-0 flex-1 items-center overflow-hidden rounded-md py-1 group-data-[collapsible=icon]:w-8 group-data-[collapsible=icon]:flex-none group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:overflow-visible group-data-[collapsible=icon]:py-0">
               <Lockup size={30} className="group-data-[collapsible=icon]:[&>span:last-child]:hidden" />
             </Link>
             <SidebarTrigger className="size-7 shrink-0 rounded-md text-faint hover:bg-[var(--hover)] hover:text-ink group-data-[collapsible=icon]:size-8" />
@@ -72,7 +72,7 @@ export function Shell({
       <SidebarInset className="min-h-0 bg-page">
         <div className="flex h-full min-h-0 flex-col">
           <div className="workspace-mobile-header flex shrink-0 items-center justify-between border-b border-line bg-page px-3 md:hidden">
-            <Link href="/" aria-label="StanOS" className="pl-1">
+            <Link href="/" aria-label="Moot" className="pl-1">
               <Lockup size={30} />
             </Link>
             <SidebarTrigger className="size-11 rounded-lg text-mute" />
@@ -175,7 +175,7 @@ function NavLinks({
     <SidebarGroup className="py-0">
       <SidebarMenu className="gap-px">
         <NavItem href="/network" label="Network" icon={Waypoints} selected={path === "/network"} />
-        <NavItem href="/inbox?view=stan" label="Ask StanOS" icon={Sparkles} selected={path === "/inbox" && view === "stan"} />
+        <NavItem href="/inbox?view=stan" label="Ask Moot" icon={Sparkles} selected={path === "/inbox" && view === "stan"} />
         <NavItem href="/inbox" label="Intros" icon={Inbox} selected={path === "/inbox" && view === "intros"} />
         <NavItem href="/inbox?view=asks" label="Needs you" icon={BellDot} count={counts.needsYou || undefined} selected={path === "/inbox" && view === "asks"} />
       </SidebarMenu>

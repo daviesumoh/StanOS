@@ -27,17 +27,14 @@ export function IntroStage() {
 
   return (
     <section ref={section} id="intro" className="relative h-[640vh]">
-      <h1 className="sr-only">StanOS: text who you want to meet</h1>
+      <h1 className="sr-only">Moot: text who you want to meet</h1>
       <div className="sticky top-[calc(4rem+env(safe-area-inset-top,0px))] h-[calc(100svh-4rem-env(safe-area-inset-top,0px))] overflow-x-clip p-2.5 md:p-4">
         <div className="relative flex h-full flex-col overflow-hidden rounded-[30px] bg-stage md:block md:rounded-[44px]">
           <div className="relative min-h-0 flex-1 overflow-hidden md:absolute md:inset-0">
           <motion.div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 hidden items-end justify-center md:flex md:pb-[20%]" style={{ y: wordY }}>
             <p className="select-none whitespace-nowrap text-[16vw] font-semibold leading-[0.8] tracking-[-0.045em] text-ink">
               <motion.span className="inline-block" initial={reduce ? { opacity: 0 } : { opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease: EASE }}>
-                Stan
-              </motion.span>
-              <motion.span className="inline-block text-teal" initial={reduce ? { opacity: 0 } : { opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease: EASE, delay: reduce ? 0 : 0.07 }}>
-                OS
+                Moot
               </motion.span>
             </p>
           </motion.div>
@@ -51,7 +48,7 @@ export function IntroStage() {
               >
                 <motion.div className="relative" style={{ y: phoneY, scale: phoneScale, willChange: "transform" }}>
                   <p aria-hidden className="pointer-events-none absolute left-1/2 top-1/2 w-[440px] -translate-x-1/2 -translate-y-1/2 select-none whitespace-nowrap text-center text-[132px] font-semibold leading-[0.8] tracking-[-0.045em] text-ink md:hidden">
-                    Stan<span className="text-teal">OS</span>
+                    Moot
                   </p>
                   <motion.div aria-hidden className="absolute -bottom-5 left-[18px] h-8 w-[268px] rounded-[50%] bg-ink/20 blur-[12px]" style={{ opacity: floorOpacity, scaleX: floorScale }} />
                   <motion.div style={{ rotateX: tiltX, rotateY: tiltY, transformPerspective: 1100 }}>
@@ -106,7 +103,7 @@ function IntroScreens({ p }: { p: MotionValue<number> }) {
       <motion.div className="absolute inset-0 flex flex-col" style={{ x: threadX }}>
         <div className="bg-[#F7F7F8]">
           <StatusBar />
-          <ThreadHeader title="StanOS" people={[{ letter: "S", tone: TONES.stan }]} />
+          <ThreadHeader title="Moot" people={[{ letter: "M", tone: TONES.stan }]} />
         </div>
         <div className="relative flex-1 overflow-hidden">
           <motion.div className="absolute inset-x-0 top-0 flex flex-col justify-end px-3 pb-2" style={{ y: liftY, bottom: 48 + HOME }}>
@@ -188,9 +185,9 @@ function GroupScreen({ p }: { p: MotionValue<number> }) {
         />
       </div>
       <div className="flex flex-1 flex-col px-3 pt-3">
-        <p className="text-center text-[10.5px] font-medium text-faint">StanOS added Luke and Davies</p>
+        <p className="text-center text-[10.5px] font-medium text-faint">Moot added Luke and Davies</p>
         <Rise p={p} at={[0.66, 0.7]}>
-          <Bubble from="them" label="StanOS">
+          <Bubble from="them" label="Moot">
             Davies, meet Rohan. He wants a Toronto creator to co-host a workshop around his content planner. Luke vouched for you both.
           </Bubble>
         </Rise>
@@ -294,7 +291,7 @@ const HOME = 22
 
 const CAPTIONS = [
   { from: 0, to: 0.22, text: "Name who you want to meet." },
-  { from: 0.22, to: 0.48, text: "StanOS finds a friend who can introduce you." },
+  { from: 0.22, to: 0.48, text: "Moot finds a friend who can introduce you." },
   { from: 0.48, to: 0.66, text: "Luke is asked in his own thread." },
   { from: 0.66, to: 0.86, text: "Everyone’s in. The group opens." },
 ]

@@ -1,4 +1,4 @@
-// The fixed QR (/q/<plain code>): it opens the owner's latest card, which they switch by texting StanOS.
+// The fixed QR (/q/<plain code>): it opens the owner's latest card, which they switch by texting Moot.
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 
@@ -56,7 +56,7 @@ describe("fixed QR", () => {
     const rohan = network.users.find((u) => u.phone === ROHAN)!
     const luke = network.users.find((u) => u.phone === LUKE)!
     addConnection({ user_id: luke.id, person_id: rohan.person_id, source: "contacts", label: "cofounder" })
-    await say(ROHAN, `Hi StanOS! Luke's card: ${fixed}`)
+    await say(ROHAN, `Hi Moot! Luke's card: ${fixed}`)
     const tie = network.connections.find((c) => c.user_id === luke.id && c.person_id === rohan.person_id) as { label?: string }
     assert.equal(tie.label, "cofounder")
   })

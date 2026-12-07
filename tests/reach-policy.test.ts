@@ -1,4 +1,4 @@
-// The information hierarchy: who you can find, and who StanOS will message for you.
+// The information hierarchy: who you can find, and who Moot will message for you.
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 
@@ -87,7 +87,7 @@ describe("reach policy, review bypasses", () => {
     const sent: string[] = []
     const messenger = { send: async (to: string, t: string) => { sent.push(`${to}: ${t}`); return { messageId: "m", chatId: "c" } }, group: async () => ({ messageId: "g", chatId: "g" }) }
     assert.match(await cardCommand(store, stranger, "card for @rp.public"), /only make an intro card for someone you or a friend know/)
-    assert.match(await cardCommand(store, stranger, "card for Maya Secret"), /only make an intro card for someone you or a friend know/, "no 'isn't on StanOS yet' leak")
+    assert.match(await cardCommand(store, stranger, "card for Maya Secret"), /only make an intro card for someone you or a friend know/, "no 'isn't on Moot yet' leak")
     assert.match(await groupCommand(store, stranger, "group with FF", messenger), /only start a group with someone you or a friend know/)
     assert.equal(sent.length, 0)
   })

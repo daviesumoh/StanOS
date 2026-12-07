@@ -66,7 +66,7 @@ function replyFor(person: AskPerson): AskMatch {
     id: person.id,
     name: person.name,
     follow: true,
-    reply: `Follow ${first}. ${line}Someone you know may already know them — StanOS doesn't have that person yet.`,
+    reply: `Follow ${first}. ${line}Someone you know may already know them — Moot doesn't have that person yet.`,
   }
 }
 

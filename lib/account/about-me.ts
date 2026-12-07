@@ -1,4 +1,4 @@
-// What StanOS tells people about you in intros, and how much it shares.
+// What Moot tells people about you in intros, and how much it shares.
 //
 // - About me: one short line the user writes ("I make cooking videos in Toronto"), on the web
 //   (/you) or by text ("about me: …"). Kept in the persisted cache under the person's id: the
@@ -26,7 +26,7 @@ export { ABOUT_MAX, DEFAULT_SHARE, SHARE_LEVELS, isShareLevel, type ShareLevel }
 
 /**
  * One line, no markup or control characters, at most ABOUT_MAX characters, and no links, domains,
- * emails or phone numbers: it reaches strangers from StanOS's number before they've said yes.
+ * emails or phone numbers: it reaches strangers from Moot's number before they've said yes.
  */
 export function cleanAbout(text: string | null | undefined): string {
   const scrubbed = String(text ?? "")
@@ -50,7 +50,7 @@ export function researchedBio(personId: string): string | null {
   return bio ? cleanAbout(bio) || null : null
 }
 
-/** What StanOS would say about them: their own words, else the bio research found. */
+/** What Moot would say about them: their own words, else the bio research found. */
 export function aboutMe(personId: string): string | null {
   const own = ownAbout(personId)
   if (own !== undefined) return own || null

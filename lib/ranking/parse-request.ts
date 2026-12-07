@@ -184,7 +184,7 @@ export function validateGoal(x: unknown): Goal | null {
   return g as unknown as Goal;
 }
 
-export const PARSE_PROMPT = `Turn a StanOS user's text into JSON for requests.goal. Output only JSON with these fields:
+export const PARSE_PROMPT = `Turn a Moot user's text into JSON for requests.goal. Output only JSON with these fields:
 kind: "collab" | "event" | "sponsor" | "intro" | "sale"
 criteria (optional): { niche: string[], city, min_followers, max_followers, platform: "instagram"|"x"|"tiktok"|"linkedin", posted_within_days }
 named (optional): [{ name, handle, platform, org, role }] for specific people, handles, or roles at a company

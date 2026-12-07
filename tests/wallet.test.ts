@@ -17,7 +17,7 @@ describe("wallet passes", () => {
     try {
       const o = (args: string[]) => execFileSync("openssl", args, { cwd: dir, stdio: "ignore" })
       // Throwaway signer and "WWDR" certificates: the signature is real, Wallet just wouldn't trust it.
-      o(["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "key.pem", "-out", "cert.pem", "-days", "1", "-subj", "/CN=StanOS test"])
+      o(["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "key.pem", "-out", "cert.pem", "-days", "1", "-subj", "/CN=Moot test"])
       o(["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "wkey.pem", "-out", "wwdr.pem", "-days", "1", "-subj", "/CN=WWDR test"])
       Object.assign(process.env, {
         APPLE_PASS_TYPE_ID: "pass.dev.stanos.card", APPLE_TEAM_ID: "TEAM123456",

@@ -99,7 +99,7 @@ export const CONNECT_OUTLOOK = /^\s*(please\s+)?(connect|link|sync|add)\s+(my\s+
 
 /** "connect outlook" by text, or option 2 in the offer: a Composio link and the sync job. */
 export async function startOutlookConnect(store: LiveStore, user: UserRow, now: Date, o: ComposioOptions = {}): Promise<string> {
-  if (!composioOn(o)) return "Outlook isn't switched on for this StanOS yet."
+  if (!composioOn(o)) return "Outlook isn't switched on for this Moot yet."
   cacheSet("sync-off", `${user.id}:outlook`, null, 1)
   const link = await connectLink(user.id, "outlook", o, `${publicUrl()}/connected?app=outlook`)
   await store.enqueueJob({ kind: "scrape", userId: user.id, runAt: new Date(now.getTime() + 60_000).toISOString(), payload: { outlook: { account: link.accountId, waitUntil: new Date(now.getTime() + 20 * 60_000).toISOString() } } satisfies OutlookJob })

@@ -1,4 +1,4 @@
-// Stan payment links: read the store page, send a tracked link to someone on StanOS, track opens.
+// Stan payment links: read the store page, send a tracked link to someone on Moot, track opens.
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 
@@ -26,7 +26,7 @@ describe("Stan links", () => {
     ])
   })
 
-  it("connect, send a tracked link to someone on StanOS, and hear when it's opened", async () => {
+  it("connect, send a tracked link to someone on Moot, and hear when it's opened", async () => {
     const { createMemoryStore } = await import("@/lib/db/memory")
     const { handleInbound } = await import("@/lib/gateway/handle-inbound")
     const { openStanLink } = await import("@/lib/stan/links")
@@ -53,9 +53,9 @@ describe("Stan links", () => {
     assert.equal(to, `https://stan.store/lukeb/p/coaching?ref=${code}`)
     await openStanLink(code!, async (p, t) => { notes.push(`${p}: ${t}`) })
     assert.deepEqual(notes, [`${LUKE}: Rohan just opened your 1:1 Coaching link.`])
-    // Someone not on StanOS: the link to send yourself, nobody texted.
+    // Someone not on Moot: the link to send yourself, nobody texted.
     const before = out.length
-    assert.match(await say(LUKE, "send Zelda my coaching link"), /only text people you're connected with on StanOS[^]*https:\/\/stan\.store\/lukeb\/p\/coaching/)
+    assert.match(await say(LUKE, "send Zelda my coaching link"), /only text people you're connected with on Moot[^]*https:\/\/stan\.store\/lukeb\/p\/coaching/)
     assert.ok(out.slice(before).every((l) => l.startsWith(`${LUKE}: `)), "only Luke hears back")
   })
 

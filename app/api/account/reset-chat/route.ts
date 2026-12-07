@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic"
 
 export async function POST() {
   const user = await currentUser()
-  if (!user) return Response.json({ error: "Log in to text StanOS." }, { status: 401 })
+  if (!user) return Response.json({ error: "Log in to text Moot." }, { status: 401 })
   if ((await messagingUserFor(user)).refused) return Response.json({ error: CONNECT_BY_TEXT }, { status: 403 })
   const messaging = await linkMessagingAccount(user)
   if (!messaging) return Response.json({ ok: true, cleared: 0 })

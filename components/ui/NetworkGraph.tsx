@@ -34,7 +34,7 @@ export function NetworkGraph({ nodes, edges, counts, selected, showSheet = true,
   edges: GraphEdge[]
   counts: GraphModel["counts"]
   selected?: string
-  /** The StanOS rail is the side panel, so the person sheet stays closed. */
+  /** The Moot rail is the side panel, so the person sheet stays closed. */
   showSheet?: boolean
   /** Ask or search asked the map to isolate this person. `token` changes on every request. */
   focus?: { id: string; token: number } | null
@@ -670,7 +670,7 @@ export function MapSheet({ node, shown, counts, onClose, onGo, onView, compact =
           {node.self ? <span className="graph-you-avatar">{initialsOf(node.name)}</span> : <Avatar name={node.name} size={48} />}
           <div className="min-w-0">
             <h2 className="graph-sheet-name">{node.name}</h2>
-            <p className="graph-sheet-line">{node.self ? "Everyone StanOS is working on for you" : node.about || "In an introduction"}</p>
+            <p className="graph-sheet-line">{node.self ? "Everyone Moot is working on for you" : node.about || "In an introduction"}</p>
           </div>
         </div>
 
@@ -736,7 +736,7 @@ export function MapSheet({ node, shown, counts, onClose, onGo, onView, compact =
         )}
       </div>
       <div className="graph-sheet-foot">
-        <button type="button" className="btn btn-primary w-full" style={{ height: 34 }} onClick={onView}>{node.self ? "Text StanOS" : "View person"}</button>
+        <button type="button" className="btn btn-primary w-full" style={{ height: 34 }} onClick={onView}>{node.self ? "Text Moot" : "View person"}</button>
       </div>
     </aside>
   )

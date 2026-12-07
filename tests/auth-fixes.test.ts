@@ -149,7 +149,7 @@ describe("grandfathered links and unproven rows", () => {
     const { connectProblem, CONNECT_BY_TEXT } = await import("@/lib/account/activity")
     const fresh = await made({ name: "Fay", email: "fay@example.com", password: "fay-web-pass", phone: "+14165550232" })
     assert.equal(connectProblem(fresh), CONNECT_BY_TEXT)
-    assert.match(CONNECT_BY_TEXT, /Text StanOS from your number first/)
+    assert.match(CONNECT_BY_TEXT, /Text Moot from your number first/)
     assert.equal(connectProblem({ ...fresh, profile: { ...fresh.profile, phone: "" } }), null)
   })
 })
@@ -170,7 +170,7 @@ describe("text sign-up", () => {
 
   it("reads names after greetings and refuses greetings as names", async () => {
     const { nameIn } = await import("@/lib/auth/signup-turn")
-    for (const greeting of ["hi stan", "Hey there", "Yo StanOS", "hello", "stanos", "Good morning"]) assert.equal(nameIn(greeting), null, greeting)
+    for (const greeting of ["hi stan", "Hey there", "Yo Moot", "Yo StanOS", "hello", "stanos", "moot", "Good morning"]) assert.equal(nameIn(greeting), null, greeting)
     assert.equal(nameIn("Sam here"), "Sam")
     assert.equal(nameIn("it's Dana"), "Dana")
     assert.equal(nameIn("I'm Lee Park."), "Lee Park")

@@ -2,8 +2,6 @@
   <rect width="48" height="48" rx="12" fill="#5b4bff"/>
   <g transform="translate(7 7) scale(0.71)">
     <path d="M18 4H30A14 14 0 0 1 44 18V22A14 14 0 0 1 30 36H16L7.5 43V33A14 14 0 0 1 4 22V18A14 14 0 0 1 18 4Z" fill="#ffffff"/>
-    <path d="M31 12.5C24 12.5 17.5 13.5 17.5 16.8C17.5 20.4 30.5 19.6 30.5 23.4C30.5 26.8 24 27.5 17 27.5" stroke="#5b4bff" stroke-width="3.4" stroke-linecap="round"/>
-    <circle cx="31" cy="12.5" r="3.3" fill="#5b4bff"/>
-    <circle cx="17" cy="27.5" r="3.3" fill="#5b4bff"/>
+    <path d="M15.5 27V13.5L24 22.5L32.5 13.5V27" stroke="#5b4bff" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
   </g>
 </svg>

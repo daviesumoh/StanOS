@@ -6,7 +6,7 @@
 // - Calendar: primary calendar, a year back to two weeks ahead, through calendarContacts
 //   (meetings of 8 or fewer) and upcomingEventLinks (event pages for "see who's going?").
 // - Contacts: Google People API (in the Gmail connection's default scopes): names, emails and
-//   phone numbers, which is how StanOS can text a friend.
+//   phone numbers, which is how Moot can text a friend.
 
 import { DAY, remember } from "@/lib/cache"
 import { calendarContacts, upcomingEventLinks, type IcsEvent, type IcsPerson } from "@/lib/ingest/calendar.ts"
@@ -144,7 +144,7 @@ export function orgFromEmail(email: string | undefined): string | null {
 }
 
 /**
- * The person for a contact. An email or phone matches only a StanOS user's own (they vouch for
+ * The person for a contact. An email or phone matches only a Moot user's own (they vouch for
  * it) or this user's own earlier contacts: never another user's contacts, whose private details
  * would otherwise attach to this user's person (same rule as #78 for the Postgres import).
  */
@@ -182,7 +182,7 @@ function write(userId: string, self: Set<string>, rows: Contact[], source: strin
     if (c.emails.some((e) => self.has(e))) continue
     const id = personFor(c, userId)
     // A company from this user's private card or email domain fills only this user's own record
-    // of the person, never a StanOS user's own (public) profile. Logged, so restarts keep it.
+    // of the person, never a Moot user's own (public) profile. Logged, so restarts keep it.
     const p = personById(id) as { org?: string | null } | undefined
     const org = c.org ?? orgFromEmail(c.emails[0])
     if (p && !p.org && org && !network.users.some((u) => u.person_id === id) && !getStore().findUserByPersonId(id)) updatePerson(id, { org })

@@ -1,6 +1,6 @@
 // "connect google" over iMessage → Connect Links → a background sync that re-runs every 30
 // minutes. Runs as a `scrape` job with a `google` payload (the jobs table allows scrape,
-// slow_tool and reminder). When the calendar has an event page in the next 48 hours, StanOS
+// slow_tool and reminder). When the calendar has an event page in the next 48 hours, Moot
 // reads it and texts who you can meet there, without being asked.
 
 import { queueResearch } from "@/lib/enrich/research"
@@ -25,7 +25,7 @@ export const RESYNC_MS = 30 * 60_000
 export const POLL_MS = 20_000
 
 export async function startGoogleConnect(store: LiveStore, user: UserRow, now: Date, o: ComposioOptions = {}): Promise<string> {
-  if (!composioOn(o)) return "Google sync isn't switched on for this StanOS yet."
+  if (!composioOn(o)) return "Google sync isn't switched on for this Moot yet."
   cacheSet("sync-off", `${user.id}:google`, null, 1)
   const back = (app: string) => `${publicUrl()}/connected?app=${app}`
   const [gmail, calendar] = await Promise.all([connectLink(user.id, "gmail", o, back("gmail")), connectLink(user.id, "googlecalendar", o, back("googlecalendar"))])

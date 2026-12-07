@@ -53,7 +53,7 @@ export function importExport(owner: ImportOwner, name: string, bytes: Uint8Array
     const html = files.list().length === 0 && /\.zip$/i.test(name)
     return { ok: false, error: html
       ? "That export only has HTML files. Request it again with the format set to JSON."
-      : "StanOS couldn't recognise that file. Upload an Instagram export (.zip, JSON format), LinkedIn Connections.csv, or contacts (.vcf)." }
+      : "Moot couldn't recognise that file. Upload an Instagram export (.zip, JSON format), LinkedIn Connections.csv, or contacts (.vcf)." }
   }
   const merged = mergeContacts(contacts, {
     handles: owner.handles.map((h) => ({ platform: h.platform, handle: h.handle }) as Handle),
@@ -82,7 +82,7 @@ export function importExport(owner: ImportOwner, name: string, bytes: Uint8Array
 
 /** The network person for an imported contact: by handle, email, then phone; else a new one. */
 function personFor(userId: string, m: Merged, now: Date): string {
-  // Public handles match anyone's. An email or phone matches only a StanOS user's own, or this
+  // Public handles match anyone's. An email or phone matches only a Moot user's own, or this
   // user's own earlier contacts: never another user's (their private details would attach).
   // Indexed lookups: an upload calls this once per contact (tens of thousands).
   const known = m.handles.map((h) => personByHandle(h.platform, h.handle)).find(Boolean)

@@ -4,7 +4,7 @@ import { JoinForm } from "./join-form"
 
 export const dynamic = "force-dynamic"
 
-/** Where a card's QR code lands: first name and number, then StanOS takes over. */
+/** Where a card's QR code lands: first name and number, then Moot takes over. */
 export default async function JoinPage({ params }: { params: Promise<{ code: string }> }) {
   const { code } = await params
   const card = findCard(code)

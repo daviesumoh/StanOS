@@ -1,4 +1,4 @@
-// StanOS on X with a fake X API: login (PKCE), an inbound DM answered by DM, group DMs, and the
+// Moot on X with a fake X API: login (PKCE), an inbound DM answered by DM, group DMs, and the
 // poller not answering the inbox's history.
 import assert from "node:assert/strict"
 import { beforeEach, describe, it } from "node:test"
@@ -19,7 +19,7 @@ function fakeX(events: () => unknown[]) {
     calls.push({ method, url, body, auth: init?.headers?.Authorization ?? null })
     const json = (d: unknown) => new Response(JSON.stringify(d), { status: 200, headers: { "content-type": "application/json" } })
     if (url.endsWith("/oauth2/token")) return json({ access_token: "at-1", refresh_token: "rt-1", expires_in: 7200 })
-    if (url.endsWith("/users/me")) return json({ data: { id: "999", username: "StanOS" } })
+    if (url.endsWith("/users/me")) return json({ data: { id: "999", username: "Moot" } })
     if (url.includes("/dm_events")) { const max = Number(new URL(url).searchParams.get("max_results")); return json({ data: events().slice(0, max) }) }
     if (url.match(/\/users\/\d+$/)) return json({ data: { name: "Priya Shah", username: "priyashah" } })
     if (url.includes("/dm_conversations")) return json({ data: { dm_conversation_id: "c-1", dm_event_id: `e-${++n}` } })
@@ -30,7 +30,7 @@ function fakeX(events: () => unknown[]) {
 
 beforeEach(async () => { (await import("@/lib/cache")).clearCache() })
 
-describe("StanOS on X", () => {
+describe("Moot on X", () => {
   it("logs @StanOS in with PKCE and keeps the tokens", async () => {
     const { authorizeUrl, finishLogin, xAccount } = await import("@/lib/x/client")
     const url = new URL(authorizeUrl())
@@ -39,12 +39,12 @@ describe("StanOS on X", () => {
     assert.equal(url.searchParams.get("scope"), "dm.read dm.write tweet.read users.read offline.access")
     assert.equal(url.searchParams.get("code_challenge_method"), "S256")
     const { f, calls } = fakeX(() => [])
-    assert.deepEqual(await finishLogin(url.searchParams.get("state")!, "the-code", f), { username: "StanOS" })
+    assert.deepEqual(await finishLogin(url.searchParams.get("state")!, "the-code", f), { username: "Moot" })
     const tokenCall = calls.find((c) => c.url.endsWith("/oauth2/token"))!
     assert.equal((tokenCall.body as Record<string, string>).code, "the-code")
     assert.match((tokenCall.body as Record<string, string>).code_verifier, /^[\w-]{43}$/)
     assert.match(tokenCall.auth ?? "", /^Basic /)
-    assert.deepEqual(xAccount(), { id: "999", username: "StanOS" })
+    assert.deepEqual(xAccount(), { id: "999", username: "Moot" })
     await assert.rejects(finishLogin(url.searchParams.get("state")!, "again", f), /expired/) // one use
   })
 

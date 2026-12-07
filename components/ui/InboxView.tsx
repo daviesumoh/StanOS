@@ -141,7 +141,7 @@ export function InboxView({
         return
       }
       setDraft("")
-      // A first message from the welcome screen lands in the Ask StanOS thread, so go there to see it.
+      // A first message from the welcome screen lands in the Ask Moot thread, so go there to see it.
       if (!intro && view !== "stan") router.push("/inbox?view=stan")
       else startRefresh(() => router.refresh())
     } catch {
@@ -163,7 +163,7 @@ export function InboxView({
     composerRef.current?.focus()
   }
 
-  const composer = <Composer inputRef={composerRef} draft={draft} pending={pending} error={error} onDraft={setDraft} onSubmit={send} placeholder={intro?.personId ? "Message StanOS…" : "Ask StanOS for an introduction…"} />
+  const composer = <Composer inputRef={composerRef} draft={draft} pending={pending} error={error} onDraft={setDraft} onSubmit={send} placeholder={intro?.personId ? "Message Moot…" : "Ask Moot for an introduction…"} />
   const backToList = view !== "stan" ? <button type="button" className="icon-btn -ml-1 md:hidden" aria-label="Back to intros" onClick={() => backToListNow(intro?.id)}><ChevronLeft /></button> : null
 
   return (
@@ -210,7 +210,7 @@ export function InboxView({
             {backToList}
             {intro.personId ? <Avatar name={intro.name} size={26} /> : <span className="agent-mark"><Mark size={15} /></span>}
             <div className="flex min-w-0 flex-1 items-baseline gap-2">
-              <h2 className="detail-title" tabIndex={-1}>{intro.personId ? intro.name : "StanOS"}</h2>
+              <h2 className="detail-title" tabIndex={-1}>{intro.personId ? intro.name : "Moot"}</h2>
               <span className="detail-meta max-lg:hidden">{intro.personId ? metaLine(intro) : "Your connection concierge"}</span>
             </div>
             {intro.personId ? <div className="flex items-center gap-1">
@@ -225,7 +225,7 @@ export function InboxView({
               <div ref={scroller} className="thread-scroll">
                 <div key={intro.id} className="thread">
                   {intro.path ? <div className={`route-inline ${hasRail && details ? "xl:hidden" : ""}`}><Waypoints aria-hidden /><p className="min-w-0 flex-1">{intro.path}</p></div> : null}
-                  {intro.messages[0] ? <p className="thread-date">{dayLabel(intro.messages[0].time)}</p> : <p className="py-4 text-center text-[12px] text-faint">Ask StanOS about this introduction.</p>}
+                  {intro.messages[0] ? <p className="thread-date">{dayLabel(intro.messages[0].time)}</p> : <p className="py-4 text-center text-[12px] text-faint">Ask Moot about this introduction.</p>}
                   <Thread messages={intro.messages} outgoing={(pending || refreshing) && outgoingFor === intro.id ? outgoing : ""} typing={pending && outgoingFor === intro.id} />
                   {intro.needsYes
                     ? <DecisionCard intro={intro} sendYourself={sendYourself} pending={pending} copied={copiedId === intro.id} onCopy={() => void copyMessage()} onSend={(text) => void sendText(text)} />
@@ -233,7 +233,7 @@ export function InboxView({
                 </div>
               </div>
               {intro.personId && !intro.needsYes
-                ? <p className="composer-note">Replies from {intro.name.split(/\s+/)[0]} show up here. To start something new, <Link href="/inbox?view=stan">ask StanOS</Link>.</p>
+                ? <p className="composer-note">Replies from {intro.name.split(/\s+/)[0]} show up here. To start something new, <Link href="/inbox?view=stan">ask Moot</Link>.</p>
                 : composer}
             </div>
             {hasRail ? <div className="rail-slot" data-open={details} data-sheet={sheet} data-motion={motion}><DetailsRail intro={intro} open={wide ? details : sheet} /></div> : null}
@@ -245,11 +245,11 @@ export function InboxView({
               <span className="welcome-mark"><Check className="size-[18px] text-brand" strokeWidth={2} /></span>
               <h2>You&apos;re all caught up</h2>
               <p className="welcome-lede">Nothing needs a decision right now. When an introduction is ready for your yes, it lands here.</p>
-              <Link href="/inbox?view=stan" className="btn btn-secondary mt-6">Ask StanOS for an intro</Link>
+              <Link href="/inbox?view=stan" className="btn btn-secondary mt-6">Ask Moot for an intro</Link>
             </div> : <div className="welcome-inner">
               <span className="welcome-mark"><Mark size={22} /></span>
               <h2>Who would you like to meet?</h2>
-              <p className="welcome-lede">Tell StanOS what you&apos;re working toward. It finds the right person, through someone you already know.</p>
+              <p className="welcome-lede">Tell Moot what you&apos;re working toward. It finds the right person, through someone you already know.</p>
               {composer}
               <div className="suggestions">
                 <button type="button" onClick={() => useSuggestion("I'd like to collaborate with ")} className="suggestion"><Handshake /><span><strong>Find a collaborator</strong><span>Someone to build or create with</span></span></button>
@@ -281,7 +281,7 @@ function DecisionCard({ intro, sendYourself, pending, copied, onCopy, onSend }: 
       </div>
       {intro.reviewing ? <>
         <p className="card-body">{intro.ask}</p>
-        <p className="card-note">{sendYourself ? "Use this message to send yourself, or tell StanOS what to change below." : "Send it as is, or tell StanOS what to change below."}</p>
+        <p className="card-note">{sendYourself ? "Use this message to send yourself, or tell Moot what to change below." : "Send it as is, or tell Moot what to change below."}</p>
       </> : intro.path ? <p className="card-body flex gap-2.5 text-ink-soft"><Waypoints className="mt-1 size-3.5 shrink-0 text-brand" aria-hidden /><span>{intro.path}</span></p> : null}
       <div className="card-actions">
         <button type="button" disabled={pending || (intro.reviewing && !intro.ask)} onClick={() => onSend(intro.reviewing ? "SEND" : "YES")} className="btn btn-primary">
@@ -361,18 +361,18 @@ function Thread({ messages, outgoing, typing }: { messages: AccountMessage[]; ou
     : <div key={`${index}-${group.from}`} className="agent-msg msg">
       <span aria-hidden className="agent-mark"><Mark size={15} /></span>
       <div className="min-w-0 flex-1">
-        <p className="agent-name">StanOS<time>{group.items[0].time}</time></p>
+        <p className="agent-name">Moot<time>{group.items[0].time}</time></p>
         {group.items.map((message) => <p key={message.id} className="agent-text">{message.text}</p>)}
       </div>
     </div>)}
-    <span role="status" className="sr-only">{typing ? "StanOS is replying" : ""}</span>
+    <span role="status" className="sr-only">{typing ? "Moot is replying" : ""}</span>
     {typing ? <div className="agent-msg msg" aria-hidden>
       <span className="agent-mark"><Mark size={15} /></span>
       <div className="typing"><span /><span /><span /></div>
     </div> : null}</>
 }
 
-function Composer({ inputRef, draft, pending, error, onDraft, onSubmit, placeholder = "Message StanOS" }: {
+function Composer({ inputRef, draft, pending, error, onDraft, onSubmit, placeholder = "Message Moot" }: {
   inputRef: RefObject<HTMLTextAreaElement | null>; draft: string; pending: boolean; error: string; onDraft: (value: string) => void; onSubmit: (event: FormEvent) => void; placeholder?: string
 }) {
   useLayoutEffect(() => {
@@ -384,7 +384,7 @@ function Composer({ inputRef, draft, pending, error, onDraft, onSubmit, placehol
 
   return <form className="composer" onSubmit={onSubmit}>
     <div className="composer-box">
-      <textarea ref={inputRef} rows={1} aria-label="Message StanOS" enterKeyHint="send" value={draft} placeholder={placeholder} onChange={(event) => onDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); if (draft.trim() && !pending) event.currentTarget.form?.requestSubmit() } }} />
+      <textarea ref={inputRef} rows={1} aria-label="Message Moot" enterKeyHint="send" value={draft} placeholder={placeholder} onChange={(event) => onDraft(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); if (draft.trim() && !pending) event.currentTarget.form?.requestSubmit() } }} />
       <div className="composer-bar">
         <span className="composer-hint">Enter to send · Shift + Enter for a new line</span>
         <button type="submit" disabled={pending || !draft.trim()} aria-label={pending ? "Sending" : "Send"} className="composer-send ml-auto">{pending ? <span className="spinner" aria-hidden /> : <ArrowUp className="size-4" strokeWidth={2.25} />}</button>

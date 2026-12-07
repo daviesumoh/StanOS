@@ -1,5 +1,5 @@
-// StanOS's own contact card (vCard 3.0) with the logo as its photo, served at /stanos.vcf and sent
-// once, on someone's first text: saved, StanOS's texts show its name and logo instead of a number.
+// Moot's own contact card (vCard 3.0) with the logo as its photo, served at /stanos.vcf and sent
+// once, on someone's first text: saved, Moot's texts show its name and logo instead of a number.
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { configuredLine } from "@/lib/linq/number"
@@ -7,7 +7,7 @@ import { configuredLine } from "@/lib/linq/number"
 const publicUrl = () => (process.env.STANOS_PUBLIC_URL || "https://stanos-production.up.railway.app").replace(/\/$/, "")
 export const CONTACT_CARD_PATH = "/stanos.vcf"
 export const contactCardUrl = () => `${publicUrl()}${CONTACT_CARD_PATH}`
-export const CONTACT_CARD_TEXT = "Add my contact card so my texts show up as StanOS."
+export const CONTACT_CARD_TEXT = "Add my contact card so my texts show up as Moot."
 
 let photo: string | null | undefined
 function logoBase64(): string | null {
@@ -26,9 +26,9 @@ export function contactCard(): string {
   return [
     "BEGIN:VCARD",
     "VERSION:3.0",
-    "N:;StanOS;;;",
-    "FN:StanOS",
-    "ORG:StanOS",
+    "N:;Moot;;;",
+    "FN:Moot",
+    "ORG:Moot",
     `TEL;type=CELL;type=VOICE;type=pref:${tel}`,
     `URL:${publicUrl()}`,
     "NOTE:Text me who you want to meet. I find the friend who can introduce you.",

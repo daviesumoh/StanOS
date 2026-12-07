@@ -33,7 +33,7 @@ test('find_paths ranks friends for each target and writes proposed intros', asyn
 
   assert.deepEqual(r.paths.map((p) => p.friend_id), ['priya', 'sam', 'omar']);
   assert.equal(r.paths[0].reason, 'Priya and Jess follow each other, and you DMed Priya this week.');
-  // Sam is a StanOS user: (2 + 1) × 2 × 0.5 = 3. Omar: 1 × 1 × 0.5.
+  // Sam is a Moot user: (2 + 1) × 2 × 0.5 = 3. Omar: 1 × 1 × 0.5.
   assert.equal(r.paths[1].score, 3);
   assert.equal(r.paths[2].score, 0.5);
   assert.deepEqual(net.ensured, ['jess'], 'asked for the following-list job first');
@@ -43,12 +43,12 @@ test('find_paths ranks friends for each target and writes proposed intros', asyn
   assert.ok(proposed.every((i) => i.request_id === 'req1' && i.user_id === 'u_me'));
 });
 
-test('a target who is a StanOS user also gets a direct path', async () => {
+test('a target who is a Moot user also gets a direct path', async () => {
   const net = new MemoryNetwork(seed());
   const r = await findPaths({ user_id: 'u_me', request_id: 'r', target_ids: ['lena'] }, net, net, { now: NOW });
   assert.equal(r.paths.length, 1);
   assert.equal(r.paths[0].friend_id, null);
-  assert.equal(r.paths[0].reason, 'Lena is on StanOS. No mutual friend, but StanOS can ask Lena directly.');
+  assert.equal(r.paths[0].reason, 'Lena is on Moot. No mutual friend, but Moot can ask Lena directly.');
 });
 
 test('targets with no path are reported back', async () => {

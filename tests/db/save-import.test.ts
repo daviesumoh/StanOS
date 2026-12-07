@@ -148,7 +148,7 @@ describe("saveImport", () => {
     })
   })
 
-  test("a contact with only a phone matches a StanOS user, but not a person in someone else's contacts", async () => {
+  test("a contact with only a phone matches a Moot user, but not a person in someone else's contacts", async () => {
     await inRollback(async (tx) => {
       await tx`update connections set phone = '+14165550177' where user_id = ${seedUser(AVERY)} and person_id = ${seedPerson(MIA)}`
       await saveImport(tx, importFile({ n: 4, phone: "+14165550194" }, [
@@ -268,7 +268,7 @@ describe("saveImport", () => {
         saveImport(tx, importFile({ n: 9, phone: "+14165550199", handles: [["instagram", "avery_lin_demo"]] }, [
           { id: id(81), name: "Rae", handles: [["instagram", "rae_new_demo"]] },
         ])),
-        /already a StanOS user with another phone/,
+        /already a Moot user with another phone/,
       )
       // Counts only this import's rows: other test files commit people while this one runs.
       const [left] = await tx<{ users: number; people: number; handles: number }[]>`
@@ -303,7 +303,7 @@ describe("saveImport", () => {
   test("a new user whose id is taken by another user is refused with a clear error", async () => {
     await inRollback(async (tx) => {
       const file = importFile({ n: 15, phone: "+14165550185" }, [])
-      await assert.rejects(saveImport(tx, { ...file, user: { ...file.user, id: seedUser(PRIYA) } }), /users\[0\]\.id belongs to another StanOS user/)
+      await assert.rejects(saveImport(tx, { ...file, user: { ...file.user, id: seedUser(PRIYA) } }), /users\[0\]\.id belongs to another Moot user/)
     })
   })
 

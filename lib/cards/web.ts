@@ -1,9 +1,9 @@
-// The web side of StanOS cards: scan the QR → a page asks for first name and number → StanOS
-// shows the offer on the page → YES → StanOS asks the named person over iMessage → the page
+// The web side of Moot cards: scan the QR → a page asks for first name and number → Moot
+// shows the offer on the page → YES → Moot asks the named person over iMessage → the page
 // shows their number once they say yes.
 //
 // Works for anyone, before the iMessage line can take texts from new people. The number typed on
-// the page is unverified, so StanOS never texts it: the user is stored with a "web:" handle, and
+// the page is unverified, so Moot never texts it: the user is stored with a "web:" handle, and
 // the typed number is kept only for later.
 
 import { randomBytes } from "node:crypto"

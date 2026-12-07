@@ -108,7 +108,7 @@ export async function sendAsk(input: {
   if (!intro.user_yes_at) throw new Error("send_ask requires the user's YES")
   // A direct ask (no friend in between) is re-checked when sent: they may have closed to intros,
   // or the tie may be gone, since it was proposed.
-  // Only when StanOS would text them itself: for someone not on StanOS the user gets a draft to send.
+  // Only when Moot would text them itself: for someone not on Moot the user gets a draft to send.
   const directTo = input.to === "target" && !intro.friend_id ? person(intro.target_id) : null
   if (directTo?.isUser && directTo.phone && !(await directAskAllowed(intro.user_id, intro.target_id, input.store))) {
     await input.store.updateIntro(intro.id, { status: "skipped" }, { status: intro.status, relay: intro.relay ?? null })
@@ -239,7 +239,7 @@ async function openIntroCore(input: {
   const requester = await input.store.findUserById(intro.user_id)
   const friend = person(intro.friend_id)
   const target = person(intro.target_id)
-  // Someone who signed up on the web (a StanOS card's page) has no number StanOS may text. They
+  // Someone who signed up on the web (a Moot card's page) has no number Moot may text. They
   // get the target's number on that page (the target's YES agreed to it); the others are told.
   if (requester?.phone?.startsWith("web:")) {
     const who = requester.name ?? "They"
@@ -256,7 +256,7 @@ async function openIntroCore(input: {
   const everyone = Boolean(requester?.phone && (!intro.friend_id || friend?.isUser) && target?.isUser && target.phone && (intro.friend_id ? friend?.phone : true))
   const names = [requester?.name, friend?.name, target?.name].filter(Boolean).join(", ")
   // No reason line here: it carries the requester's private signals ("you DMed Priya").
-  const blurb = `${requester?.name ?? "A friend"}, meet ${target?.name ?? "them"}. ${friend?.name ? `${friend.name} made the intro.` : "StanOS made the intro."}`
+  const blurb = `${requester?.name ?? "A friend"}, meet ${target?.name ?? "them"}. ${friend?.name ? `${friend.name} made the intro.` : "Moot made the intro."}`
   if (everyone && requester?.phone && target?.phone) {
     const phones = [requester.phone, friend?.phone, target.phone].filter((phone): phone is string => Boolean(phone))
     let sent: SentMessage | null = null
@@ -283,7 +283,7 @@ async function openIntroCore(input: {
     await input.store.updateIntro(intro.id, { status: "connected", channel: "manual" })
     return "Everyone said yes! I couldn't start a group chat, so I've texted each of you the others' numbers."
   }
-  // The target isn't on StanOS but the friend has their email (Gmail): the friend gets an intro
+  // The target isn't on Moot but the friend has their email (Gmail): the friend gets an intro
   // email ready to send from their own mail app, with the requester cc'd. The target's email goes
   // only to the friend, who already has it; the requester hears back when the target replies.
   // Only if the friend actually emails the target (their own Gmail or contacts), and only an
@@ -303,12 +303,12 @@ async function openIntroCore(input: {
     // A short link that opens Mail with it filled in (the raw mailto: is a wall of %20s).
     const code = randomBytes(5).toString("hex")
     cacheSet("mailto", code, mailto, 30 * 86_400_000)
-    await input.messenger.send(friend.phone, `${t} isn't on StanOS, so I wrote an intro email for you to send${requester.email ? ` (${r} is cc'd)` : ""}. Tap to open it in Mail, edit anything, and send:\n${publicUrl()}/m/${code}`)
+    await input.messenger.send(friend.phone, `${t} isn't on Moot, so I wrote an intro email for you to send${requester.email ? ` (${r} is cc'd)` : ""}. Tap to open it in Mail, edit anything, and send:\n${publicUrl()}/m/${code}`)
     await input.store.updateIntro(intro.id, { status: "connected", channel: "manual" })
     // The caller texts this to the requester.
     return `${f} is emailing ${t} to introduce you${requester.email ? `, cc'ing you at ${requester.email}` : ""}. You'll hear from ${t} directly if they're keen.`
   }
-  // The target isn't on StanOS and the friend knows them some other way (met, follows, texts):
+  // The target isn't on Moot and the friend knows them some other way (met, follows, texts):
   // the friend gets a ready-to-send note. Only the friend, who said YES to helping, gets the
   // requester's number (as the email intro does), to pass on if the target is keen.
   const t = safeFirstName(target?.name, "them"), r = safeFirstName(requester?.name, "my friend")
@@ -326,13 +326,13 @@ async function openIntroCore(input: {
     const voucher = voucherName ? safeFirstName(voucherName, "") : ""
     const who = voucherId ? (voucher ? `${voucher}'s friend ${r}` : `A friend of a friend, ${r},`) : `My friend ${r}`
     const note = `Hey ${t}! ${who} would love to chat with you${about ? ` about ${about}` : ""}, and I thought of you. Mind if I put you two in touch?`
-    await input.messenger.send(friend.phone, `${t} isn't on StanOS yet, so here's an intro you can send. Copy and paste:\n\n${note}\n\nIf ${t} is keen, start a group chat with ${r}: ${requester.phone}`)
+    await input.messenger.send(friend.phone, `${t} isn't on Moot yet, so here's an intro you can send. Copy and paste:\n\n${note}\n\nIf ${t} is keen, start a group chat with ${r}: ${requester.phone}`)
     await input.store.updateIntro(intro.id, { status: "connected", channel: "manual" })
     // The caller texts this to the requester.
     return `${f} is reaching out to ${t} for you, and has your number to start a group chat if ${t} is keen.`
   }
   // No friend in between (a direct path: the requester knows them): the requester sends it.
-  if (requester?.phone) await input.messenger.send(requester.phone, `${t} isn't on StanOS yet. Here's a note to send them yourself:\n\n${blurb}`)
+  if (requester?.phone) await input.messenger.send(requester.phone, `${t} isn't on Moot yet. Here's a note to send them yourself:\n\n${blurb}`)
   await input.store.updateIntro(intro.id, { status: "connected", channel: "manual" })
   return `Send ${t} that note when you're ready.`
 }
@@ -451,7 +451,7 @@ export async function expireDue(store: LiveStore, now: Date, messenger: Messenge
     else if (targetLeg && !intro.friend_id) {
       // A direct ask with no other path: the requester shouldn't be left waiting forever.
       const who = person(intro.target_id)?.name ?? "them"
-      // Asks the user sent themselves (manual note, X DM) may have been answered outside StanOS: say nothing.
+      // Asks the user sent themselves (manual note, X DM) may have been answered outside Moot: say nothing.
       const text = neverSent ? `I couldn't reach ${who}, so I've closed that one.` : intro.channel === "imessage" ? `No answer from ${who}, so I've closed that one.` : null
       if (text) await tellUser(store, intro.user_id, text, null, messenger).catch(() => undefined)
     }

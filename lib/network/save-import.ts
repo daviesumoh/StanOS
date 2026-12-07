@@ -125,7 +125,7 @@ export function parseImport(value: unknown): NetworkImport {
   const user = {
     id: uuid(u.id, "users[0].id"),
     person_id: uuid(u.person_id, "users[0].person_id"),
-    // A number, an Apple ID email, "x:<id>" or "web:<token>": how StanOS reaches them (users columns).
+    // A number, an Apple ID email, "x:<id>" or "web:<token>": how Moot reaches them (users columns).
     phone: typeof u.phone === "string" && userColumn(u.phone) ? u.phone : fail("users[0].phone", "must be a phone, an Apple ID email, x:<id> or web:<token>"),
     name: text(u.name, "users[0].name"),
   }
@@ -190,7 +190,7 @@ export function parseImport(value: unknown): NetworkImport {
 
 /**
  * Saves one user's import in a single transaction. People are matched to existing rows by
- * id, then handle, then phone (a StanOS user's, then one of this user's own contacts), as
+ * id, then handle, then phone (a Moot user's, then one of this user's own contacts), as
  * the in-memory network merges them. Two existing people are never merged: a person whose
  * keys point at both is attached to the first and counted in people_unmerged. Existing names and bios are
  * kept; the import only fills gaps. Re-saving the same file changes nothing but timestamps.
@@ -264,8 +264,8 @@ async function save(tx: postgres.TransactionSql, file: NetworkImport): Promise<I
   if (!existingUser) {
     const others = await tx<{ id: string; person_id: string }[]>`
       select id, person_id from users where person_id = ${me} or id = ${file.user.id}`
-    if (others.some((u) => u.person_id === me)) throw new Error("invalid import: users[0] matches a person who is already a StanOS user with another phone")
-    if (others.length) throw new Error("invalid import: users[0].id belongs to another StanOS user")
+    if (others.some((u) => u.person_id === me)) throw new Error("invalid import: users[0] matches a person who is already a Moot user with another phone")
+    if (others.length) throw new Error("invalid import: users[0].id belongs to another Moot user")
   }
 
   const created: NetworkImport["people"] = []

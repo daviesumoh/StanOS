@@ -1,4 +1,4 @@
-// On-the-spot intros: a friend texts "intro Alice and Maya" (say, at a party with both). StanOS
+// On-the-spot intros: a friend texts "intro Alice and Maya" (say, at a party with both). Moot
 // asks Alice and Maya at once ("Rohan wants to introduce you to Maya. OK? YES or NO"); when both
 // say yes, it opens a group of the three with a line about each. Both agree before any number is
 // shared, as with every intro.
@@ -37,11 +37,11 @@ const bioOf = (personId: string) => {
 export async function spotCommand(friend: UserRow, text: string, messenger: Messenger): Promise<string> {
   const [, wa, wb] = text.match(SPOT_COMMAND) ?? []
   const a = findUser(wa ?? ""), b = findUser(wb ?? "")
-  if (!a || !b) return `I need both on StanOS to make the chat. I couldn't find ${!a ? safePhrase(wa ?? "", 30) : safePhrase(wb ?? "", 30)}: try their @handle.`
+  if (!a || !b) return `I need both on Moot to make the chat. I couldn't find ${!a ? safePhrase(wa ?? "", 30) : safePhrase(wb ?? "", 30)}: try their @handle.`
   if (a.id === b.id) return "Those are the same person."
   if (a.id === friend.id || b.id === friend.id) return "To meet someone yourself, text \"I want to meet @them\"."
   // You can introduce people you know, not strangers to each other and to you.
-  if ((await degreeOf(friend.id, a.person_id)) !== 1 || (await degreeOf(friend.id, b.person_id)) !== 1) return "I can only introduce people you know. Are you connected with both of them on StanOS?"
+  if ((await degreeOf(friend.id, a.person_id)) !== 1 || (await degreeOf(friend.id, b.person_id)) !== 1) return "I can only introduce people you know. Are you connected with both of them on Moot?"
   if (!underDailyCap("spot", friend.id, 10)) return "That's 10 intros today. Try again tomorrow."
   const spot: Spot = { id: randomBytes(6).toString("hex"), friend: friend.id, a: a.id, b: b.id, yes: [] }
   cacheSet("spot", spot.id, spot, DAY)
@@ -80,7 +80,7 @@ export async function routeSpot(input: { store: LiveStore; user: UserRow; text: 
   // Both agreed: the group, with a line about each, and a met-in-person tie both ways.
   cacheSet("spot", id, null, 1)
   const line = (u: typeof a) => { const bio = bioOf(u.person_id); return bio ? `${nameOf(u)}: ${bio}.` : null }
-  const blurb = [`${nameOf(a)}, meet ${nameOf(b)}! ${nameOf(friend)} introduced you on StanOS.`, line(a), line(b)].filter(Boolean).join("\n")
+  const blurb = [`${nameOf(a)}, meet ${nameOf(b)}! ${nameOf(friend)} introduced you on Moot.`, line(a), line(b)].filter(Boolean).join("\n")
   const met = { source: "manual", met_count: 1, last_met_at: input.now.toISOString() }
   addConnection({ user_id: a.id, person_id: b.person_id, ...met })
   addConnection({ user_id: b.id, person_id: a.person_id, ...met })

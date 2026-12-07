@@ -29,7 +29,7 @@ export function Home() {
       <SceneStage />
       <footer className="mt-20 bg-white">
         <div className="mx-auto grid max-w-[1120px] items-start gap-10 px-6 py-16 text-center sm:grid-cols-2 sm:text-left md:grid-cols-[auto_1fr_1fr_1fr_1fr] md:gap-12 md:px-8 md:py-20">
-          <Link href="/" aria-label="StanOS" className="mx-auto w-fit sm:mx-0">
+          <Link href="/" aria-label="Moot" className="mx-auto w-fit sm:mx-0">
             <Lockup size={28} />
           </Link>
           <FooterColumn title="Product" items={PAGE} />
@@ -87,7 +87,7 @@ const PAGE = [
 
 const APP = [
   { href: "/network", label: "Network" },
-  { href: "/inbox?view=stan", label: "Ask StanOS" },
+  { href: "/inbox?view=stan", label: "Ask Moot" },
   { href: "/inbox", label: "Intros" },
   { href: "/inbox?view=asks", label: "Needs you" },
   { href: "/people", label: "People" },

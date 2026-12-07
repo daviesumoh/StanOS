@@ -8,9 +8,9 @@ import { ProviderIcon } from "@/components/ui/WorkspaceVisuals"
 
 const GROUPS: { id: string; title: string; detail: string }[] = [
   { id: "Calendars", title: "Calendars and email", detail: "Who you actually email and meet: the strongest signal for warm intros. Add as many accounts as you use." },
-  { id: "Messaging", title: "Messaging", detail: "Where StanOS talks with you." },
-  { id: "Network", title: "Your network", detail: "Sources StanOS searches for introduction routes." },
-  { id: "Store", title: "What you're building", detail: "Context StanOS uses when asking on your behalf." },
+  { id: "Messaging", title: "Messaging", detail: "Where Moot talks with you." },
+  { id: "Network", title: "Your network", detail: "Sources Moot searches for introduction routes." },
+  { id: "Store", title: "What you're building", detail: "Context Moot uses when asking on your behalf." },
 ]
 
 const LABELS: Record<string, string> = { x: "X", instagram: "Instagram", linkedin: "LinkedIn", contacts: "Contacts", stan: "Stan store" }
@@ -21,10 +21,10 @@ export function ConnectView({ accounts, saved, error, xReady, welcome }: { accou
     <div className="settings-body">
       <header>
         <h1>Connections</h1>
-        <p>Bring your network together so StanOS can find the people you can reach, wherever you already know them.</p>
+        <p>Bring your network together so Moot can find the people you can reach, wherever you already know them.</p>
         <p className="mt-3! text-[12px]! tnum">{ready} of {accounts.length} connected</p>
       </header>
-      {welcome ? <p role="status" className="notice"><CircleCheck />You&apos;re in. Last step: connect your calendars and email so StanOS knows who you actually talk to. Skip anything you don&apos;t use. <Link href="/inbox" className="underline">I&apos;m done</Link></p> : null}
+      {welcome ? <p role="status" className="notice"><CircleCheck />You&apos;re in. Last step: connect your calendars and email so Moot knows who you actually talk to. Skip anything you don&apos;t use. <Link href="/inbox" className="underline">I&apos;m done</Link></p> : null}
       {saved ? <p role="status" className="notice"><CircleCheck />{saved}</p> : null}
       {error ? <p role="alert" className="notice" data-tone="bad"><CircleAlert />{error}</p> : null}
       {GROUPS.map((group) => {
@@ -63,7 +63,7 @@ function ConnectionRow({ account, xReady }: { account: ConnectRow; xReady: boole
 function DisconnectButton({ provider }: { provider: string }) {
   const name = LABELS[provider] ?? "this source"
   return <form action="/api/accounts/disconnect" method="post" onSubmit={(event) => {
-    if (!window.confirm(`Disconnect ${name}? StanOS will stop using what it added.`)) event.preventDefault()
+    if (!window.confirm(`Disconnect ${name}? Moot will stop using what it added.`)) event.preventDefault()
   }}>
     <input type="hidden" name="provider" value={provider} />
     <button type="submit" className="btn btn-ghost btn-sm btn-disconnect">Disconnect</button>

@@ -216,16 +216,16 @@ export function NetworkHome({
         onSelect={pick}
       />
       {chatOpen ? (
-      <aside className="network-stan network-ask-panel" aria-label="Ask StanOS">
+      <aside className="network-stan network-ask-panel" aria-label="Ask Moot">
         <header className="network-stan-head">
           <span className="agent-mark"><Mark size={15} /></span>
           <div className="min-w-0 flex-1">
-            <h2 className="detail-title">StanOS</h2>
+            <h2 className="detail-title">Moot</h2>
             <p className="detail-meta">On your graph</p>
           </div>
           <div className="network-stan-tools">
             <button type="button" className="icon-btn" aria-label="Reset chat" title="Reset chat" onClick={restart}><RotateCcw /></button>
-            <button type="button" className="icon-btn" aria-label="Close StanOS" onClick={closeChat}><X /></button>
+            <button type="button" className="icon-btn" aria-label="Close Moot" onClick={closeChat}><X /></button>
           </div>
         </header>
         <div ref={scroller} className="thread-scroll">
@@ -236,7 +236,7 @@ export function NetworkHome({
               <div key={note.id} className="agent-msg msg">
                 <span aria-hidden className="agent-mark"><Mark size={15} /></span>
                 <div className="min-w-0 flex-1">
-                  <p className="agent-name">StanOS</p>
+                  <p className="agent-name">Moot</p>
                   <p className="agent-text">{note.text}</p>
                   {note.followId ? (
                     <button
@@ -257,7 +257,7 @@ export function NetworkHome({
                 <div className="typing"><span /><span /><span /></div>
               </div>
             ) : null}
-            <span role="status" className="sr-only">{pending ? "StanOS is replying" : ""}</span>
+            <span role="status" className="sr-only">{pending ? "Moot is replying" : ""}</span>
             {!pending && notes.length === 1 ? (
               <div className="network-stan-ideas">
                 {IDEAS.map((idea) => <button key={idea} type="button" onClick={() => void ask(idea)}>{idea}</button>)}
@@ -286,8 +286,8 @@ export function NetworkHome({
             <textarea
               ref={composerRef}
               rows={1}
-              aria-label="Ask StanOS"
-              placeholder="Ask StanOS…"
+              aria-label="Ask Moot"
+              placeholder="Ask Moot…"
               value={draft}
               disabled={pending}
               onChange={(event) => setDraft(event.target.value)}
@@ -307,7 +307,7 @@ export function NetworkHome({
       </aside>
       ) : (
         <div className="network-ask">
-          <button type="button" className="network-ask-launch" aria-label="Ask StanOS" onClick={() => setChatOpen(true)}>
+          <button type="button" className="network-ask-launch" aria-label="Ask Moot" onClick={() => setChatOpen(true)}>
             <Mark size={30} />
           </button>
         </div>

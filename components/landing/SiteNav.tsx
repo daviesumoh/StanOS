@@ -19,7 +19,7 @@ const MENUS = [
     label: "The app",
     items: [
       { href: "/network", label: "Network", detail: "Your living graph" },
-      { href: "/inbox?view=stan", label: "Ask StanOS", detail: "Find someone on your graph" },
+      { href: "/inbox?view=stan", label: "Ask Moot", detail: "Find someone on your graph" },
       { href: "/inbox", label: "Intros", detail: "Intros in progress" },
       { href: "/inbox?view=asks", label: "Needs you", detail: "Waiting on your yes" },
       { href: "/people", label: "People", detail: "Who you can reach" },
@@ -48,7 +48,7 @@ export function SiteNav() {
   return (
     <header className="sticky top-0 z-40 border-b border-line bg-white pt-[env(safe-area-inset-top,0px)]">
       <div className="flex h-16 items-center gap-3 px-4 sm:gap-6 sm:px-5 md:px-8">
-        <Link href="/" aria-label="StanOS" className="flex shrink-0 items-center">
+        <Link href="/" aria-label="Moot" className="flex shrink-0 items-center">
           <Lockup size={30} />
         </Link>
         <nav className="hidden items-center lg:flex" onMouseLeave={() => setOpen(null)}>

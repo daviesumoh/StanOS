@@ -93,7 +93,7 @@ export function PeopleView({ people, selected }: { people: AccountPerson[]; sele
           <span className="welcome-mark"><Users className="size-[18px] text-brand" strokeWidth={1.75} /></span>
           <h2>{unavailable && !query.trim() ? "Person unavailable" : "Your people, in one place"}</h2>
           <p className="welcome-lede">{query ? "Try another name, role, or handle to find who you're looking for." : unavailable ? "This person is no longer in your network. Choose someone from People or connect a source to import your contacts." : "Your imported contacts and introduction profiles appear here, with the context behind each connection."}</p>
-          <Link href="/inbox?view=stan" className="btn btn-secondary mt-6">Ask StanOS</Link>
+          <Link href="/inbox?view=stan" className="btn btn-secondary mt-6">Ask Moot</Link>
         </div>
       </div>
     </section>}

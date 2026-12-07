@@ -1,5 +1,5 @@
-// Feedback on StanOS's replies, for evals and for StanOS itself.
-//   - A tapback on a StanOS message (Linq reaction.added): 👍 ❤️ ‼️ count as good; 👎 and ❓ ask
+// Feedback on Moot's replies, for evals and for Moot itself.
+//   - A tapback on a Moot message (Linq reaction.added): 👍 ❤️ ‼️ count as good; 👎 and ❓ ask
 //     "What should I have said?" and the next text is saved as the reason.
 //   - "feedback: <anything>" saves a note on the last reply.
 // Each entry is the reply, the text it answered, the rating and the comment: a row in Postgres
@@ -54,25 +54,25 @@ export async function readFeedback(limit = 500): Promise<FeedbackEntry[]> {
   return out
 }
 
-/** The StanOS reply a reaction is on, and the text it answered. */
+/** The Moot reply a reaction is on, and the text it answered. */
 async function context(store: LiveStore, chatLinqId: string, reacted: MessageRow | null): Promise<{ reply: string | null; asked: string | null }> {
   const chat = await store.findChatByLinqId(chatLinqId)
   const msgs = chat ? (await store.snapshot()).messages.filter((m) => m.chat_id === chat.id).sort((a, b) => a.created_at.localeCompare(b.created_at)) : []
-  // A reply split into bubbles stores the last bubble's id: fall back to the latest StanOS message.
+  // A reply split into bubbles stores the last bubble's id: fall back to the latest Moot message.
   const reply = reacted ?? [...msgs].reverse().find((m) => m.direction === "out") ?? null
   const before = reply ? [...msgs].reverse().find((m) => m.direction === "in" && m.created_at <= reply.created_at) : null
   return { reply: reply?.body ?? null, asked: before?.body ?? null }
 }
 
 /**
- * A tapback. Returns what StanOS should text back, if anything: only for 👎 and ❓, asking why.
- * Reactions to messages people sent each other, or by StanOS itself, are ignored.
+ * A tapback. Returns what Moot should text back, if anything: only for 👎 and ❓, asking why.
+ * Reactions to messages people sent each other, or by Moot itself, are ignored.
  */
 export async function onReaction(store: LiveStore, input: { user: UserRow; chatLinqId: string; messageLinqId: string; type: string; now: Date }): Promise<string | null> {
   const reacted = await store.findMessageByLinqId(input.messageLinqId)
   if (reacted && reacted.direction !== "out") return null
-  // An unknown message is only StanOS's if it's in the user's own thread with StanOS (an earlier
-  // bubble of a split reply). In a group it's someone else's message: not feedback on StanOS.
+  // An unknown message is only Moot's if it's in the user's own thread with Moot (an earlier
+  // bubble of a split reply). In a group it's someone else's message: not feedback on Moot.
   if (!reacted) {
     const chat = await store.findChatByLinqId(input.chatLinqId)
     if (!chat || chat.kind !== "dm" || chat.user_id !== input.user.id) return null
@@ -98,7 +98,7 @@ export async function feedbackText(store: LiveStore, user: UserRow, text: string
   const looksLikeAnAnswer = shortReply(text) !== null || /^\s*(\/\w+|tell|don'?t tell|send|cancel|skip|preview|\d{1,2}|[\p{Emoji}\s]+)\s*[.!]*\s*$/iu.test(text)
   const looksLikeACommand = /^\s*(web login|web|connect|disconnect|my card|card|my stan|send |intro |research|sync|add contacts|what do you know|feedback\b)/i.test(text)
   const explicitOnly = busy || looksLikeAnAnswer || looksLikeACommand
-  const explicit = text.match(/^\s*(?:feedback|note to stanos|stanos feedback)\s*[:\-]\s*([^]+)$/i)?.[1]
+  const explicit = text.match(/^\s*(?:feedback|note to stanos|stanos feedback|note to moot|moot feedback)\s*[:\-]\s*([^]+)$/i)?.[1]
   const pending = cacheGet<FeedbackEntry>("feedback-why", user.id)
   if (!explicit && (!pending || explicitOnly)) return null
   if (pending) cacheSet("feedback-why", user.id, null, 1)

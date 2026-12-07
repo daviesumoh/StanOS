@@ -141,7 +141,7 @@ describe("applyNetworkOps", () => {
       assert.equal(await tieOf(tx, id(10)), undefined, "only Gmail gave the tie to Rho")
       assert.equal(await tieOf(tx, id(11)), undefined)
       const tam = await tieOf(tx, id(12))
-      assert.deepEqual([tam.sources, tam.met_count], [["manual"], 1], "a meeting through StanOS stays")
+      assert.deepEqual([tam.sources, tam.met_count], [["manual"], 1], "a meeting through Moot stays")
     })
   })
 
@@ -184,7 +184,7 @@ describe("applyNetworkOps", () => {
   })
 })
 
-describe("users StanOS reaches without a phone", () => {
+describe("users Moot reaches without a phone", () => {
   test("a user who DMs on X, an Apple ID sender and a web card sign-up are saved, with their ties, and load back under the same address", async () => {
     const xUser = id(30), webUser = id(31), appleUser = id(32)
     const web = `web:${"cd".repeat(16)}`

@@ -1,4 +1,4 @@
-// Where Composio sends people after they sign in (Gmail, Calendar, Eventbrite): a StanOS page
+// Where Composio sends people after they sign in (Gmail, Calendar, Eventbrite): a Moot page
 // that says what happens next and takes them back to the chat, instead of Composio's.
 import { stanosNumber } from "@/lib/cards/cards"
 
@@ -20,7 +20,7 @@ export default async function Connected({ searchParams }: { searchParams: Promis
     <main style={wrap}>
       <div style={box}>
         <div style={logo} aria-hidden>S</div>
-        <p style={eyebrow}>StanOS</p>
+        <p style={eyebrow}>Moot</p>
         <h1 style={h1}>{failed ? "That didn't connect" : `${a.name} is connected`}</h1>
         <p style={muted}>{failed ? "No worries. Head back to the chat and text \"connect google\" to try again." : `${a.next} I'll text you as soon as it's done.`}</p>
         <a href={back} style={button}>Back to iMessage</a>

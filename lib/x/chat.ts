@@ -1,4 +1,4 @@
-// StanOS on encrypted X Chat (X's current DMs; the classic DM API can't see them).
+// Moot on encrypted X Chat (X's current DMs; the classic DM API can't see them).
 //
 // - Keys: /api/x/chat/setup?key=X_LOGIN_KEY generates @StanOS's keypairs with the Chat XDK,
 //   registers the public half (POST /2/users/:id/public_keys) and keeps the private half on the

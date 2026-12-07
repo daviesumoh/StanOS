@@ -11,7 +11,7 @@ export async function GET(request: Request) {
   try {
     const { username } = await finishLogin(q.get("state") ?? "", q.get("code") ?? "")
     startXPolling(getStore())
-    return new Response(`Connected @${username}. StanOS now answers its X DMs.`, { headers: { "Content-Type": "text/plain; charset=utf-8" } })
+    return new Response(`Connected @${username}. Moot now answers its X DMs.`, { headers: { "Content-Type": "text/plain; charset=utf-8" } })
   } catch (e) {
     return new Response(`Couldn't connect: ${(e as Error).message}`, { status: 400 })
   }

@@ -6,7 +6,7 @@ import { apifyOn } from "@/lib/tools/scrape"
 export const SYNC_X = /^\s*(sync|refresh|update)\s+(my\s+)?(x|twitter|x mutuals|mutuals|network)\s*[.!?]?\s*$/i
 
 export async function syncX(store: LiveStore, user: UserRow, now: Date): Promise<string> {
-  if (!apifyOn()) return "X sync isn't switched on for this StanOS yet."
+  if (!apifyOn()) return "X sync isn't switched on for this Moot yet."
   const x = (await store.listHandles(user.person_id)).find((h) => h.platform === "x")?.handle
   if (!x) return "Text me your X handle first, like @name."
   const instagram = (await store.listHandles(user.person_id)).find((h) => h.platform === "instagram")?.handle

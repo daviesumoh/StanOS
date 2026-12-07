@@ -17,7 +17,7 @@ export function QuietAuth({
     <div className="relative flex min-h-dvh flex-col bg-white text-ink">
       <header className="px-5 pt-[env(safe-area-inset-top,0px)] md:px-8">
         <div className="flex h-16 items-center">
-          <Link href="/" aria-label="StanOS" className="flex shrink-0 items-center">
+          <Link href="/" aria-label="Moot" className="flex shrink-0 items-center">
             <Lockup size={30} />
           </Link>
         </div>

@@ -97,7 +97,7 @@ describe("intro fixes", () => {
     await t.say(ROHAN, "yes")
     assert.ok((await t.store.listIntros()).some((i) => i.status === "asking_target"), "Luke has an open ask")
     const code = (await t.say(LUKE, "my card")).match(/\/c\/([A-Z0-9]{6})/)![1]
-    await t.say(BOB, `Hi StanOS! Luke's card: ${code}`)
+    await t.say(BOB, `Hi Moot! Luke's card: ${code}`)
     assert.match(await t.say(BOB, "Bob"), /^Nice to meet you, Bob! You're in a group with Bob, Luke/)
     assert.deepEqual(new Set(t.groups[0]), new Set([BOB, LUKE]))
   })
@@ -111,7 +111,7 @@ describe("intro fixes", () => {
       const t = await team({ group })
       await t.signUp("luke", LUKE)
       const code = (await t.say(LUKE, "my card")).match(/\/c\/([A-Z0-9]{6})/)![1]
-      await t.say(BOB, `Hi StanOS! Luke's card: ${code}`)
+      await t.say(BOB, `Hi Moot! Luke's card: ${code}`)
       const r = await t.say(BOB, "Bob")
       assert.doesNotMatch(r, /You're in a group/)
       assert.match(r, /couldn't start a group chat/)

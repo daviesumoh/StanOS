@@ -24,7 +24,7 @@ export function MessagingOnboarding({ children }: { children: ReactNode }) {
       <div className="lg:hidden">
         <QuietAuth
           title="Start with a text"
-          lede="StanOS will ask for your name, email, and the profiles you'd like to share, right in your conversation. Already started? Keep going in the same thread."
+          lede="Moot will ask for your name, email, and the profiles you'd like to share, right in your conversation. Already started? Keep going in the same thread."
         >
           <a href={LINQ_SMS} className="flex h-12 items-center justify-center rounded-full bg-ink px-5 text-[15px] font-medium text-white transition-transform duration-150 ease-out active:scale-[0.98]">
             Open Messages

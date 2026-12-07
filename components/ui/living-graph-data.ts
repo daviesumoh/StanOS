@@ -109,7 +109,7 @@ function groupsOf(nodes: LivingNode[]): LivingGroup[] {
 }
 
 /**
- * The signed-in person's own network: people StanOS already knows, tied the way their intros run,
+ * The signed-in person's own network: people Moot already knows, tied the way their intros run,
  * with the Stan demo remaining visible until real people have landed.
  */
 export function graphFromNetwork(
