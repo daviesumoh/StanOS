@@ -7,6 +7,7 @@ import { createMemoryStore, type IntroRow } from "@/lib/db/memory"
 import { routeReview, routeShortReply } from "@/lib/gateway/route-reply"
 import { completeXConnect, startXConnect } from "@/lib/account/x-connect"
 import type { ComposioOptions } from "@/lib/sync/composio"
+process.env.X_ENABLED = "on" // these tests cover the X features themselves
 
 function intro(overrides: Partial<IntroRow> = {}): IntroRow {
   return { id: "chosen", user_id: "u", request_id: "r", friend_id: "friend", target_id: "target", score: 1, reason: "They follow each other.", status: "proposed", channel: "imessage", user_yes_at: null, friend_asked_at: null, friend_answer: null, target_asked_at: null, target_answer: null, chat_id: null, draft: "The exact approved message", relay: null, ...overrides }

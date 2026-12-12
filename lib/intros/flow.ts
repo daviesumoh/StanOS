@@ -12,6 +12,7 @@ import { friendAskText, proposalText } from "@/lib/intros/wording"
 import { IntroChanged, OpenAskConflict, type IntroRow, type LiveStore } from "@/lib/db/memory"
 import type { PathIntro } from "@/lib/tools/types"
 import type { SentMessage } from "@/lib/linq/send"
+import { xOn } from "@/lib/x/enabled"
 
 export type Messenger = {
   send(to: string, text: string): Promise<SentMessage>
@@ -161,7 +162,8 @@ export async function sendAsk(input: {
     }
     return { waiting: true, channel: "manual", text: `${name} already has an open ask. I'll send this when it clears.` }
   }
-  if (who?.isUser && who.phone) {
+  // With X off (lib/x/enabled), Moot can't message an X-only user, so the requester sends the ask.
+  if (who?.isUser && who.phone && (!who.phone.startsWith("x:") || xOn())) {
     const previous = {
       status: intro.status,
       channel: intro.channel,

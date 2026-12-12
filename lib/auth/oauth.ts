@@ -1,3 +1,4 @@
+import { xOn } from "@/lib/x/enabled"
 // "Continue with Google / GitHub / X" for the web app. Each is on once its keys are set:
 //   Google: GOOGLE_OAUTH_CLIENT_ID, GOOGLE_OAUTH_CLIENT_SECRET (scopes: openid email profile)
 //   GitHub: GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET (scope: read:user user:email)
@@ -18,9 +19,8 @@ const CFG = {
 } as const
 
 export const isProvider = (p: string): p is OAuthProvider => p in CFG
-// X's keys are already set for @stanos__, so sign-in with X also needs X_SIGNIN=on: turn it on
-// once the X portal lists <origin>/api/auth/oauth/x/callback, or X refuses every sign-in.
-export const providerOn = (p: OAuthProvider) => Boolean(process.env[CFG[p].id]?.trim() && process.env[CFG[p].secret]?.trim() && (p !== "x" || process.env.X_SIGNIN?.trim() === "on"))
+// Sign-in with X runs on the paid X developer account, so it also needs X_ENABLED=on (lib/x/enabled).
+export const providerOn = (p: OAuthProvider) => Boolean(process.env[CFG[p].id]?.trim() && process.env[CFG[p].secret]?.trim() && (p !== "x" || xOn()))
 export const enabledProviders = () => (Object.keys(CFG) as OAuthProvider[]).filter(providerOn).map((p) => ({ id: p, label: CFG[p].label }))
 const callbackUrl = (p: OAuthProvider, origin: string) => `${origin}/api/auth/oauth/${p}/callback`
 const b64url = (b: Buffer) => b.toString("base64url")

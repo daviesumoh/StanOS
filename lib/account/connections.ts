@@ -1,3 +1,4 @@
+import { xOn } from "@/lib/x/enabled"
 import type { PublicUser } from "@/lib/auth/types"
 import type { AccountRow } from "@/lib/db/memory"
 import { formatPhone } from "@/lib/auth/validate"
@@ -75,7 +76,7 @@ export function connectionRows(user: PublicUser, accounts: AccountRow[], xSync?:
   return [
     ...calendars,
     { group: "Messaging", name: "iMessage", detail: phone || "Add the number Moot should text", state: phone ? "Number saved" : "Not added", action: { kind: "thread", label: "Open thread", href: "/inbox?view=stan" }, disconnect: null },
-    network("X", user.profile.socials.x, "x", "Find people and introduction routes on X."),
+    ...(xOn() ? [network("X", user.profile.socials.x, "x", "Find people and introduction routes on X.")] : []),
     network("Instagram", user.profile.socials.instagram, "instagram", "Import who you follow to find introduction routes."),
     network("LinkedIn", user.profile.socials.linkedin, "linkedin", "Import your professional connections."),
     {

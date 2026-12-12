@@ -5,6 +5,7 @@ import { getStore } from "@/lib/db/memory"
 import { loadCacheFromDatabase, usesPostgres } from "@/lib/cache"
 import { loadNetworkFromDatabase } from "@/lib/tools/network-data"
 import { xConnected } from "@/lib/x/client"
+import { xOn } from "@/lib/x/enabled"
 import { startXPolling } from "@/lib/x/poll"
 import { startXChatStream } from "@/lib/x/stream"
 
@@ -31,7 +32,7 @@ export async function start(): Promise<void> {
     })
   }
   ensureJobLoop(getStore(), { send: sendLinqMessage, group: createLinqGroup })
-  if (xConnected()) {
+  if (xOn() && xConnected()) {
     startXPolling(getStore())
     startXChatStream(getStore()) // only once X Chat keys are set up
   }

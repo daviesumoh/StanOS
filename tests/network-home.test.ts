@@ -7,6 +7,7 @@ import { demoGraph, graphFromNetwork } from "@/components/ui/living-graph-data"
 import type { AccountPerson, AccountThread } from "@/lib/account/activity"
 import { networkPeople } from "@/lib/account/network-people"
 import type { Person } from "@/lib/tools/types"
+process.env.X_ENABLED = "on" // these tests cover the X features themselves
 
 function row(group: string, state: string, name = group): ConnectRow {
   return { group, name, detail: "", state, action: { kind: "link", label: "Open", href: "/" }, disconnect: null }

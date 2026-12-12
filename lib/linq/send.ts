@@ -1,3 +1,4 @@
+import { xOn } from "@/lib/x/enabled"
 import { getStore } from "@/lib/db/memory"
 import { imessageHandle, parseTeam } from "@/lib/demo/team.ts"
 import { configuredLine } from "@/lib/linq/number"
@@ -49,6 +50,7 @@ export async function recipientAllowed(phones: string[]): Promise<boolean> {
 export async function sendLinqMessage(to: string, text: string): Promise<SentMessage> {
   // An X user ("x:<id>") gets an X DM from @StanOS instead (lib/x).
   if (to.startsWith("x:")) {
+    if (!xOn()) { console.warn(`[x] not sending to ${to}: X is turned off`); return { messageId: `blocked-${crypto.randomUUID()}`, chatId: `blocked-${to}` } }
     if (!await recipientAllowed([to])) return { messageId: `blocked-${crypto.randomUUID()}`, chatId: `blocked-${to}` }
     // Encrypted X Chat once its keys are set up (X's current DMs); classic DMs otherwise.
     const { xChatReady, xChatSend } = await import("@/lib/x/chat")
@@ -189,11 +191,14 @@ async function postLinq(to: string, text: string): Promise<SentMessage> {
 export async function createLinqGroup(phones: string[], text: string): Promise<SentMessage> {
   const onX = phones.filter((p) => p.startsWith("x:"))
   if (onX.length === phones.length) {
+    if (!xOn()) { console.warn("[x] not opening an X group: X is turned off"); return { messageId: `blocked-${crypto.randomUUID()}`, chatId: `blocked-x-group` } }
     // Everyone's on X: a group DM from @StanOS.
     const { xGroup } = await import("@/lib/x/client")
     return xGroup(phones, text)
   }
   if (onX.length) {
+    // X off: the X members can't be told, so report no group and let the caller fall back.
+    if (!xOn()) return { messageId: `blocked-${crypto.randomUUID()}`, chatId: `blocked-split-${phones.join("-")}` }
     // Mixed iMessage and X: no app has a group across both, so each person gets the intro on
     // their own app, with how to reach the others.
     const reach = await Promise.all(phones.map(async (p) => (p.startsWith("x:") ? `on X (x.com/i/user/${p.slice(2)})` : p)))
