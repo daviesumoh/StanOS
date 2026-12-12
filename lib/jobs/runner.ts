@@ -13,6 +13,7 @@ import { isGoogleJob, runGoogleJob } from "@/lib/sync/flow"
 import { agentSuggester, isPostWatchJob, queuePostWatch, runPostWatch, socialcrawlPostReader } from "@/lib/onboarding/post-watch"
 
 import { isXNetworkJob, runXNetworkJob } from "@/lib/sync/x-network"
+import { xOn } from "@/lib/x/enabled"
 
 let running: Promise<void> | null = null
 
@@ -65,7 +66,7 @@ async function runDueOnce(store: LiveStore, messenger: Messenger, now: Date): Pr
       continue
     }
     if (job.kind === "scrape" && isXNetworkJob(job.payload)) {
-      await runXNetworkJob(store, user, job.payload, now)
+      if (xOn()) await runXNetworkJob(store, user, job.payload, now) // off: drop the job, no X API calls
       await store.completeJob(job.id, now.toISOString())
       continue
     }

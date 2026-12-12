@@ -1,3 +1,4 @@
+import { xOn } from "@/lib/x/enabled"
 // What this server is running and which features are switched on: yes/no flags and counts
 // only, never keys, handles or numbers. Served at /api/health and printed by `npm run doctor`.
 
@@ -34,7 +35,7 @@ export function health() {
     send_allowlist: set("STANOS_SEND_ONLY_TO") || set("STANOS_DEMO_TEAM"),
     data: { persistent: persistent(), dir_set: set("STANOS_DATA_DIR"), writable },
     cache: cacheStoreStatus(),
-    x: { configured: xConfigured(), connected: xConnected(), account: xAccount()?.username ?? null, linq_from: process.env.LINQ_FROM ?? null, poll: xPollStats, chat: { keys: xChatReady(), bearer: set("X_BEARER_TOKEN"), ...xChatStats } },
+    x: { enabled: xOn(), configured: xConfigured(), connected: xConnected(), account: xAccount()?.username ?? null, linq_from: process.env.LINQ_FROM ?? null, poll: xPollStats, chat: { keys: xChatReady(), bearer: set("X_BEARER_TOKEN"), ...xChatStats } },
     network: { people: network.people.length, users: network.users.length, connections: network.connections.length, follows: network.follows.length, ...networkStoreStatus() },
   }
 }

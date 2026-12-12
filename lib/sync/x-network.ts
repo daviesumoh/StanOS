@@ -1,3 +1,4 @@
+import { xOn } from "@/lib/x/enabled"
 import { cacheGet, cacheSet, DAY } from "@/lib/cache"
 import type { LiveStore, UserRow } from "@/lib/db/memory"
 import { personId } from "@/lib/ingest/merge"
@@ -17,6 +18,7 @@ function status(userId: string, account: string, state: XNetworkStatus["state"],
 
 /** Also repairs connections made before authorization started an import. */
 export async function ensureXNetworkSync(store: LiveStore, userId: string, now = new Date()) {
+  if (!xOn()) return undefined
   const account = (await store.listAccounts(userId)).find((a) => a.provider === "x" && a.status === "active")
   if (!account) return undefined
   const previous = xNetworkStatus(userId)

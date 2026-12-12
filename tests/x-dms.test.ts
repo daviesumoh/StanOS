@@ -2,6 +2,7 @@
 // poller not answering the inbox's history.
 import assert from "node:assert/strict"
 import { beforeEach, describe, it } from "node:test"
+process.env.X_ENABLED = "on" // these tests cover the X features themselves
 
 process.env.X_CLIENT_ID = "cid"
 process.env.X_CLIENT_SECRET = "csecret"

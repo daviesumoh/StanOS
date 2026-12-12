@@ -1,6 +1,7 @@
 import { getStore } from "@/lib/db/memory"
 import { setupXChat } from "@/lib/x/chat"
 import { startXChatStream } from "@/lib/x/stream"
+import { xOn } from "@/lib/x/enabled"
 
 export const dynamic = "force-dynamic"
 
@@ -8,6 +9,7 @@ export const dynamic = "force-dynamic"
 export async function GET(request: Request) {
   const key = new URL(request.url).searchParams.get("key")
   if (!process.env.X_LOGIN_KEY || key !== process.env.X_LOGIN_KEY) return new Response("Not allowed.", { status: 403 })
+  if (!xOn()) return new Response("X is turned off.", { status: 404 })
   try {
     const r = await setupXChat()
     startXChatStream(getStore())

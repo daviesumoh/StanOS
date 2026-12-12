@@ -8,6 +8,7 @@ import { connectionsOfUser, personByHandle } from "@/lib/tools/network-data"
 import { accountNetworkGraph } from "@/lib/account/network-graph"
 import { graphFromNetwork } from "@/components/ui/living-graph-data"
 import { livingSeatIds } from "@/components/ui/LivingNetwork"
+process.env.X_ENABLED = "on" // these tests cover the X features themselves
 
 beforeEach(() => clearCache("x-network"))
 const now = new Date("2026-12-06T12:00:00Z")

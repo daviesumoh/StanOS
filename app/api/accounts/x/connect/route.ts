@@ -5,8 +5,10 @@ import { startXConnect, X_CONNECT_COOKIE, X_CONNECT_TTL } from "@/lib/account/x-
 import { currentUser } from "@/lib/auth/cookie"
 import { connectSecret, verifyConnectToken } from "@/lib/connect-token"
 import { getStore } from "@/lib/db/memory"
+import { xOn } from "@/lib/x/enabled"
 
 export async function POST(request: Request) {
+  if (!xOn()) return Response.redirect(publicAppUrl("/connect?error=Connecting+X+isn%27t+available.", request.url), 303)
   const form = await request.formData()
   const token = String(form.get("token") ?? "")
   const secret = connectSecret()
