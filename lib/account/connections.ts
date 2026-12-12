@@ -60,7 +60,7 @@ export function connectionRows(user: PublicUser, accounts: AccountRow[], xSync?:
       group: "Calendars", name,
       detail: n ? `${n} ${n === 1 ? "account" : "accounts"} connected · ${benefit}` : benefit,
       state: n ? "Connected" : "Not added", action: { kind: "post", label: n ? "Add another" : "Connect", ...form }, disconnect: null,
-      ...(paidIngestOn() ? {} : { detail: HACKATHON_OVER, action: { kind: "off", label: "Turned off" } as const }),
+      ...(paidIngestOn() ? {} : { detail: HACKATHON_OVER, state: "Turned off", action: { kind: "off", label: "Turned off" } as const }),
     }
   }
   const icsCount = active.filter((a) => a.provider.startsWith("ics:")).length

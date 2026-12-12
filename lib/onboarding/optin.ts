@@ -19,6 +19,7 @@ import { startEventbriteConnect } from "@/lib/sync/eventbrite"
 import { startGoogleConnect } from "@/lib/sync/flow"
 import { startOutlookConnect } from "@/lib/sync/outlook"
 import { forgetSources, network } from "@/lib/tools/network-data"
+import { paidIngestOn } from "@/lib/paid"
 
 type Source = "google" | "outlook" | "eventbrite"
 const SOURCES: { key: Source; label: string; what: string; start: (s: LiveStore, u: UserRow, now: Date, o?: ComposioOptions) => Promise<string>; providers: string[]; ties: string[] }[] = [
@@ -44,7 +45,7 @@ const family = (provider: string) => provider.split(":")[0]
 
 /** The offer sent once sign-up is done. Null when nothing can be connected on this Moot. */
 export function offerConnections(user: UserRow, now: Date): string | null {
-  if (!composioOn()) return null
+  if (!composioOn()) return paidIngestOn() ? null : "Want better intros? Text \"add contacts\" and I'll show you how to send me your phone contacts (30 seconds).\nText \"what do you know about me\" anytime to see or remove it."
   cacheSet("optin", user.id, { at: now.toISOString() }, 12 * HOURS)
   const lines = SOURCES.map((s, i) => `${i + 1}. ${s.label}: ${s.what}.`)
   const c = SOURCES.length + 1
@@ -100,13 +101,15 @@ export async function whatDoYouKnow(store: LiveStore, user: UserRow): Promise<st
   const lines = [
     `Name: ${user.name ?? "not set"}${handles.length ? `. Handles: ${handles.join(", ")}` : ""}.`,
     `About you: ${aboutMe(user.person_id) ? `"${aboutMe(user.person_id)}"` : "not set"}. Sharing in intros: ${SHARE_LEVELS[shareLevel(user.id)].label.toLowerCase()}. Text "about me" to change it.`,
-    accounts.has("gmail") || accounts.has("google_calendar")
+    !paidIngestOn() ? "Google, Outlook and Eventbrite: turned off now that the hackathon's over." : null,
+    !paidIngestOn() && (accounts.has("gmail") || accounts.has("google_calendar")) ? `Google: ${by("gmail")} people you email and ${by("calendar")} you've met, from before. Text "disconnect google" to remove them.` : null,
+    paidIngestOn() ? (accounts.has("gmail") || accounts.has("google_calendar")
       ? `Google: connected. ${by("gmail")} people you email, ${by("calendar")} you've met, ${by("contacts")} contacts. Text "disconnect google" to remove it.`
-      : "Google: not connected. Text \"connect google\" to add it.",
-    accounts.has("outlook") ? "Outlook: connected. Text \"disconnect outlook\" to remove it." : null,
-    accounts.has("eventbrite") ? "Eventbrite: connected (your upcoming tickets). Text \"disconnect eventbrite\" to remove it." : "Eventbrite: not connected. Text \"connect eventbrite\" to add it.",
+      : "Google: not connected. Text \"connect google\" to add it.") : null,
+    accounts.has("outlook") ? `Outlook: ${paidIngestOn() ? "connected" : "added before"}. Text "disconnect outlook" to remove it.` : null,
+    paidIngestOn() ? (accounts.has("eventbrite") ? "Eventbrite: connected (your upcoming tickets). Text \"disconnect eventbrite\" to remove it." : "Eventbrite: not connected. Text \"connect eventbrite\" to add it.") : accounts.has("eventbrite") ? "Eventbrite: added before. Text \"disconnect eventbrite\" to remove it." : null,
     by("phone_contacts") ? `Contacts: ${by("phone_contacts")} from your phone. Text "disconnect contacts" to remove them.` : "Contacts: none yet. Text \"add contacts\" for how.",
-    `X: ${ties.filter((c) => ((c.sources as string[]) ?? []).includes("x_scrape") && c.i_follow && c.follows_me).length} mutuals. Text "sync x" to refresh.`,
+    `X: ${ties.filter((c) => ((c.sources as string[]) ?? []).includes("x_scrape") && c.i_follow && c.follows_me).length} mutuals.${paidIngestOn() ? ' Text "sync x" to refresh.' : ""}`,
     `Your network here: ${ties.length} people.`,
     "I only share your number when both people say yes to an intro.",
   ]
@@ -125,7 +128,7 @@ export async function disconnect(store: LiveStore, user: UserRow, text: string, 
   const accounts = (await store.listAccounts(user.id)).filter((a) => s.providers.includes(family(a.provider)))
   await Promise.all(accounts.map((a) => deleteAccount(a.external_id, o).catch(() => undefined)))
   const n = forgetSources(user.id, s.ties)
-  return `${s.label} is disconnected. I stopped syncing it and removed what it added${n ? ` (${n} ${n === 1 ? "person" : "people"})` : ""}. Text "connect ${s.key}" to add it back.`
+  return `${s.label} is disconnected. I stopped syncing it and removed what it added${n ? ` (${n} ${n === 1 ? "person" : "people"})` : ""}. ${paidIngestOn() ? `Text "connect ${s.key}" to add it back.` : ""}`.trim()
 }
 
 // ---- "web login": the web app's password, asked for only when someone wants the web app.

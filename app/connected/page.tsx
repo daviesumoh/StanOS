@@ -1,6 +1,7 @@
 // Where Composio sends people after they sign in (Gmail, Calendar, Eventbrite): a Moot page
 // that says what happens next and takes them back to the chat, instead of Composio's.
 import { stanosNumber } from "@/lib/cards/cards"
+import { paidIngestOn } from "@/lib/paid"
 
 export const dynamic = "force-dynamic"
 
@@ -22,7 +23,7 @@ export default async function Connected({ searchParams }: { searchParams: Promis
         <div style={logo} aria-hidden>S</div>
         <p style={eyebrow}>Moot</p>
         <h1 style={h1}>{failed ? "That didn't connect" : `${a.name} is connected`}</h1>
-        <p style={muted}>{failed ? "No worries. Head back to the chat and text \"connect google\" to try again." : `${a.next} I'll text you as soon as it's done.`}</p>
+        <p style={muted}>{failed ? (paidIngestOn() ? "No worries. Head back to the chat and text \"connect google\" to try again." : "Connecting accounts is turned off now that the hackathon's over.") : `${a.next} I'll text you as soon as it's done.`}</p>
         <a href={back} style={button}>Back to iMessage</a>
         <p style={fine}>Text &quot;what do you know about me&quot; anytime to see or remove what&apos;s connected.</p>
       </div>

@@ -11,6 +11,7 @@ import type { LiveStore, UserRow } from "@/lib/db/memory"
 import type { Messenger } from "@/lib/intros/flow"
 import { RESYNC_MS, syncOff, tellAboutEvent } from "./flow"
 import { saveContacts } from "./google"
+import { paidIngestOn, turnedOff } from "@/lib/paid"
 
 const GRAPH = "https://graph.microsoft.com/v1.0"
 type Addr = { emailAddress?: { address?: string; name?: string } }
@@ -75,6 +76,7 @@ export type OutlookJob = { outlook: { account: string; synced?: boolean; told?: 
 export const isOutlookJob = (p: unknown): p is OutlookJob => Boolean(p && typeof p === "object" && "outlook" in (p as object))
 
 export async function runOutlookJob(store: LiveStore, user: UserRow, job: OutlookJob, now: Date, messenger: Messenger, o: ComposioOptions = {}): Promise<void> {
+  if (!paidIngestOn()) return // off: the job ends, no reschedule, no text
   if (syncOff(user.id, "outlook")) return
   const j = job.outlook
   const status = await accountStatus(j.account, o).catch(() => "UNKNOWN")
@@ -99,7 +101,7 @@ export const CONNECT_OUTLOOK = /^\s*(please\s+)?(connect|link|sync|add)\s+(my\s+
 
 /** "connect outlook" by text, or option 2 in the offer: a Composio link and the sync job. */
 export async function startOutlookConnect(store: LiveStore, user: UserRow, now: Date, o: ComposioOptions = {}): Promise<string> {
-  if (!composioOn(o)) return "Outlook isn't switched on for this Moot yet."
+  if (!composioOn(o)) return turnedOff("Outlook")
   cacheSet("sync-off", `${user.id}:outlook`, null, 1)
   const link = await connectLink(user.id, "outlook", o, `${publicUrl()}/connected?app=outlook`)
   await store.enqueueJob({ kind: "scrape", userId: user.id, runAt: new Date(now.getTime() + 60_000).toISOString(), payload: { outlook: { account: link.accountId, waitUntil: new Date(now.getTime() + 20 * 60_000).toISOString() } } satisfies OutlookJob })

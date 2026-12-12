@@ -6,7 +6,9 @@ import { emptyProfile } from "@/lib/auth/types"
 import { createMemoryStore } from "@/lib/db/memory"
 import { createLinqGroup, sendLinqMessage } from "@/lib/linq/send"
 import { ensureXNetworkSync } from "@/lib/sync/x-network"
-import { composioOn } from "@/lib/sync/composio"
+import { composioOn, deleteAccount } from "@/lib/sync/composio"
+import { offerConnections } from "@/lib/onboarding/optin"
+import { runGoogleJob } from "@/lib/sync/flow"
 import { apifyOn } from "@/lib/tools/scrape"
 
 describe("X and paid ingest are off by default (they spend Luke's X account and the team's credits)", () => {
@@ -33,6 +35,15 @@ describe("X and paid ingest are off by default (they spend Luke's X account and 
       assert.match((await createLinqGroup(["x:1", "x:2"], "hi")).messageId, /^blocked-/)
       assert.match((await createLinqGroup(["+15550002222", "x:2"], "hi")).chatId, /^blocked-/)
       assert.equal(calls, 0)
+      // Sign-up still points new users at contacts, and an old Google job ends quietly.
+      assert.match(offerConnections(u, new Date()) ?? "", /add contacts/)
+      const texts: string[] = []
+      await runGoogleJob(store, u, { google: { gmail: "ca_g", synced: true } } as never, new Date(), { send: async (_to: string, t: string) => { texts.push(t); return { messageId: "m", chatId: "c" } }, group: async () => ({ messageId: "m", chatId: "c" }) } as never)
+      assert.deepEqual(texts, [])
+      assert.equal(calls, 0)
+      // Disconnecting still revokes at Composio.
+      await assert.rejects(deleteAccount("ca_g"), /no network/)
+      assert.equal(calls, 1)
     } finally {
       globalThis.fetch = realFetch
     }

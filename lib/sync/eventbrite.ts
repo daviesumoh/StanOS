@@ -8,6 +8,7 @@ import type { LiveStore, UserRow } from "@/lib/db/memory"
 import type { Messenger } from "@/lib/intros/flow"
 import { accountStatus, composioOn, connectLink, proxyGet, type ComposioOptions } from "./composio"
 import { POLL_MS, RESYNC_MS, syncOff, tellAboutEvent } from "./flow"
+import { paidIngestOn, turnedOff } from "@/lib/paid"
 
 export const CONNECT_EVENTBRITE = /^\s*(please\s+)?(connect|link|sync|add)\s+(my\s+)?eventbrite\b/i
 export type EventbriteJob = { eventbrite: { account: string; waitUntil?: string; synced?: boolean; told?: string[] } }
@@ -17,7 +18,7 @@ const API = "https://www.eventbriteapi.com/v3"
 const DAY = 86_400_000
 
 export async function startEventbriteConnect(store: LiveStore, user: UserRow, now: Date, o: ComposioOptions = {}): Promise<string> {
-  if (!composioOn(o)) return "Eventbrite isn't switched on for this Moot yet."
+  if (!composioOn(o)) return turnedOff("Eventbrite")
   cacheSet("sync-off", `${user.id}:eventbrite`, null, 1)
   const link = await connectLink(user.id, "eventbrite", o, `${publicUrl()}/connected?app=eventbrite`)
   await store.enqueueJob({
@@ -43,7 +44,7 @@ export async function upcomingTickets(userId: string, account: string, now: Date
 }
 
 export async function runEventbriteJob(store: LiveStore, user: UserRow, job: EventbriteJob, now: Date, messenger: Messenger, o: ComposioOptions = {}): Promise<void> {
-  if (syncOff(user.id, "eventbrite")) return
+  if (syncOff(user.id, "eventbrite") || !paidIngestOn()) return // off: the job ends, no reschedule, no text
   const e = job.eventbrite
   const again = async (ms: number, eventbrite: EventbriteJob["eventbrite"] = e) => {
     await store.enqueueJob({ kind: "scrape", userId: user.id, runAt: new Date(now.getTime() + ms).toISOString(), payload: { eventbrite } satisfies EventbriteJob })

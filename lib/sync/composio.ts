@@ -30,7 +30,8 @@ async function call<T>(path: string, body: unknown, o: ComposioOptions, method =
 
 /** Deletes a connected account at Composio (the user's tokens go with it). */
 export async function deleteAccount(accountId: string, o: ComposioOptions = {}): Promise<void> {
-  const key = o.apiKey ?? paidKey("COMPOSIO_API_KEY")
+  // Not gated by paidKey: disconnecting must still revoke the user's tokens with paid ingest off.
+  const key = o.apiKey ?? process.env.COMPOSIO_API_KEY
   if (!key) return
   const f = o.fetch ?? (globalThis.fetch as unknown as Fetch)
   const res = await f(`${o.base ?? "https://backend.composio.dev"}/api/v3/connected_accounts/${encodeURIComponent(accountId)}`, { method: "DELETE", headers: { "x-api-key": key } })

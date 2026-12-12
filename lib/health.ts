@@ -10,6 +10,7 @@ import { xAccount, xConfigured, xConnected } from "@/lib/x/client"
 import { xPollStats } from "@/lib/x/poll"
 import { xChatReady } from "@/lib/x/chat"
 import { xChatStats } from "@/lib/x/stream"
+import { paidIngestOn } from "@/lib/paid"
 
 const set = (k: string) => Boolean(process.env[k]?.trim())
 
@@ -27,8 +28,9 @@ export function health() {
     commit: (process.env.RAILWAY_GIT_COMMIT_SHA ?? process.env.VERCEL_GIT_COMMIT_SHA ?? "").slice(0, 7) || null,
     linq: { api_key: set("LINQ_API_KEY"), webhook_secret: set("LINQ_WEBHOOK_SECRET") },
     cron_secret: set("CRON_SECRET"),
-    apify: set("APIFY_TOKEN"),
-    composio: set("COMPOSIO_API_KEY"),
+    apify: set("APIFY_TOKEN") && paidIngestOn(),
+    composio: set("COMPOSIO_API_KEY") && paidIngestOn(),
+    paid_ingest: paidIngestOn(),
     model: process.env.STANOS_MODEL || "scripted",
     search: process.env.STANOS_SEARCH || "keyword",
     demo_team: { members: (["luke", "rohan", "davies"] as const).filter((k) => team[k]).length },
