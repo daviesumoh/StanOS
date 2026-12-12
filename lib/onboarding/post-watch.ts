@@ -10,6 +10,7 @@
 import { runAgent, type AgentModel } from "@/lib/agent/run"
 import type { LiveStore, UserRow } from "@/lib/db/memory"
 import { socialcrawlXPosts, type XPost } from "@/lib/ingest/socialcrawl"
+import { paidKey } from "@/lib/paid"
 
 export type PostWatchJob = { xPosts: { handle: string; after: string | null } }
 export const isPostWatchJob = (p: unknown): p is PostWatchJob =>
@@ -27,7 +28,7 @@ export type PostSuggester = (user: UserRow, post: XPost) => Promise<{ text: stri
 
 /** The SocialCrawl reader, or null without SOCIALCRAWL_API_KEY: then nothing is watched. */
 export function socialcrawlPostReader(): PostReader | null {
-  const apiKey = process.env.SOCIALCRAWL_API_KEY
+  const apiKey = paidKey("SOCIALCRAWL_API_KEY")
   return apiKey ? (handle) => socialcrawlXPosts(handle, { apiKey, timeoutMs: 60_000 }) : null
 }
 

@@ -2,6 +2,7 @@ import { xOn } from "@/lib/x/enabled"
 import type { PublicUser } from "@/lib/auth/types"
 import type { AccountRow } from "@/lib/db/memory"
 import { formatPhone } from "@/lib/auth/validate"
+import { HACKATHON_OVER, paidIngestOn } from "@/lib/paid"
 
 export type ConnectAction =
   | { kind: "thread"; label: string; href: string }
@@ -10,6 +11,7 @@ export type ConnectAction =
   | { kind: "x"; label: string }
   | { kind: "upload"; label: string; source: "instagram" | "linkedin" | "contacts"; accept: string }
   | { kind: "store"; label: string; value: string }
+  | { kind: "off"; label: string }
 
 export type ConnectRow = { group: string; name: string; detail: string; state: string; action: ConnectAction; disconnect: string | null }
 
@@ -58,6 +60,7 @@ export function connectionRows(user: PublicUser, accounts: AccountRow[], xSync?:
       group: "Calendars", name,
       detail: n ? `${n} ${n === 1 ? "account" : "accounts"} connected · ${benefit}` : benefit,
       state: n ? "Connected" : "Not added", action: { kind: "post", label: n ? "Add another" : "Connect", ...form }, disconnect: null,
+      ...(paidIngestOn() ? {} : { detail: HACKATHON_OVER, action: { kind: "off", label: "Turned off" } as const }),
     }
   }
   const icsCount = active.filter((a) => a.provider.startsWith("ics:")).length
@@ -76,7 +79,8 @@ export function connectionRows(user: PublicUser, accounts: AccountRow[], xSync?:
   return [
     ...calendars,
     { group: "Messaging", name: "iMessage", detail: phone || "Add the number Moot should text", state: phone ? "Number saved" : "Not added", action: { kind: "thread", label: "Open thread", href: "/inbox?view=stan" }, disconnect: null },
-    ...(xOn() ? [network("X", user.profile.socials.x, "x", "Find people and introduction routes on X.")] : []),
+    xOn() ? network("X", user.profile.socials.x, "x", "Find people and introduction routes on X.")
+      : { group: "Network", name: "X", detail: HACKATHON_OVER, state: "Not added", action: { kind: "off", label: "Turned off" }, disconnect: null },
     network("Instagram", user.profile.socials.instagram, "instagram", "Import who you follow to find introduction routes."),
     network("LinkedIn", user.profile.socials.linkedin, "linkedin", "Import your professional connections."),
     {

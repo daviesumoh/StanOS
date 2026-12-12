@@ -6,6 +6,7 @@ import { createMemoryStore } from "@/lib/db/memory"
 import type { XPost } from "@/lib/ingest/socialcrawl"
 import type { AgentModel } from "@/lib/agent/run"
 import { NO_ASK, agentSuggester, goodTime, isPostWatchJob, postPrompt, postsToRead, queuePostWatch, runPostWatch, type PostSuggester } from "@/lib/onboarding/post-watch"
+process.env.STANOS_PAID_INGEST = "on" // these tests cover the paid connectors themselves
 
 const post = (id: string, text = `post ${id}`): XPost => ({ id, text, kind: "post", published_at: "2026-12-06T15:00:00.000Z" })
 // 2026-12-06 is EST (UTC-5): 15:00Z is 10:00 in Toronto, 02:00Z is 21:00 the evening before.

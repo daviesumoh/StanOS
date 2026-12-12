@@ -13,13 +13,14 @@ import { followingOf, xFollowersOf, type ApifyOptions } from "@/lib/ingest/apify
 import { personId } from "@/lib/ingest/merge.ts"
 import { handle as norm } from "@/lib/ingest/util.ts"
 import { addConnection, addFollow, addPerson, network, personByHandle, type NetHandle, type NetPerson } from "@/lib/tools/network-data"
+import { paidKey } from "@/lib/paid"
 
 type Platform = "instagram" | "x"
 const URLS: Record<Platform, (h: string) => string> = { instagram: (h) => `https://instagram.com/${h}`, x: (h) => `https://x.com/${h}` }
 
 let runs = 0
 const maxRuns = () => Number(process.env.STANOS_APIFY_MAX_RUNS ?? 30)
-export const apifyOn = (o: ApifyOptions = {}) => Boolean(o.token ?? process.env.APIFY_TOKEN)
+export const apifyOn = (o: ApifyOptions = {}) => Boolean(o.token ?? paidKey("APIFY_TOKEN"))
 
 /** Who an account follows: cached 7 days (data/cache.json), so a restart or a second ask doesn't pay again. */
 async function following(platform: Platform, handle: string, limit: number, o: ApifyOptions) {

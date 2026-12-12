@@ -1,6 +1,7 @@
 // Phone contacts by contact card, and X mutuals from following + followers.
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
+process.env.STANOS_PAID_INGEST = "on" // these tests cover the paid connectors themselves
 
 delete process.env.STANOS_NETWORK
 delete process.env.LINQ_API_KEY
