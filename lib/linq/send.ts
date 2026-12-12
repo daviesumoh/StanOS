@@ -197,6 +197,8 @@ export async function createLinqGroup(phones: string[], text: string): Promise<S
     return xGroup(phones, text)
   }
   if (onX.length) {
+    // X off: the X members can't be told, so report no group and let the caller fall back.
+    if (!xOn()) return { messageId: `blocked-${crypto.randomUUID()}`, chatId: `blocked-split-${phones.join("-")}` }
     // Mixed iMessage and X: no app has a group across both, so each person gets the intro on
     // their own app, with how to reach the others.
     const reach = await Promise.all(phones.map(async (p) => (p.startsWith("x:") ? `on X (x.com/i/user/${p.slice(2)})` : p)))

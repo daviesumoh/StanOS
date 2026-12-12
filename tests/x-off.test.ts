@@ -24,6 +24,7 @@ describe("X is off unless X_ENABLED=on (it runs on the paid X developer account)
       assert.equal((await store.listDueJobs(new Date(Date.now() + 60_000).toISOString())).length, 0)
       assert.match((await sendLinqMessage("x:123", "hi")).messageId, /^blocked-/)
       assert.match((await createLinqGroup(["x:1", "x:2"], "hi")).messageId, /^blocked-/)
+      assert.match((await createLinqGroup(["+15550002222", "x:2"], "hi")).chatId, /^blocked-/)
       assert.equal(calls, 0)
     } finally {
       globalThis.fetch = realFetch
