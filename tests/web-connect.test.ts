@@ -1,6 +1,7 @@
 // Connecting Gmail, Google Calendar, Outlook and Apple Calendar from the web app.
 import assert from "node:assert/strict"
 import { describe, it } from "node:test"
+process.env.STANOS_PAID_INGEST = "on" // these tests cover the paid connectors themselves
 
 process.env.COMPOSIO_API_KEY = "test"
 delete process.env.STANOS_NETWORK

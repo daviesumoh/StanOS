@@ -14,6 +14,7 @@ import { syncGoogle } from "@/lib/sync/google"
 import { runTool } from "@/lib/tools/live"
 import { addConnection, addPerson, network, type NetHandle, type NetPerson } from "@/lib/tools/network-data"
 import { resetScrapes } from "@/lib/tools/scrape"
+process.env.STANOS_PAID_INGEST = "on" // these tests cover the paid connectors themselves
 
 const ctx = { userId: seed.demo_user_id, now: new Date("2026-12-05T12:00:00Z") }
 beforeEach(() => { clearCache(); resetScrapes() })

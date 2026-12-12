@@ -13,6 +13,7 @@ import { saveProposed, tellUser } from "@/lib/intros/flow"
 import { loadEventTool } from "@/lib/tools/live"
 import { accountStatus, composioOn, connectLink, type ComposioOptions } from "./composio"
 import { syncGoogle } from "./google"
+import { paidIngestOn, turnedOff } from "@/lib/paid"
 
 // A command about the user's own accounts ("connect google", "sync my calendar"), not an ask
 // like "connect me with someone at Google".
@@ -25,7 +26,7 @@ export const RESYNC_MS = 30 * 60_000
 export const POLL_MS = 20_000
 
 export async function startGoogleConnect(store: LiveStore, user: UserRow, now: Date, o: ComposioOptions = {}): Promise<string> {
-  if (!composioOn(o)) return "Google sync isn't switched on for this Moot yet."
+  if (!composioOn(o)) return turnedOff("Google")
   cacheSet("sync-off", `${user.id}:google`, null, 1)
   const back = (app: string) => `${publicUrl()}/connected?app=${app}`
   const [gmail, calendar] = await Promise.all([connectLink(user.id, "gmail", o, back("gmail")), connectLink(user.id, "googlecalendar", o, back("googlecalendar"))])
@@ -54,7 +55,7 @@ export async function tellAboutEvent(store: LiveStore, user: UserRow, url: strin
 
 /** One run of a Google job: wait for sign-in, sync, text the result, schedule the next run. */
 export async function runGoogleJob(store: LiveStore, user: UserRow, job: GoogleJob, now: Date, messenger: Messenger, o: ComposioOptions = {}): Promise<void> {
-  if (syncOff(user.id, "google")) return
+  if (syncOff(user.id, "google") || !paidIngestOn()) return // off: the job ends, no reschedule, no text
   const g = job.google
   const again = async (ms: number, google: GoogleJob["google"] = g) => {
     await store.enqueueJob({ kind: "scrape", userId: user.id, runAt: new Date(now.getTime() + ms).toISOString(), payload: { google } satisfies GoogleJob })

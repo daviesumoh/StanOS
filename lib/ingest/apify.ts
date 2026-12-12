@@ -10,6 +10,7 @@
 import type { Fetch, FollowingList, Profile } from "./public-graph.ts"
 import type { Platform } from "./types.ts"
 import { handle as norm } from "./util.ts"
+import { paidKey } from "@/lib/paid"
 
 export interface ApifyOptions {
   token?: string // APIFY_TOKEN
@@ -69,7 +70,7 @@ export class ApifyError extends Error {
 }
 
 export async function runActor(actor: string, input: Row, o: ApifyOptions = {}): Promise<Row[]> {
-  const token = o.token ?? process.env.APIFY_TOKEN
+  const token = o.token ?? paidKey("APIFY_TOKEN")
   if (!token) throw new ApifyError(401, "APIFY_TOKEN is not set. Sign up free at apify.com (no card) and put the token in .env.")
   const f = (o.fetch ?? (globalThis.fetch as unknown as NonNullable<ApifyOptions["fetch"]>))
   const q = new URLSearchParams({ timeout: String(o.timeoutSecs ?? 280), maxTotalChargeUsd: String(o.maxChargeUsd ?? 0.5), format: "json", clean: "true" })

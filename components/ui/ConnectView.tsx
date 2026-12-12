@@ -24,7 +24,7 @@ export function ConnectView({ accounts, saved, error, xReady, welcome }: { accou
         <p>Bring your network together so Moot can find the people you can reach, wherever you already know them.</p>
         <p className="mt-3! text-[12px]! tnum">{ready} of {accounts.length} connected</p>
       </header>
-      {welcome ? <p role="status" className="notice"><CircleCheck />You&apos;re in. Last step: connect your calendars and email so Moot knows who you actually talk to. Skip anything you don&apos;t use. <Link href="/inbox" className="underline">I&apos;m done</Link></p> : null}
+      {welcome ? <p role="status" className="notice"><CircleCheck />You&apos;re in. Last step: upload your contacts so Moot knows who you know. Skip anything you don&apos;t use. <Link href="/inbox" className="underline">I&apos;m done</Link></p> : null}
       {saved ? <p role="status" className="notice"><CircleCheck />{saved}</p> : null}
       {error ? <p role="alert" className="notice" data-tone="bad"><CircleAlert />{error}</p> : null}
       {GROUPS.map((group) => {
@@ -77,6 +77,7 @@ function RowAction({ action, ready, xReady }: { action: ConnectAction; ready: bo
     {Object.entries(action.fields).map(([key, value]) => <input key={key} type="hidden" name={key} value={value} />)}
     <button type="submit" className={`btn btn-sm ${tone}`} disabled={!xReady} title={xReady ? undefined : "Account connections are currently unavailable."}>{action.label}</button>
   </form>
+  if (action.kind === "off") return <button type="button" className="btn btn-sm btn-ghost" disabled title="The hackathon's over, so this is turned off.">{action.label}</button>
   if (action.kind === "x") {
     return <form action="/api/accounts/x/connect" method="post">
       <button type="submit" className={`btn btn-sm ${tone}`} disabled={!xReady} title={xReady ? undefined : "X connection is currently unavailable."}>{action.label}</button>

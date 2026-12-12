@@ -7,6 +7,7 @@ import seed from "@/fixtures/network.json"
 import { createMemoryStore } from "@/lib/db/memory"
 import { CONNECT_GOOGLE, runGoogleJob, startGoogleConnect, type GoogleJob } from "@/lib/sync/flow"
 import { network } from "@/lib/tools/network-data"
+process.env.STANOS_PAID_INGEST = "on" // these tests cover the paid connectors themselves
 
 const now = new Date("2026-12-05T15:00:00Z")
 const day = 86_400_000

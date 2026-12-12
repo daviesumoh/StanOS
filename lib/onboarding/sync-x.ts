@@ -2,11 +2,12 @@
 // signed up before mutuals existed or want a refresh. Runs as the sign-up scrape job.
 import type { LiveStore, UserRow } from "@/lib/db/memory"
 import { apifyOn } from "@/lib/tools/scrape"
+import { paidIngestOn, turnedOff } from "@/lib/paid"
 
 export const SYNC_X = /^\s*(sync|refresh|update)\s+(my\s+)?(x|twitter|x mutuals|mutuals|network)\s*[.!?]?\s*$/i
 
 export async function syncX(store: LiveStore, user: UserRow, now: Date): Promise<string> {
-  if (!apifyOn()) return "X sync isn't switched on for this Moot yet."
+  if (!apifyOn()) return turnedOff("X")
   const x = (await store.listHandles(user.person_id)).find((h) => h.platform === "x")?.handle
   if (!x) return "Text me your X handle first, like @name."
   const instagram = (await store.listHandles(user.person_id)).find((h) => h.platform === "instagram")?.handle

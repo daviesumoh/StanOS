@@ -7,6 +7,7 @@ import { startXConnect, completeXConnect, X_CONNECT_COOKIE } from "@/lib/account
 import { getStore } from "@/lib/db/memory"
 import { clearCache } from "@/lib/cache"
 import type { ComposioOptions } from "@/lib/sync/composio"
+process.env.STANOS_PAID_INGEST = "on" // these tests cover the paid connectors themselves
 process.env.X_ENABLED = "on" // these tests cover the X features themselves
 
 const internal = "http://localhost:8080/api/accounts/x/connect"

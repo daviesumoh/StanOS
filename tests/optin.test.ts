@@ -4,6 +4,7 @@ import { mkdtempSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { describe, it } from "node:test"
+process.env.STANOS_PAID_INGEST = "on" // these tests cover the paid connectors themselves
 
 // Web accounts go to a fresh folder, so a second run doesn't find the first run's.
 process.env.STANOS_DATA_DIR = mkdtempSync(path.join(tmpdir(), "stanos-optin-"))
